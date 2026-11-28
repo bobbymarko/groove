@@ -98,8 +98,9 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 	_mesh = MeshInstance3D.new()
 	_mesh.mesh = AnimalGen.mesh(sp_id, variant, biome)
 	var skin := Skin.new()
+	var binds := AnimalGen.binds(sp_id)        # identity: a code-built part's vertices are in its bone's own space
 	for i in AnimalGen.BONES:
-		skin.add_bind(i, Transform3D.IDENTITY)      # each part's vertices are in its bone's own space
+		skin.add_bind(i, binds[i])
 	_mesh.skin = skin
 	_skel.add_child(_mesh)
 	_mesh.skeleton = NodePath("..")
@@ -136,7 +137,11 @@ func _place(pos: Vector3) -> void:
 ## Where leg i's foot rests (world) with the body at origin facing yaw.
 func _rest_foot(i: int, origin: Vector3, y: float) -> Vector3:
 	var hip: Vector3 = (_sh.hips as Array)[i]
-	var p := origin + Basis(Vector3.UP, y) * (Vector3(hip.x * 0.9, 0.0, hip.z + float(_sh.len) * 0.03) * _k)
+	var at := Vector3(hip.x * 0.9, 0.0, hip.z + float(_sh.len) * 0.03)
+	if _sh.has("feet"):
+		var f: Vector2 = (_sh.feet as Array)[i]     # a fitted model's feet where it stands
+		at = Vector3(f.x, 0.0, f.y)
+	var p := origin + Basis(Vector3.UP, y) * (at * _k)
 	return Vector3(p.x, terrain.surface(p.x, p.z), p.z)
 
 
@@ -317,9 +322,10 @@ func _animate(delta: float, rider: Vector3, d: float) -> void:
 		var to := rider - position
 		look = clampf(angle_difference(yaw, atan2(to.x, to.z)), -1.3, 1.3)
 	var rate := 3.0 if state in [State.ALERT, State.FLEE] else 1.6
-	_neck.x = lerpf(_neck.x, float(target[0]) + float(_sh.neck_up), 1.0 - exp(-rate * delta))
+	var up := float(_sh.get("graze_up", _sh.neck_up)) if pose in ["graze", "sniff"] else float(_sh.neck_up)
+	_neck.x = lerpf(_neck.x, minf(float(target[0]) + up, 1.6), 1.0 - exp(-rate * delta))
 	_neck.y = lerpf(_neck.y, look, 1.0 - exp(-rate * delta))
-	_head = lerpf(_head, float(target[1]), 1.0 - exp(-rate * delta))
+	_head = lerpf(_head, _head_for(pose, minf(float(target[0]) + up, 1.6)), 1.0 - exp(-rate * delta))
 	# Tail: a deer flags its white tail when it runs; a fox's streams out behind.
 	var tail_want := -0.9
 	if species == "deer" and state in [State.FLEE, State.CROSS]:
@@ -424,7 +430,7 @@ func _pose() -> void:
 		var hip := tb * ((_sh.hips as Array)[i] as Vector3)
 		var lift := clampf(_sw_t[i], 0.0, 1.0) if _sw_t[i] >= 0.0 else 0.0
 		var curl := sin(PI * lift) * (1.1 if i < 2 else 0.6)
-		var fa := float(_sh.foot_angle) - curl
+		var fa := (float((_sh.foot_angles as Array)[i]) if _sh.has("foot_angles") else float(_sh.foot_angle)) - curl
 		var fdir := Vector3(0.0, -cos(fa), sin(fa))
 		var toe: Vector3 = foot_m[i]
 		var ankle := toe - fdir * float(lens[2])
@@ -436,10 +442,22 @@ func _pose() -> void:
 		_bone(b + 2, _seg(ankle, toe))
 	# Neck and head.
 	var nb := tb * (_sh.neck_at as Vector3)
-	var ndir := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(_neck.x), cos(_neck.x))
 	var side := Basis(Vector3.UP, _neck.y) * Vector3.RIGHT
-	_bone(AnimalGen.NECK, _seg_dir(nb, ndir, side))
-	var hb := nb + ndir * float(_sh.neck[0])
+	var hb: Vector3
+	if _sh.has("feet"):
+		# A fitted model's neck in two, bending along its length.
+		var bend := neck_bend(_neck.x, float(_sh.neck_up))
+		var half := float(_sh.neck[0]) * 0.5
+		var d1 := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(bend.x), cos(bend.x))
+		var d2 := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(bend.y), cos(bend.y))
+		_bone(AnimalGen.NECK, _seg_dir(nb, d1, side))
+		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, side))
+		hb = nb + d1 * half + d2 * half
+	else:
+		var ndir := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(_neck.x), cos(_neck.x))
+		_bone(AnimalGen.NECK, _seg_dir(nb, ndir, side))
+		_bone(AnimalGen.NECK2, _seg_dir(nb, ndir, side))
+		hb = nb + ndir * float(_sh.neck[0])
 	var hp := _neck.x * 0.35 + _head
 	var hdir := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(hp), cos(hp))
 	var th := _seg_dir(hb, hdir, side)
@@ -453,7 +471,54 @@ func _pose() -> void:
 		_bone(AnimalGen.EAR_L + e, _seg_dir(th * at, edir, th.basis * Vector3(0.0, 0.0, -1.0) * s))
 	var tdir := Vector3(0.0, sin(_tail), -cos(_tail))
 	_bone(AnimalGen.TAIL, _seg_dir(tb * (_sh.tail_at as Vector3), tb.basis * tdir, Vector3.RIGHT))
-	_mesh.set_instance_shader_parameter("ground_y", position.y)
+	if _mesh != null:
+		_mesh.set_instance_shader_parameter("ground_y", position.y)
+
+
+## A two-part neck's pitches (lower, upper) for an overall pitch: away from
+## the model's carriage the upper part bends further, so the neck curves.
+static func neck_bend(pitch: float, drawn: float) -> Vector2:
+	var d := pitch - drawn
+	return Vector2(drawn + d * 0.75, maxf(drawn + d * 1.25, -1.3))
+
+
+## The head's pitch (against the neck's) for a pose. A fitted model holds its
+## head as drawn when standing and, grazing, nose down whatever its neck does.
+func _head_for(pose: String, neck: float) -> float:
+	if not _sh.has("head_rest"):
+		return float(POSES[pose][1])
+	var drawn := float(_sh.head_rest) + 0.35 * float(_sh.neck_up)
+	var level: float = {"graze": -1.35, "sniff": -1.0, "alert": drawn + 0.1, "run": drawn - 0.15}.get(pose, drawn)
+	return level - 0.35 * neck
+
+
+## A fitted model's bones at rest: standing four-square on flat ground with its
+## neck, head and tail as the model has them (tools/import_animal.gd binds to these).
+static func rest_bones(sp_id: String, rig: Dictionary) -> Array[Transform3D]:
+	var a := WildAnimal.new()
+	a.species = sp_id
+	a._sh = AnimalGen.shape_from(sp_id, rig)
+	a._mv = MOVES[sp_id]
+	a._leg = float(a._sh.leg_len)
+	a.terrain = TerrainStreamer.new(Trail.new())
+	a._skel = Skeleton3D.new()
+	for i in AnimalGen.BONES:
+		a._skel.add_bone("b%d" % i)
+	for i in AnimalGen.LEGS:
+		a._feet.append(a._rest_foot(i, Vector3.ZERO, 0.0))
+	a._sw_t.resize(AnimalGen.LEGS)
+	a._sw_t.fill(-1.0)
+	a._neck = Vector2(float(rig.neck_up), 0.0)
+	a._head = float(rig.head_rest)
+	a._tail = float(rig.tail_rest)
+	a._pose()
+	var out: Array[Transform3D] = []
+	for i in AnimalGen.BONES:
+		out.append(a._skel.get_bone_pose(i))
+	a._skel.free()
+	a.terrain.free()
+	a.free()
+	return out
 
 
 func _leap_arc() -> float:

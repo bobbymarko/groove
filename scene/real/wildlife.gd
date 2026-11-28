@@ -54,7 +54,10 @@ func update(delta: float, rider: Vector3, distance: float, rider_speed: float, l
 	_gap -= moved
 	if not force.is_empty():
 		for id in force:
-			_spawn(id, _forced_spot(id, distance), distance)
+			var spot := _forced_spot(id, distance)
+			if not spot.is_empty():
+				print("[wild] %s at %s" % [id, spot.pos])     # tooling: where to point a camera
+			_spawn(id, spot, distance)
 		force.clear()
 	if _since >= CHECK_EVERY:
 		_consider(distance, _since)

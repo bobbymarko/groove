@@ -16,7 +16,8 @@ const EAR_L := 3
 const EAR_R := 4
 const TAIL := 5
 const LEG0 := 6          ## legs: fore left, fore right, hind left, hind right; 3 bones each (upper, lower, foot)
-const BONES := 18
+const NECK2 := 18        ## a fitted model's upper neck (its neck bends along its length)
+const BONES := 19
 const HIP_IN := 0.12     ## hip joints this share of the body's radius below its middle
 const LEGS := 4
 
@@ -54,11 +55,47 @@ const COATS := {
 
 static var _meshes: Dictionary = {}     ## "species:variant" -> ArrayMesh
 static var _material: ShaderMaterial
+static var _models: Dictionary = {}     ## species -> ArrayMesh from tools/import_animal.gd, or null
+
+const MODELS := "res://assets/animals/"
+
+
+## A generated model of the species fitted to the skeleton (tools/import_animal.gd),
+## if there is one: a skinned mesh carrying its rig and bind poses as metadata.
+static func model(species: String) -> ArrayMesh:
+	if not _models.has(species):
+		var path := MODELS + species + ".res"
+		var m: ArrayMesh = load(path) if ResourceLoader.exists(path) else null
+		if m != null:
+			var mat := ShaderMaterial.new()
+			mat.shader = load("res://scene/real/real_animal.gdshader")
+			mat.set_shader_parameter("coat_tex", load(MODELS + species + "_coat.png"))
+			if ResourceLoader.exists(MODELS + species + "_normal.png"):
+				mat.set_shader_parameter("normal_tex", load(MODELS + species + "_normal.png"))
+				mat.set_shader_parameter("normal_depth", 1.0)
+			m.surface_set_material(0, mat)
+		_models[species] = m
+	return _models[species]
+
+
+## Each bone's bind pose (identity for the code-built bodies, whose parts are in their bones' space).
+static func binds(species: String) -> Array[Transform3D]:
+	var out: Array[Transform3D] = []
+	var m := model(species)
+	if m != null:
+		out.assign(m.get_meta("binds"))
+	else:
+		out.resize(BONES)
+		out.fill(Transform3D.IDENTITY)
+	return out
 
 
 ## The rest shape WildAnimal poses: attach points on the body (body bone space,
 ## z forward), the shapes's numbers, and which way each leg's middle joint bends.
 static func shape(species: String) -> Dictionary:
+	var m := model(species)
+	if m != null:
+		return shape_from(species, m.get_meta("rig"))
 	var s: Dictionary = SHAPES[species]
 	var L := float(s.len)
 	var R := float(s.r)
@@ -76,6 +113,31 @@ static func shape(species: String) -> Dictionary:
 	return out
 
 
+## The shape a fitted model's measured rig gives (its hips, feet, joints and carriage).
+static func shape_from(species: String, rig: Dictionary) -> Dictionary:
+	var out: Dictionary = (SHAPES[species] as Dictionary).duplicate()
+	out.merge(rig, true)
+	out["leg_len"] = maxf(_sum(out.fore), _sum(out.hind))
+	# A model drawn standing tall carries its neck higher than the code-built
+	# bodies: find the neck's pitch that brings its nose down to the grass.
+	var base_y := float(out.hip) + float(out.r) * HIP_IN + (out.neck_at as Vector3).y
+	var graze: Array = WildAnimal.POSES.graze
+	var lo := -1.4
+	var hi := float(out.neck_up)
+	for i in 30:
+		var np := (lo + hi) * 0.5
+		var hp := -1.35                     # (WildAnimal._head_for: grazing, nose down)
+		var bend := WildAnimal.neck_bend(np, float(out.neck_up))
+		var nose := base_y + (sin(bend.x) + sin(bend.y)) * float(out.neck[0]) * 0.5 + sin(hp) * float(out.head[0])
+		if nose > float(out.hip) * 0.2:      # (into the grass: it hides the last of the way)
+			hi = np
+		else:
+			lo = np
+	# (but no lower than level: further, one skin bends too far at the shoulders)
+	out["graze_up"] = maxf(lo, 0.35) - float(graze[0])
+	return out
+
+
 static func _sum(a: Array) -> float:
 	return float(a[0]) + float(a[1]) + float(a[2])
 
@@ -90,6 +152,8 @@ static func material() -> ShaderMaterial:
 ## The skinned mesh for a species ("buck" adds antlers; biome picks a coat).
 static func mesh(species: String, variant := "", biome := "summer") -> ArrayMesh:
 	var key := "%s:%s:%s" % [species, variant, biome]
+	if model(species) != null:
+		return model(species)
 	if not _meshes.has(key):
 		_meshes[key] = _build(species, variant, biome)
 	return _meshes[key]

@@ -19,3 +19,7 @@ addons/gdble/*.dll
 
 # Blender script caches
 __pycache__/
+
+# Generated animal models as they come from Tripo (tools/tripo.sh); the fitted
+# ones (tools/import_animal.gd) are in assets/animals/
+assets/animals/raw/
