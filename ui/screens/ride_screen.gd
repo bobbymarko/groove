@@ -527,6 +527,7 @@ func _finalize_ride() -> void:
 			f.close()
 	# Sharing is confirmed on the summary screen, never automatic.
 	App.last_ride_journal = _recorder.journal_path()
+	App.last_ride_spotted = _scene.wildlife.spotted.duplicate() if _scene and _scene.wildlife else {}
 	App.prompt_upload = true
 	_coach.say(_coach.label.text + "   → Summary", 0.0)
 	get_tree().create_timer(1.5).timeout.connect(func() -> void: App.go_to("res://ui/screens/summary_screen.tscn"))

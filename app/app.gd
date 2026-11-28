@@ -17,6 +17,7 @@ var look_mode := "16bit"    # "16bit" (pixel look) | "off" (smooth) | "real" (re
 var show_fps := true
 var scene_preset := "winter"   # ScenePreset id chosen before a ride
 var time_of_day := "live"      # Daylight.MODES key: live (¼-speed real day), morning, noon, sunset, night
+var last_ride_spotted: Dictionary = {}   ## wildlife seen on the last ride (R44): species id -> count
 var last_ride_journal := ""
 var prompt_upload := false   # the summary screen asks about sharing the ride just finished
 var dry_run := false         # tooling: ride without recording, screenshots or uploads

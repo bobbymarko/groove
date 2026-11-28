@@ -61,6 +61,9 @@ func _build_ui() -> void:
 	HudStyle.label(title_box, str(meta.get("workout", "Ride")), 34, 900)
 	var when := Time.get_datetime_string_from_unix_time(int(meta.get("started_at", 0)), true).left(16)
 	HudStyle.label(title_box, "%s   ·   FTP %d W" % [when, ftp], 13, 500, HudStyle.TEXT_DIM)
+	var spotted := WildSpecies.spotted_line(App.last_ride_spotted)
+	if spotted != "":
+		HudStyle.label(title_box, spotted, 14, 600, HudStyle.TEXT_DIM)
 	HudStyle.button(head, "Home", 16, func() -> void: App.go_to("res://ui/screens/home_screen.tscn"), "primary").size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	var trace := RideTrace.new()

@@ -75,6 +75,57 @@ func _height_near(x: float, z: float, n: Vector3) -> float:
 	return lerpf(h, lerpf(bed, h, smoothstep(BED, BLEND_OUT, a)), keep)
 
 
+## For Wildlife (see TerrainStreamer.cover_at): from the cover grid where the
+## map has the land, else from the route's biome as the plants are scattered.
+func cover_at(x: float, z: float) -> Dictionary:
+	var n := rt.nearest(x, z, 120.0)
+	var sg: Dictionary = biome_map.owner(x, n.x if n.z > 0.0 else _rider_s)
+	var id: String = sg.id
+	var b: Dictionary = RealFlora.BIOMES.get(id, {})
+	var wood := _map_wood(x, z, sg)
+	var near := 0.0
+	var water := 0.0
+	for a in 6:
+		var o := Vector2.from_angle(a * TAU / 6.0 + 0.4) * 30.0
+		near = maxf(near, _map_wood(x + o.x, z + o.y, sg))
+		if grid != null:
+			water = maxf(water, grid.water_at(x + o.x, z + o.y))
+	var here_wet := grid.water_at(x, z) if grid != null else 0.0
+	water = maxf(water, here_wet)
+	var k := grid.kind_at(x, z) if grid != null else CoverGrid.NONE
+	var snow := 1.0 if (str(b.get("ground", "")) == "snow" or k == CoverGrid.SNOW) else 0.0
+	return {"wood": wood, "edge": near * (1.0 - wood), "open": (1.0 - wood) * (0.4 if k == CoverGrid.BARREN else 1.0),
+		"water": clampf(water * 1.5, 0.0, 1.0), "wet": here_wet > 0.2, "snow": snow, "biome": id}
+
+
+func water_spot(x: float, z: float, reach: float) -> Vector4:
+	if grid == null:
+		return Vector4.ZERO
+	var best := INF
+	var out := Vector4.ZERO
+	for c in grid.water_cells(Rect2(x - reach, z - reach, reach * 2.0, reach * 2.0)):
+		var p := Vector2((c.x + 0.5) * CoverGrid.CELL, (c.y + 0.5) * CoverGrid.CELL)
+		# Well out on the water, not at its edge.
+		if grid.water_at(p.x, p.y) < 0.99:
+			continue
+		var d := p.distance_to(Vector2(x, z))
+		if d < best:
+			best = d
+			out = Vector4(p.x, grid.level_at(p.x, p.y), p.y, 1.0)
+	return out
+
+
+func _map_wood(x: float, z: float, sg: Dictionary) -> float:
+	var k := grid.kind_at(x, z) if grid != null else CoverGrid.NONE
+	if CoverGrid.is_forest(k):
+		return 1.0
+	if k != CoverGrid.NONE:
+		return 0.12 if k == CoverGrid.SCRUB else 0.0
+	var fl: RealFlora = floras.get(sg.id, flora)
+	var clump := smoothstep(0.25, 0.65, fl._clump.get_noise_2d(x, z) * 0.5 + 0.5)
+	return clampf(float(fl.biome.get("trees", 0.0)) * float(sg.get("trees", 1.0)) * clump / 0.5, 0.0, 1.0)
+
+
 ## For RealGrass (see TerrainStreamer.grass_at): real ground, the trail's
 ## groove left out; no grass in water, thin grass on bare rock and snow.
 func grass_at(x: float, z: float) -> Vector4:

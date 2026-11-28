@@ -252,6 +252,53 @@ func grass_at(x: float, z: float) -> Vector4:
 	return Vector4(h, minf(ad, 60.0), thick, float(index))
 
 
+## For Wildlife (R44): what the land is like at (x, z), each 0..1: wood (how
+## thick the trees stand), edge (woods close by but not here), open (grass or
+## field), water (how near a river, lake or creek is), snow, plus wet (the spot
+## itself is water) and biome (the biome id). Approximates the scatter: the
+## same tree share and clump noise decide where trees stand.
+func cover_at(x: float, z: float) -> Dictionary:
+	var sg := biome_map.owner(x, z) if biome_map != null else {"id": flora.biome_id if flora else "summer", "trees": 1.0}
+	var id: String = sg.id
+	var lat := x - trail.x_at(z)
+	var wood := _wood_at(x, z, lat, id, float(sg.get("trees", 1.0)))
+	var near := 0.0
+	for a in 4:
+		var o := Vector2.from_angle(a * TAU / 4.0 + 0.4) * 28.0
+		near = maxf(near, _wood_at(x + o.x, z + o.y, lat + o.x, id, float(sg.get("trees", 1.0))))
+	var u := water_depth_u(x, z)
+	var b: Dictionary = RealFlora.BIOMES.get(id, {})
+	return {"wood": wood, "edge": near * (1.0 - wood), "open": (1.0 - wood) * clampf(float(b.get("grass_density", 1.0)) * 1.5, 0.3, 1.0),
+		"water": 1.0 - smoothstep(1.0, 4.0, u), "wet": u < 1.15, "snow": 1.0 if str(b.get("ground", "")) == "snow" else 0.0, "biome": id}
+
+
+## For Wildlife: open water near the trail at distance z (strip world: the
+## river): Vector4(x, water level, z, 1), or w = 0 when there is none within reach.
+func water_spot(x: float, z: float, reach: float) -> Vector4:
+	if not water:
+		return Vector4.ZERO
+	var r := river(z)
+	if r.w <= 0.0:
+		return Vector4.ZERO
+	var cx := trail.x_at(z) + r.x
+	if absf(cx - x) > reach:
+		return Vector4.ZERO
+	return Vector4(cx, r.z, z, 1.0)
+
+
+## How thick trees stand at (x, z), 0..1, by the scatter's own rule (RealFlora.scatter).
+func _wood_at(x: float, z: float, lat: float, id: String, mult: float) -> float:
+	var fl: RealFlora = floras.get(id, flora)
+	if fl == null:
+		return 0.0
+	var share := float(fl.biome.get("trees", 0.0)) * mult
+	var clump := smoothstep(0.25, 0.65, fl._clump.get_noise_2d(x, z) * 0.5 + 0.5)
+	if absf(lat) <= HALF_WIDTH:
+		return clampf(share * (1.25 if lat < 0.0 else 0.8) * clump / 0.5, 0.0, 1.0)
+	var stand := smoothstep(-0.25, 0.1, fl._wood.get_noise_2d(x, z)) * (0.35 + 0.65 * smoothstep(0.2, 0.5, fl._clump.get_noise_2d(x, z) * 0.5 + 0.5))
+	return clampf(minf(mult, 1.3) * stand, 0.0, 1.0)
+
+
 ## The groomed groove with a small bank each side, by distance from the trail's middle.
 static func _groove(ad: float) -> float:
 	if ad < TRAIL_HALF_WIDTH:

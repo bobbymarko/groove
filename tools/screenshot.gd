@@ -90,6 +90,10 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 				rs._rain = rs.rain_override
 			if a.begins_with("effort="):
 				rs.effort = float(a.trim_prefix("effort="))
+			if a.begins_with("animals="):
+				# Wildlife (R44): these species placed 40-55 m ahead, 9-16 m off the trail.
+				for id in a.trim_prefix("animals=").split(","):
+					rs.debug_animals.append(id)
 		for opt in ["nocull", "plain"]:
 			if OS.get_cmdline_user_args().has(opt):
 				rs.debug_material = opt

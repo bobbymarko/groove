@@ -1,0 +1,243 @@
+class_name Wildlife
+extends Node3D
+## The realistic look's wildlife (R44). Every CHECK_EVERY metres ridden it looks
+## at a spot on the land ahead, out of the rider's reach but in view, and for
+## each species rolls against how rare it is, how busy it is at this hour,
+## season and weather, and how well the spot suits it (WildSpecies). A hit
+## places a group there: deer grazing at a wood's edge, a fox in a field, a
+## raccoon by water, birds. Encounters are spaced out and few at a time, so one
+## is a small event. Counts what the rider passed close enough to see.
+
+const CHECK_EVERY := 25.0        ## metres ridden between looks for an encounter
+const AHEAD := Vector2(110.0, 190.0)
+const MIN_GAP := 150.0           ## metres ridden after an encounter before the next
+const MAX_GROUPS := 3
+const SPOT_RANGE := 85.0         ## seen: this near and in front of the rider
+const GONE_AT := 280.0
+const CROSS_EVERY := 180.0       ## seconds between deer crossings at most
+
+var terrain: TerrainStreamer
+var trail: Trail
+var hour := 12.0
+var rain := 0.0
+var spotted := {}                ## species id -> how many seen
+var force: Array[String] = []    ## tooling: these species ahead of the rider at once
+var _groups: Array[Dictionary] = []   ## {id, members: Array[Node3D], seen, cross_to, cross_at}
+var _rng := RandomNumberGenerator.new()
+var _since := 0.0
+var _gap := 60.0
+var _last_d := -INF
+var _clock := 0.0
+var _last_cross := -INF
+var _count := 0
+
+
+func _init() -> void:
+	name = "Wildlife"
+	_rng.seed = int(Time.get_unix_time_from_system())
+
+
+func reseed(s: int) -> void:
+	_rng.seed = s
+
+
+## Season from the biome: route biomes carry it (autumn colours in autumn).
+static func season_of(biome: String) -> String:
+	return {"winter": "winter", "autumn": "autumn", "spring": "spring"}.get(biome, "summer")
+
+
+func update(delta: float, rider: Vector3, distance: float, rider_speed: float, look: Vector3) -> void:
+	_clock += delta
+	var moved := 0.0 if _last_d == -INF else maxf(distance - _last_d, 0.0)
+	_last_d = distance
+	_since += moved
+	_gap -= moved
+	if not force.is_empty():
+		for id in force:
+			_spawn(id, _forced_spot(id, distance), distance)
+		force.clear()
+	if _since >= CHECK_EVERY:
+		_consider(distance, _since)
+		_since = 0.0
+	var moving := rider_speed > 0.6
+	var flat_look := Vector3(look.x, 0.0, look.z).normalized()
+	for gi in range(_groups.size() - 1, -1, -1):
+		var g: Dictionary = _groups[gi]
+		var members: Array = g.members
+		if g.get("cross_to") != null and members.size() > 0:
+			var lead := members[0] as Node3D
+			if lead.position.distance_to(rider) < float(g.cross_at):
+				for m in members:
+					(m as WildAnimal).cross(g.cross_to + Vector3(_rng.randf_range(-3, 3), 0.0, _rng.randf_range(-3, 3)))
+				g.cross_to = null
+		for mi in range(members.size() - 1, -1, -1):
+			var m := members[mi] as Node3D
+			var to := m.position - rider
+			var far := to.length()
+			if m is WildAnimal:
+				(m as WildAnimal).step(delta, rider, moving)
+				if (m as WildAnimal).gone and far > 60.0 or far > GONE_AT or (far > 120.0 and to.dot(flat_look) < 0.0):
+					m.queue_free()
+					members.remove_at(mi)
+					continue
+			elif m is WildFlock:
+				var fl := m as WildFlock
+				fl.step(delta, rider, moving)
+				# (a flock's node stays at the origin: its birds carry their own places)
+				to = fl.centre() - rider
+				far = Vector2(to.x, to.z).length()
+				if fl.gone or (fl.kind in ["ground_birds", "water_birds"] and far > GONE_AT):
+					m.queue_free()
+					members.remove_at(mi)
+					continue
+			# (birds overhead count from further off: a hawk or a skein of geese is seen from afar)
+			var reach := SPOT_RANGE * (1.6 if str(WildSpecies.SPECIES[g.id].kind) in ["soar", "v"] else 1.0)
+			if not bool(g.seen) and far < reach and Vector3(to.x, 0.0, to.z).normalized().dot(flat_look) > 0.55:
+				g.seen = true
+				spotted[g.id] = int(spotted.get(g.id, 0)) + int(g.count)
+		if members.is_empty():
+			_groups.remove_at(gi)
+
+
+## One look at the land ahead: maybe an encounter there.
+func _consider(distance: float, metres: float) -> void:
+	if _gap > 0.0 or _groups.size() >= MAX_GROUPS:
+		return
+	var ids: Array = WildSpecies.SPECIES.keys()
+	ids.shuffle()
+	for id: String in ids:
+		var spot := _spot(id, distance)
+		if spot.is_empty():
+			continue
+		var cover: Dictionary = spot.cover
+		var act := WildSpecies.activity(id, hour, season_of(str(cover.biome)), rain)
+		var hab := WildSpecies.habitat(id, cover)
+		if _rng.randf() < WildSpecies.encounter_chance(id, act, hab, metres):
+			_spawn(id, spot, distance)
+			_gap = MIN_GAP
+			return
+
+
+## A spot for a species ahead of the rider, off the trail: {pos, away, cover} ({} if wet).
+func _spot(id: String, distance: float, ahead := -1.0, lat := -1.0) -> Dictionary:
+	var d := distance + (ahead if ahead > 0.0 else _rng.randf_range(AHEAD.x, AHEAD.y))
+	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	if lat < 0.0:
+		lat = {"rabbit": _rng.randf_range(7.0, 30.0), "raccoon": _rng.randf_range(10.0, 45.0), "songbird": _rng.randf_range(0.0, 1.2),
+			"crow": _rng.randf_range(0.0, 2.5) if _rng.randf() < 0.6 else _rng.randf_range(18.0, 50.0), "hawk": _rng.randf_range(30.0, 90.0), "geese": 0.0, "duck": 0.0}.get(id, _rng.randf_range(14.0, 60.0))
+	var p := trail.position_at(d)
+	var hd := trail.heading_at(d)
+	var out := Vector3(hd.z, 0.0, -hd.x).normalized() * side
+	var pos := p + out * lat
+	pos.y = terrain.surface(pos.x, pos.z)
+	var cover := terrain.cover_at(pos.x, pos.z)
+	if id == "duck":
+		# Out on open water near the trail ahead.
+		var w := terrain.water_spot(p.x, p.z, 160.0)
+		if w.w <= 0.0:
+			return {}
+		pos = Vector3(w.x, w.y, w.z)
+		cover = terrain.cover_at(pos.x, pos.z)
+		cover["water"] = 1.0
+		return {"pos": pos, "away": (pos - p).normalized(), "cover": cover, "d": d, "side": side, "level": w.y}
+	if bool(cover.wet):
+		return {}
+	# Somewhere a rider will see it: not deep in thick woods, and in sight from
+	# the trail 50 m before (no rise or bank of the land in between).
+	if str(WildSpecies.SPECIES[id].kind) in ["quad", "ground_birds"]:
+		if float(cover.wood) > 0.75 or not _in_sight(trail.position_at(d - 50.0) + Vector3.UP * 1.5, pos + Vector3.UP * 0.6):
+			return {}
+	return {"pos": pos, "away": out, "cover": cover, "d": d, "side": side}
+
+
+## Nothing of the land between a and b (sampled every few metres).
+func _in_sight(a: Vector3, b: Vector3) -> bool:
+	var n := int(a.distance_to(b) / 4.0)
+	for i in range(1, n):
+		var p := a.lerp(b, float(i) / n)
+		if terrain.surface(p.x, p.z) > p.y - 0.2:
+			return false
+	return true
+
+
+func _forced_spot(id: String, distance: float) -> Dictionary:
+	var spot := {}
+	for i in 20:
+		var lat := _rng.randf_range(0.0, 1.5) if id in ["songbird", "crow"] else _rng.randf_range(9.0, 16.0)
+		spot = _spot(id, distance, _rng.randf_range(40.0, 55.0), lat)
+		if not spot.is_empty():
+			break
+	return spot
+
+
+func _spawn(id: String, spot: Dictionary, distance: float) -> void:
+	if spot.is_empty():
+		return
+	var sp: Dictionary = WildSpecies.SPECIES[id]
+	var cover: Dictionary = spot.cover
+	var biome := str(cover.biome)
+	var n := _rng.randi_range(int(sp.group[0]), int(sp.group[1]))
+	var g := {"id": id, "members": [], "seen": false, "cross_to": null, "cross_at": 0.0, "count": n}
+	if str(sp.kind) != "quad":
+		_spawn_birds(id, spot, n, g)
+		return
+	var away: Vector3 = spot.away
+	var pos: Vector3 = spot.pos
+	# A deer crossing: in woods, now and then, never early in the ride or in rain.
+	if id == "deer" and float(cover.wood) + float(cover.edge) > 0.5 and _clock > 60.0 and _clock - _last_cross > CROSS_EVERY \
+			and rain < 0.3 and _rng.randf() < 0.35 and force.is_empty():
+		_last_cross = _clock
+		n = 1 if _rng.randf() < 0.7 else 2
+		var near := _spot(id, distance, _rng.randf_range(70.0, 85.0), 22.0)
+		if not near.is_empty():
+			pos = near.pos
+			away = near.away
+			var far_side := trail.position_at(float(near.d) + 6.0) - (near.away as Vector3) * 26.0
+			g.cross_to = far_side
+			g.cross_at = _rng.randf_range(38.0, 48.0)
+			g.count = n
+	var yaw0 := atan2(-away.z, away.x) + _rng.randf_range(-1.0, 1.0)     # roughly along the trail, either way
+	if _rng.randf() < 0.5:
+		yaw0 += PI
+	for k in n:
+		var size := 1.0
+		var variant := ""
+		if id == "deer":
+			if k == 0 and _rng.randf() < 0.25 and season_of(biome) != "spring":
+				variant = "buck"
+			elif k > 0 and season_of(biome) in ["summer", "autumn"] and _rng.randf() < 0.5:
+				size = 0.62                      # a fawn
+		elif id == "raccoon" and k > 0:
+			size = 0.55                          # kits
+		var at := pos + Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)) * (5.0 if id == "deer" else 2.0) * float(k > 0)
+		var a := WildAnimal.new()
+		add_child(a)
+		_count += 1
+		a.setup(id, variant, biome, terrain, at, yaw0 + _rng.randf_range(-0.6, 0.6), away, size, hash(_count) ^ _rng.randi())
+		(g.members as Array).append(a)
+	_groups.append(g)
+
+
+## A flock where the spot says (geese: crossing high over the trail ahead).
+func _spawn_birds(id: String, spot: Dictionary, n: int, g: Dictionary) -> void:
+	var f := WildFlock.new()
+	add_child(f)
+	_count += 1
+	var at: Vector3 = spot.pos
+	var away: Vector3 = spot.away
+	if id == "geese":
+		# From well out to one side, across the trail some way ahead, high up.
+		var p := trail.position_at(float(spot.d))
+		at = p + away * 380.0 + Vector3.UP * _rng.randf_range(60.0, 90.0)
+		away = -away
+	f.setup(id, terrain, at, n, away, hash(_count) ^ _rng.randi(), float(spot.get("level", NAN)))
+	(g.members as Array).append(f)
+	_groups.append(g)
+
+
+## How many animals are about now (tooling, tests).
+func alive() -> int:
+	var c := 0
+	for g in _groups:
+		c += int(g.count)
+	return c

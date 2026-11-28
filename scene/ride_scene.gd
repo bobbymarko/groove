@@ -34,6 +34,8 @@ var snow: Snow
 var marks: TreadMarks
 var dust: WheelDust
 var horde: Horde                 ## only in presets with "zombies": true
+var wildlife: Wildlife           ## the realistic look's animals (R44); none among the zombies
+var debug_animals: Array[String] = []   ## tooling: these species placed ahead at once
 var effort := 0.5                ## current target as a fraction of FTP (drives the horde)
 var rain: Rain
 var real_rain: RealRain          ## the realistic look's rain (the pixel streaks stay off)
@@ -210,6 +212,14 @@ func _ready() -> void:
 			camera.punch(-1.0 if rider.weapon_tier > 0 else 1.0))
 		horde.picked_up.connect(func(t: int) -> void: rider.set_weapon(t))
 		_world.add_child(horde)
+	if real and not bool(_preset.get("zombies", false)):
+		wildlife = Wildlife.new()
+		wildlife.terrain = terrain
+		wildlife.trail = trail
+		wildlife.force = debug_animals
+		if not debug_animals.is_empty():
+			wildlife.reseed(7)       # tooling: the same animals in the same places every run
+		_world.add_child(wildlife)
 	camera = HandheldCamera.new()
 	camera.ground_height = func(x: float, z: float) -> float: return terrain.surface(x, z)
 	_world.add_child(camera)
@@ -525,6 +535,10 @@ func _process(raw_delta: float) -> void:
 		horde.effort = effort
 		horde.update(raw_delta, rider.global_position, speed, power, distance)
 	terrain.update_around(distance)
+	if wildlife:
+		wildlife.hour = hour_override if hour_override >= 0.0 else Daylight.hour_for_mode(time_mode)
+		wildlife.rain = _rain
+		wildlife.update(delta, rider.global_position, distance, speed if riding else 0.0, trail.heading_at(distance))
 	var anchor := trail.position_at(maxf(distance - camera.follow_distance, 0.0))
 	var ground := terrain.surface(anchor.x, anchor.z)
 	if debug_eye != Vector3.INF:
