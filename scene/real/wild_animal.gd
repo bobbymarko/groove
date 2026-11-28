@@ -51,6 +51,7 @@ var _sh: Dictionary
 var _mv: Dictionary
 var _skel: Skeleton3D
 var _mesh: MeshInstance3D
+var _graze_mesh: MeshInstance3D          ## a fitted model's grazing self, shown while its head is down
 var _rng := RandomNumberGenerator.new()
 var _want_yaw := 0.0
 var _want_speed := 0.0
@@ -104,10 +105,24 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 	_mesh.skin = skin
 	_skel.add_child(_mesh)
 	_mesh.skeleton = NodePath("..")
+	var gm := AnimalGen.grazing(sp_id)
+	if gm != null:
+		_graze_mesh = MeshInstance3D.new()
+		_graze_mesh.mesh = gm
+		var gskin := Skin.new()
+		var gb := AnimalGen.binds(sp_id, "_graze")
+		for i in AnimalGen.BONES:
+			gskin.add_bind(i, gb[i])
+		_graze_mesh.skin = gskin
+		_skel.add_child(_graze_mesh)
+		_graze_mesh.skeleton = NodePath("..")
 	var reach := float(_sh.len) + float(_sh.tail[0]) + float(_sh.neck[0]) + float(_sh.head[0])
-	_mesh.custom_aabb = AABB(Vector3(-reach, -0.2, -reach), Vector3(reach * 2.0, float(_sh.hip) + 1.2, reach * 2.0))
 	var tone := _rng.randf_range(0.88, 1.1)
-	_mesh.set_instance_shader_parameter("tint", Vector3(tone, tone * _rng.randf_range(0.97, 1.03), tone * _rng.randf_range(0.95, 1.04)))
+	var tint := Vector3(tone, tone * _rng.randf_range(0.97, 1.03), tone * _rng.randf_range(0.95, 1.04))
+	for mi in [_mesh, _graze_mesh]:
+		if mi != null:
+			(mi as MeshInstance3D).custom_aabb = AABB(Vector3(-reach, -0.2, -reach), Vector3(reach * 2.0, float(_sh.hip) + 1.2, reach * 2.0))
+			(mi as MeshInstance3D).set_instance_shader_parameter("tint", tint)
 	_place(pos)
 	for i in AnimalGen.LEGS:
 		var f := _rest_foot(i, position, yaw)
@@ -473,6 +488,12 @@ func _pose() -> void:
 	_bone(AnimalGen.TAIL, _seg_dir(tb * (_sh.tail_at as Vector3), tb.basis * tdir, Vector3.RIGHT))
 	if _mesh != null:
 		_mesh.set_instance_shader_parameter("ground_y", position.y)
+	if _graze_mesh != null:
+		# Head down past halfway to grazing: show it as drawn grazing.
+		var down := _neck.x < (float(_sh.neck_up) + float(_sh.graze_neck)) * 0.5
+		_graze_mesh.visible = down
+		_mesh.visible = not down
+		_graze_mesh.set_instance_shader_parameter("ground_y", position.y)
 
 
 ## A two-part neck's pitches (lower, upper) for an overall pitch: away from
@@ -488,35 +509,35 @@ func _head_for(pose: String, neck: float) -> float:
 	if not _sh.has("head_rest"):
 		return float(POSES[pose][1])
 	var drawn := float(_sh.head_rest) + 0.35 * float(_sh.neck_up)
-	var level: float = {"graze": -1.35, "sniff": -1.0, "alert": drawn + 0.1, "run": drawn - 0.15}.get(pose, drawn)
+	var grazing := float(_sh.get("graze_head", -1.35))
+	var level: float = {"graze": grazing, "sniff": lerpf(drawn, grazing, 0.6), "alert": drawn + 0.1, "run": drawn - 0.15}.get(pose, drawn)
 	return level - 0.35 * neck
 
 
 ## A fitted model's bones at rest: standing four-square on flat ground with its
 ## neck, head and tail as the model has them (tools/import_animal.gd binds to these).
-static func rest_bones(sp_id: String, rig: Dictionary) -> Array[Transform3D]:
+static func rest_bones(sp_id: String, rig: Dictionary, neck := NAN, head := NAN) -> Array[Transform3D]:
 	var a := WildAnimal.new()
 	a.species = sp_id
 	a._sh = AnimalGen.shape_from(sp_id, rig)
 	a._mv = MOVES[sp_id]
 	a._leg = float(a._sh.leg_len)
-	a.terrain = TerrainStreamer.new(Trail.new())
 	a._skel = Skeleton3D.new()
 	for i in AnimalGen.BONES:
 		a._skel.add_bone("b%d" % i)
 	for i in AnimalGen.LEGS:
-		a._feet.append(a._rest_foot(i, Vector3.ZERO, 0.0))
+		var f: Vector2 = (a._sh.feet as Array)[i]      # on level ground, where the model stands
+		a._feet.append(Vector3(f.x, 0.0, f.y))
 	a._sw_t.resize(AnimalGen.LEGS)
 	a._sw_t.fill(-1.0)
-	a._neck = Vector2(float(rig.neck_up), 0.0)
-	a._head = float(rig.head_rest)
+	a._neck = Vector2(float(rig.neck_up) if is_nan(neck) else neck, 0.0)
+	a._head = float(rig.head_rest) if is_nan(head) else head
 	a._tail = float(rig.tail_rest)
 	a._pose()
 	var out: Array[Transform3D] = []
 	for i in AnimalGen.BONES:
 		out.append(a._skel.get_bone_pose(i))
 	a._skel.free()
-	a.terrain.free()
 	a.free()
 	return out
 

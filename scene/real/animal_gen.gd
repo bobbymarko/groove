@@ -65,7 +65,9 @@ const MODELS := "res://assets/animals/"
 static func model(species: String) -> ArrayMesh:
 	if not _models.has(species):
 		var path := MODELS + species + ".res"
-		var m: ArrayMesh = load(path) if ResourceLoader.exists(path) else null
+		if species.ends_with("_graze") and not ResourceLoader.exists(MODELS + species.trim_suffix("_graze") + ".res"):
+			path = ""
+		var m: ArrayMesh = load(path) if path != "" and ResourceLoader.exists(path) else null
 		if m != null:
 			var mat := ShaderMaterial.new()
 			mat.shader = load("res://scene/real/real_animal.gdshader")
@@ -78,10 +80,16 @@ static func model(species: String) -> ArrayMesh:
 	return _models[species]
 
 
-## Each bone's bind pose (identity for the code-built bodies, whose parts are in their bones' space).
-static func binds(species: String) -> Array[Transform3D]:
+## The same animal drawn grazing, fitted to the standing model's rig, if there is one.
+static func grazing(species: String) -> ArrayMesh:
+	return model(species + "_graze") if model(species) != null else null
+
+
+## Each bone's bind pose (identity for the code-built bodies, whose parts are in
+## their bones' space); `of` names a fitted model's other mesh ("_graze").
+static func binds(species: String, of := "") -> Array[Transform3D]:
 	var out: Array[Transform3D] = []
-	var m := model(species)
+	var m := model(species + of)
 	if m != null:
 		out.assign(m.get_meta("binds"))
 	else:
@@ -120,6 +128,13 @@ static func shape_from(species: String, rig: Dictionary) -> Dictionary:
 	out["leg_len"] = maxf(_sum(out.fore), _sum(out.hind))
 	# A model drawn standing tall carries its neck higher than the code-built
 	# bodies: find the neck's pitch that brings its nose down to the grass.
+	var g := model(species + "_graze")
+	if g != null:
+		# Drawn grazing: its neck and head as that model has them.
+		out["graze_up"] = float(g.get_meta("graze_neck")) - float(WildAnimal.POSES.graze[0])
+		out["graze_head"] = float(g.get_meta("graze_head"))
+		out["graze_neck"] = float(g.get_meta("graze_neck"))
+		return out
 	var base_y := float(out.hip) + float(out.r) * HIP_IN + (out.neck_at as Vector3).y
 	var graze: Array = WildAnimal.POSES.graze
 	var lo := -1.4

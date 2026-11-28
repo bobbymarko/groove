@@ -2,6 +2,9 @@ extends SceneTree
 ## Fit a generated animal model (a textured GLB from tools/tripo.sh, standing
 ## four-square, head toward +z) onto WildAnimal's skeleton (R44):
 ##   godot --headless -s tools/import_animal.gd -- <model.glb> <species> [withers_m]
+##   godot --headless -s tools/import_animal.gd -- <grazing.glb> <species> graze
+## The second fits the same animal head-down onto the first's rig: WildAnimal
+## shows it while grazing (posed as drawn), so the neck never bends that far.
 ## Measures the model (feet, legs and their joints, belly and back, neck, head,
 ## tail), writes the rig those give (the shape WildAnimal walks it with), poses
 ## that rig at rest with WildAnimal's own code, and weights every vertex to the
@@ -21,7 +24,8 @@ func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var path := args[0]
 	var species := args[1]
-	var withers := float(args[2]) if args.size() > 2 else 0.92
+	var graze := args.size() > 2 and args[2] == "graze"
+	var withers := float(args[2]) if args.size() > 2 and not graze else 0.92
 	var doc := GLTFDocument.new()
 	var st := GLTFState.new()
 	if doc.append_from_file(path, st) != OK:
@@ -33,6 +37,9 @@ func _init() -> void:
 	P = arr[Mesh.ARRAY_VERTEX]
 	N = arr[Mesh.ARRAY_NORMAL]
 	_normalise(withers)
+	if graze:
+		_graze(arr, st, species)
+		return
 	var rig := _measure(species)
 	# The body bone's rest origin is the model's origin across and along.
 	for i in P.size():
@@ -62,10 +69,92 @@ func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	var err := ResourceSaver.save(m, OUT + species + ".res", ResourceSaver.FLAG_COMPRESS)
 	_textures(st, species)
+	_finish(species, P.size(), err)
+
+
+func _finish(name: String, n: int, err: int) -> void:
 	for l in log_lines:
 		print(l)
-	print("saved %s.res (%d verts, err %d)" % [species, P.size(), err])
+	print("saved %s.res (%d verts, err %d)" % [name, n, err])
 	quit(0)
+
+
+## The grazing model: on the standing model's rig, its neck and head pitched as drawn.
+func _graze(arr: Array, st: GLTFState, species: String) -> void:
+	var base_m: ArrayMesh = load(OUT + species + ".res")
+	var rig: Dictionary = base_m.get_meta("rig")
+	var feet := _feet()
+	var mid_z := (feet[0].z + feet[1].z + feet[2].z + feet[3].z) * 0.25
+	for i in P.size():
+		P[i].z -= mid_z
+	# Fit the neck and head chain to what hangs in front of the chest.
+	var body_y := float(rig.hip) + float(rig.r) * AnimalGen.HIP_IN
+	var base: Vector3 = Vector3(0.0, body_y, 0.0) + (rig.neck_at as Vector3)
+	var belly := body_y - float(rig.r)
+	var pts: Array[Vector3] = []
+	for i in range(0, P.size(), 7):
+		var p := P[i]
+		if p.z < base.z - 0.02:
+			continue
+		var leg := false
+		for k in 2:
+			if p.y < belly and Vector2(p.x, p.z).distance_to(Vector2(feet[k].x, feet[k].z - mid_z)) < 0.1:
+				leg = true
+		if not leg:
+			pts.append(p)
+	var nose := Vector3(0, INF, 0)
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	for p in pts:
+		lo = lo.min(p)
+		hi = hi.max(p)
+		if p.z > feet[0].z - mid_z + 0.1 and p.y < nose.y:
+			nose = p
+	log_lines.append("front of chest: %s..%s, nose %s, base %s, feet %s" % [lo, hi, nose, base, feet])
+	var half := float(rig.neck[0]) * 0.5
+	var hl := float(rig.head[0])
+	var best := INF
+	var fit := Vector2.ZERO
+	for a in range(-30, 33):
+		var np := a * 0.05
+		var bend := WildAnimal.neck_bend(np, float(rig.neck_up))
+		var d1 := Vector3(0.0, sin(bend.x), cos(bend.x))
+		var d2 := Vector3(0.0, sin(bend.y), cos(bend.y))
+		var p1 := base + d1 * half
+		var p2 := p1 + d2 * half
+		for b in range(-34, 10):
+			var hp := b * 0.05
+			var p3 := p2 + Vector3(0.0, sin(hp), cos(hp)) * hl
+			var s := 0.0
+			for p in pts:
+				var d := minf(minf(Geometry3D.get_closest_point_to_segment(p, base, p1).distance_to(p),
+					Geometry3D.get_closest_point_to_segment(p, p1, p2).distance_to(p)),
+					Geometry3D.get_closest_point_to_segment(p, p2, p3).distance_to(p))
+				s += d * d
+			if s < best:
+				best = s
+				fit = Vector2(np, hp)
+	log_lines.append("grazing: neck %.2f head %.2f (fit %.4f over %d points)" % [fit.x, fit.y, sqrt(best / pts.size()), pts.size()])
+	arr[Mesh.ARRAY_VERTEX] = P
+	var rest := WildAnimal.rest_bones(species, rig, fit.x, fit.y - 0.35 * fit.x)
+	var binds: Array[Transform3D] = []
+	for t in rest:
+		binds.append(t.affine_inverse())
+	_weights(arr, rig, rest)
+	arr[Mesh.ARRAY_COLOR] = _white(P.size())
+	var keep := []
+	keep.resize(Mesh.ARRAY_MAX)
+	for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR,
+			Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS, Mesh.ARRAY_INDEX]:
+		keep[k] = arr[k]
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, keep)
+	m.set_meta("binds", binds)
+	m.set_meta("graze_neck", fit.x)
+	m.set_meta("graze_head", fit.y)
+	var err := ResourceSaver.save(m, OUT + species + "_graze.res", ResourceSaver.FLAG_COMPRESS)
+	_textures(st, species + "_graze")
+	_finish(species + "_graze", P.size(), err)
 
 
 func _white(n: int) -> PackedColorArray:
