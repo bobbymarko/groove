@@ -51,6 +51,18 @@ const BIOMES := {
 		"bush": 0.4, "rock": Color(0.42, 0.41, 0.39), "rocks": 0.4, "moss": 0.6,
 		"under": {"fern": 1.2, "bracken": 0.7, "fern_col": Color(0.14, 0.29, 0.06), "herb": 0.8, "herb_col": Color(0.22, 0.38, 0.085), "umbel": 0.5, "fireweed": 0.5,
 			"sapling": 0.9, "shrub": 0.3, "shrub_col": Color(0.15, 0.27, 0.07), "thorn": 0.3, "log": 0.5, "stump": 0.3, "stick": 0.6, "litter": 0.07, "litter_col": Color(0.34, 0.26, 0.12), "stones": 0.3}},
+	# Rocky headlands, after Big Sur and the Maine coast: the trail runs along
+	# the top of the land, which falls to cliffs, coves and pocket beaches, the
+	# open sea beyond. Wind-cut spruce in clumps, coastal scrub, golden grass,
+	# granite everywhere.
+	"coast": {"range": 900.0, "range_scrub": Color(0.2, 0.24, 0.12), "water": "sea", "ground": "grass", "snow": 0.0, "spruce": 0.7, "broad": 0.3, "bare": 0.0, "trees": 0.22,
+		"seaward": 0.2,     # trees and bushes on the sea's side of the trail, against the inland side: the view stays open
+		"needle": Color(0.05, 0.12, 0.07), "bark": Color(0.26, 0.21, 0.17), "leaves": [Color(0.12, 0.2, 0.06), Color(0.16, 0.22, 0.07)],
+		"grass": Color(0.24, 0.26, 0.1), "grass_h": 0.45, "grass_blades": 13, "grass_density": 0.9,
+		"flowers": [Color(0.95, 0.75, 0.15), Color(0.6, 0.45, 0.8)], "flower_share": 0.04,
+		"bush": 1.1, "rock": Color(0.46, 0.44, 0.41), "rocks": 1.8,
+		"under": {"seed": 1.0, "seed_col": Color(0.52, 0.46, 0.26), "herb": 0.6, "herb_col": Color(0.24, 0.32, 0.1), "shrub": 0.9, "shrub_col": Color(0.13, 0.2, 0.08),
+			"young": 0.3, "stick": 0.3, "stones": 1.2}},
 	"apocalypse": {"range": 900.0, "range_rock": Color(0.22, 0.2, 0.19), "range_scrub": Color(0.2, 0.19, 0.16), "water": "river", "water_tint": Color(0.05, 0.05, 0.03), "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 0.0, "bare": 1.0, "trees": 0.35,
 		"bark": Color(0.18, 0.16, 0.14), "grass": Color(0.3, 0.27, 0.16), "grass_h": 0.4, "grass_blades": 8, "grass_density": 0.3,
 		"bush": 0.0, "rock": Color(0.3, 0.29, 0.28), "rocks": 1.0,
@@ -611,7 +623,7 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 			if o.x <= 0.0:
 				continue
 			var clump := _clump.get_noise_2d(x, z) * 0.5 + 0.5
-			var p := tree_share * o.y * (1.25 if lat < 0.0 else 0.8) * smoothstep(0.25, 0.65, clump)
+			var p := tree_share * o.y * (1.25 if lat < 0.0 else 0.8 * float(biome.get("seaward", 1.0))) * smoothstep(0.25, 0.65, clump)
 			if rng.randf() > p:
 				continue
 			if in_water.is_valid() and float(in_water.call(x, z, t)) < 1.4:
@@ -636,7 +648,7 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 			var stand := smoothstep(-0.25, 0.1, _wood.get_noise_2d(x, z)) * (0.35 + 0.65 * smoothstep(0.2, 0.5, _clump.get_noise_2d(x, z) * 0.5 + 0.5))
 			if rng.randf() > minf(o.y, 1.3) * stand:
 				continue
-			if absf(lat) < 240.0 and in_water.is_valid() and float(in_water.call(x, z, t)) < 1.6:
+			if in_water.is_valid() and float(in_water.call(x, z, t)) < 1.6:
 				continue
 			var y := float(height.call(x, z, t))
 			var s := rng.randf_range(0.8, 1.3)
@@ -652,7 +664,7 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 		for i in int(40 * float(biome.bush)):
 			var z := z0 + rng.randf() * chunk_len
 			var lat := rng.randf_range(-30.0, 30.0)
-			if absf(lat) < trail_clear + 1.2:
+			if absf(lat) < trail_clear + 1.2 or (lat > 0.0 and rng.randf() > float(biome.get("seaward", 1.0)) * 1.5):
 				continue
 			var x := t.x_at(z) + lat
 			if own.is_valid() and (own.call(x, z) as Vector3).x <= 0.0:

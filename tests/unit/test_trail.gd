@@ -36,3 +36,30 @@ func test_height_cache_is_consistent() -> void:
 	assert_near(a, b)
 	assert_near(t.position_at(10.0).z, 10.0)
 	assert_near(t.heading_at(10.0).length(), 1.0)
+
+
+## Coast: under a workout's exaggerated hills (a long recovery descent, a hard
+## climb, a drop back) the sea stays under the trail and nearly level.
+func test_sea_stays_under_the_trail_and_gentle() -> void:
+	var t := Trail.new()
+	t.sea_on = true
+	t.grade_provider = func(z: float) -> float:
+		if z < 6000.0:
+			return -7.0          # a recovery spin's whole length
+		if z < 10000.0:
+			return 12.0          # threshold
+		if z < 11300.0:
+			return -8.0
+		return 2.0
+	var worst_gap := INF
+	var worst_slope := 0.0
+	var prev := t.sea_at(0.0)
+	for z in range(10, 14000, 10):
+		var s := t.sea_at(float(z))
+		worst_gap = minf(worst_gap, t.h_at(float(z)) - s)
+		worst_slope = maxf(worst_slope, absf(s - prev) / 10.0)
+		prev = s
+	assert_true(worst_gap >= Trail.SEA_MIN_GAP - 0.01, "sea within %.2f m of the trail" % worst_gap)
+	assert_true(worst_slope <= 0.072, "sea slopes %.3f" % worst_slope)
+	# The climb lifts the rider well above the water.
+	assert_true(t.h_at(10000.0) - t.sea_at(10000.0) > 150.0)

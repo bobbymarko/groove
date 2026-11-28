@@ -24,6 +24,7 @@ var fpv := false                 ## first-person camera (the realistic look)
 var _lamp: SpotLight3D           ## first person: the bar light, carried by the camera
 var camera_yaw := 0.0            ## tooling: turn the first-person head (radians, + = left)
 var far_range: FarRange          ## the realistic look's horizon mountains
+var sea: RealSea                 ## the coast's open sea
 
 var trail: Trail
 var terrain: TerrainStreamer
@@ -70,6 +71,7 @@ var avg_speed := 5.0         ## slow-moving average of speed, for predicting whe
 var target_fraction_ahead: Callable
 ## Debug: look straight down from above the rider, no post-process.
 var debug_top_down := false
+var debug_rel := false           ## tooling: debug_eye/debug_target are offsets from the rider
 var debug_eye := Vector3.INF      ## tooling: a free camera here, looking at debug_target
 var debug_target := Vector3.ZERO
 ## Tooling (`lodback=<m>`): levels of detail are worked out as if the eye stood
@@ -104,6 +106,8 @@ func _ready() -> void:
 			look_mode = str(app0.look_mode)
 	if look_override != "":
 		look_mode = look_override
+	if bool(ScenePreset.get_preset(preset_id).get("real_only", false)) and look_mode != "real":
+		preset_id = "summer"          # the coast's sea is the realistic look's alone
 	var app_q := get_node_or_null("/root/App")
 	RealQuality.set_tier(quality_override if quality_override != "" else (str(app_q.real_quality) if app_q else "high"))
 	fpv = look_mode == "real"
@@ -197,6 +201,10 @@ func _ready() -> void:
 		var range_biome: Dictionary = real.flora.biome if route == null else RealFlora.for_biome(route.main_biome()).biome
 		far_range.build(float(range_biome.get("range", 800.0)), range_biome)
 		_world.add_child(far_range)
+	if real and terrain is TerrainStreamer and (terrain as TerrainStreamer).coast:
+		sea = RealSea.new()
+		sea.setup(terrain, real.flora.biome)
+		_world.add_child(sea)
 	dust = WheelDust.new()
 	dust.position = Vector3(0.0, 0.04, -0.62)   # just behind the rear contact patch
 	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)))
@@ -542,8 +550,9 @@ func _process(raw_delta: float) -> void:
 	var anchor := trail.position_at(maxf(distance - camera.follow_distance, 0.0))
 	var ground := terrain.surface(anchor.x, anchor.z)
 	if debug_eye != Vector3.INF:
-		camera.global_position = debug_eye
-		camera.look_at(debug_target, Vector3.UP)
+		var o := rider.global_position if debug_rel else Vector3.ZERO
+		camera.global_position = debug_eye + o
+		camera.look_at(debug_target + o, Vector3.UP)
 	elif debug_top_down:
 		_screen.material = null
 		camera.global_position = rider.global_position + Vector3(0.0, 40.0, -10.0)
@@ -596,6 +605,8 @@ func _process(raw_delta: float) -> void:
 	backdrop.follow(rider.global_position)
 	if far_range:
 		far_range.follow(rider.global_position)
+	if sea:
+		sea.follow(rider.global_position, distance)
 	_rain = move_toward(_rain, _rain_target(), raw_delta / 25.0)   # showers arrive and pass over ~25 s
 	# Edge streaking grows with speed; nothing when stopped.
 	_post.set_shader_parameter("motion_blur", float(_tuning.get("motion_blur", 0.6)) * clampf(speed / 5.0, 0.0, 1.0))

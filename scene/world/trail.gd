@@ -17,6 +17,23 @@ var _heights: PackedFloat64Array = [0.0]
 var _river: PackedFloat64Array = [0.0]
 const RIVER_RISE := 0.008
 const RIVER_FALL := 0.05
+## The sea's level along the trail (realistic look, coast biome): one value per
+## height sample. Workouts swing the trail hundreds of metres, so the sea
+## cannot stay put: it creeps after the trail, never rising faster than
+## SEA_RISE per metre (a climb lifts the rider onto headlands high over the
+## water) and, looking SEA_LOOK metres ahead, starting down early and steadily
+## enough to stay SEA_MIN_GAP under the trail. Mostly so gentle that the sea
+## reads as level; only a long descent close to the water tilts it as much as
+## the trail. The land between trail and water takes up the difference
+## (TerrainStreamer's coast).
+var sea_on := false
+var _sea: PackedFloat64Array = []
+const SEA_RISE := 0.025
+const SEA_EASE := 0.012          ## how fast it sinks back toward its goal when nothing forces it
+const SEA_LOOK := 500
+const SEA_MIN_GAP := 2.2
+const SEA_BLOCK := 64
+var _sea_noise := FastNoiseLite.new()
 var _grade := 0.0
 var _noise := FastNoiseLite.new()
 var _seed := 7
@@ -27,6 +44,9 @@ func _init(seed_value: int = 7) -> void:
 	_noise.seed = seed_value
 	_noise.frequency = 0.02
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_sea_noise.seed = 21
+	_sea_noise.frequency = 0.0011
+	_sea_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 
 
 ## An independent copy for worker threads: same meander and the heights cached
@@ -37,6 +57,8 @@ func snapshot() -> Trail:
 	t._heights = _heights.duplicate()
 	t._river = _river.duplicate()
 	t._grade = _grade
+	t.sea_on = sea_on
+	t._sea = _sea.duplicate()
 	return t
 
 
@@ -74,6 +96,42 @@ func river_base(z: float) -> float:
 	if i < 0:
 		return _river[0]
 	return lerpf(_river[i], _river[i + 1], f - i)
+
+
+## The sea's level at z (coast). Extends the trail SEA_LOOK metres past z.
+func sea_at(z: float) -> float:
+	var f := maxf(z / STEP, 0.0)
+	var i := int(floor(f))
+	while _sea.size() <= i + 1:
+		_sea_block()
+	return lerpf(_sea[i], _sea[i + 1], f - i)
+
+
+## How far under the trail the sea would like to be at sample i: low
+## beside the long beaches, higher where the coast is cliffs.
+func sea_goal_gap(i: int) -> float:
+	var n := _sea_noise.get_noise_1d(float(i) * STEP)
+	return 3.5 + 26.0 * smoothstep(-0.1, 0.45, n)
+
+
+func _sea_block() -> void:
+	var i0 := _sea.size()
+	var i1 := i0 + SEA_BLOCK
+	h_at((i1 + SEA_LOOK) * STEP)
+	for i in range(i0, i1):
+		var goal := _heights[i] - sea_goal_gap(i)
+		if i == 0:
+			_sea.append(minf(goal, _heights[0] - SEA_MIN_GAP))
+			continue
+		var prev := _sea[i - 1]
+		var s := prev + clampf(goal - prev, -SEA_EASE * STEP, SEA_RISE * STEP)
+		# Wherever the trail ahead dips toward the water, start down now, at the
+		# steady rate that just clears it (never less than needed, so a long
+		# descent is shared out smoothly rather than met with a sudden drop).
+		var need := 0.0
+		for j in range(i, i + SEA_LOOK + 1, 4):
+			need = maxf(need, (prev - (_heights[j] - SEA_MIN_GAP)) / float(j - i + 1))
+		_sea.append(minf(s, prev - need * STEP))
 
 
 ## Current grade in percent at z (from the cached profile).

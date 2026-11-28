@@ -17,6 +17,7 @@ func build(height: float, biome: Dictionary) -> void:
 	fn.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	fn.fractal_octaves = 5
 	fn.frequency = 0.00045
+	var sea := str(biome.get("water", "")) == "sea"
 	var verts := PackedVector3Array()
 	var idx := PackedInt32Array()
 	for ri in RINGS.size():
@@ -27,6 +28,9 @@ func build(height: float, biome: Dictionary) -> void:
 			var p := Vector3(cos(ang) * r, 0.0, sin(ang) * r)
 			var v := fn.get_noise_2d(p.x, p.z) * 0.5 + 0.5
 			p.y = -60.0 + rise * pow(v, 1.6) * height * (0.55 + 0.45 * fn.get_noise_1d(ang * 300.0) * 0.5 + 0.225)
+			if sea:
+				# The coast: the sea fills the right-hand side of the world (+x), mountains only inland.
+				p.y = lerpf(p.y, -600.0, smoothstep(-0.45, 0.0, cos(ang)))
 			verts.append(p)
 	for ri in RINGS.size() - 1:
 		for a in AROUND:

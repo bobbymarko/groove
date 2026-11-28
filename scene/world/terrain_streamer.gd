@@ -32,6 +32,10 @@ var far_relief := 70.0              ## height of the broad far hills (metres); t
 var relief_from := 70.0             ## where those hills start (metres from the trail)
 var hill_scale := 1.0               ## the near hillside's steepness (the desert floor is nearly flat)
 var water := false                  ## realistic look: a river (widening into lakes) down the downhill side
+var coast := false                  ## realistic look, coast biome: the downhill side runs down to the sea (Trail.sea_at)
+var _coast_noise := FastNoiseLite.new()   ## headlands and coves along the shore
+var _cove_noise := FastNoiseLite.new()
+var _crag_noise := FastNoiseLite.new()    ## the cliffs' broken faces and the rocks off them
 var _river_noise := FastNoiseLite.new()
 var _lake_noise := FastNoiseLite.new()
 var _water_material: Material
@@ -90,6 +94,16 @@ func _init(t: Trail) -> void:
 	_lake_noise.seed = 16
 	_lake_noise.frequency = 0.0025
 	_lake_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_coast_noise.seed = 18
+	_coast_noise.frequency = 0.0035
+	_coast_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_coast_noise.fractal_octaves = 2
+	_cove_noise.seed = 19
+	_cove_noise.frequency = 0.011
+	_cove_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_crag_noise.seed = 20
+	_crag_noise.frequency = 0.045
+	_crag_noise.fractal_octaves = 4
 	var x := -8.0
 	while x < 8.0 - 0.001:
 		_fine_columns.append(x)
@@ -152,6 +166,10 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 	# Woods stand on every slope in sight (flat pictures far off); ahead they end where the ground does.
 	RealFlora.set_ranges(RealFlora.TREE_DETAIL_RANGE * float(RealQuality.get_value("range_mult")), 1000.0, ahead_chunks * CHUNK_LEN - CHUNK_LEN)
 	var kind_water := str(plants.biome.get("water", ""))
+	if kind_water == "sea":
+		coast = true
+		trail.sea_on = true
+		kind_water = ""
 	water = kind_water != ""
 	if biome_map == null:
 		biome_map = BiomeMap.single(plants.biome_id)
@@ -178,9 +196,9 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 		_coarse_columns_l.insert(0, -x)
 	x = HALF_WIDTH
 	step = 3.0
-	while x < 600.0:
+	while x < (680.0 if coast else 600.0):
 		x += step
-		if x > 260.0 or not water:
+		if x > (300.0 if coast else 260.0) or not (water or coast):
 			step *= 1.22
 		_coarse_columns_r.append(x)
 	if water:
@@ -222,6 +240,8 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 	mat.set_shader_parameter("noise_nrm", nrm)
 	# Scanned materials (R43): each ground look coloured by the biome that has it (the rider's first).
 	var looks := {GROUND_IDS.get(kind, 0): plants.biome_id}
+	if coast:
+		looks[GROUND_IDS.sand] = plants.biome_id      # the beaches
 	for id in biome_map.ids():
 		if not looks.has(_ground_of(id)):
 			looks[_ground_of(id)] = id
@@ -294,7 +314,7 @@ func _wood_at(x: float, z: float, lat: float, id: String, mult: float) -> float:
 	var share := float(fl.biome.get("trees", 0.0)) * mult
 	var clump := smoothstep(0.25, 0.65, fl._clump.get_noise_2d(x, z) * 0.5 + 0.5)
 	if absf(lat) <= HALF_WIDTH:
-		return clampf(share * (1.25 if lat < 0.0 else 0.8) * clump / 0.5, 0.0, 1.0)
+		return clampf(share * (1.25 if lat < 0.0 else 0.8 * float(fl.biome.get("seaward", 1.0))) * clump / 0.5, 0.0, 1.0)
 	var stand := smoothstep(-0.25, 0.1, fl._wood.get_noise_2d(x, z)) * (0.35 + 0.65 * smoothstep(0.2, 0.5, fl._clump.get_noise_2d(x, z) * 0.5 + 0.5))
 	return clampf(minf(mult, 1.3) * stand, 0.0, 1.0)
 
@@ -324,6 +344,8 @@ func river(z: float, t: Trail = trail) -> Vector4:
 
 ## How far a point is into the river, in half widths (< 1 is water); 99 without water.
 func water_depth_u(x: float, z: float, t: Trail = trail) -> float:
+	if coast:
+		return _coast_u(x, z, t)
 	if not water:
 		return 99.0
 	var r := river(z, t)
@@ -525,6 +547,8 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 		r_from = biome_map.param(z, "relief_from", 70.0)
 		ridged = biome_map.share_of(z, "desert")
 	hillside *= hs
+	if coast and d > 0.0:
+		return _coast_land(x, z, d, base, off, rough, t)
 	if ad > 70.0:
 		# Beyond the near field: the downhill side levels into a valley floor, the
 		# uphill side stops climbing at a ridge, and broad hills roll over both.
@@ -538,9 +562,77 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 			fn = lerpf(fn, _far_ridged.get_noise_2d(x, z) * 0.5 + 0.5, ridged)
 		hillside += fn * relief * far
 	var h := base + off * (rough + hillside)
-	if water and d > 20.0 and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
+	if water and not coast and d > 20.0 and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
 		h = _carve_river(h, d, z, t)
 	return h
+
+
+## The shore at distance z (coast): x = how far out from the trail the water's
+## edge is, y = where the land's fall ends (the cliff's top or the back of the
+## beach), z = that point's height over the sea, w = how much it is a beach (0
+## a cliff). Headlands and coves come and go along the shore; the higher the
+## trail rides over the sea, the further out the water is, so the land never
+## falls steeper than about 1 in 2 before its cliff.
+func shore_at(z: float, t: Trail = trail) -> Vector4:
+	var sea := t.sea_at(z)
+	var gap := t.h_at(z) - sea
+	var head := smoothstep(-0.25, 0.3, _coast_noise.get_noise_1d(z))
+	var cove := _cove_noise.get_noise_1d(z)
+	# A headland's cliff may stand higher than the trail: the land rises to its
+	# top (a few metres at most), as a coast path climbs over a bluff.
+	var cliff := minf(lerpf(0.4, 34.0, head) * (0.75 + 0.25 * cove), gap + 2.5)
+	var beach := 1.0 - smoothstep(1.8, 4.5, cliff)
+	var top := lerpf(maxf(cliff, 0.0), 1.5, beach)
+	var width := lerpf(maxf(cliff * 0.28, 2.5), 26.0, beach)     # the cliff's face, or the beach
+	var out := lerpf(78.0, 34.0, head) + 14.0 * cove
+	var edge := clampf(maxf(out - width, 12.0 + maxf(gap - top, 0.0) / 0.5), 12.0, 590.0)
+	return Vector4(edge + width, edge, top, beach)
+
+
+## The land from the trail down to the sea and the sea bed beyond (d > 0).
+func _coast_land(x: float, z: float, d: float, base: float, off: float, rough: float, t: Trail) -> float:
+	var sea := t.sea_at(z)
+	var sh := shore_at(z, t)
+	var top := sea + sh.z
+	var crag := _crag_noise.get_noise_2d(x, z)
+	if d <= sh.y:
+		var u := clampf((d - 3.0) / maxf(sh.y - 3.0, 1.0), 0.0, 1.0)
+		var fall := (top - t.h_at(z)) * pow(u, 1.6)
+		var calm := 1.0 - smoothstep(sh.y - 14.0, sh.y - 1.0, d)
+		return base + off * (rough * calm + fall)
+	var bed_top := sea - lerpf(1.6, 0.5, sh.w)
+	if d < sh.x:
+		var v := (d - sh.y) / maxf(sh.x - sh.y, 0.5)
+		var cliff_h := top - (top - bed_top) * pow(smoothstep(0.0, 1.0, v), 0.75) + crag * minf(sh.z, 8.0) * 0.18 * (1.0 - sh.w)
+		var beach_h := top - (top - bed_top) * v
+		return lerpf(cliff_h, beach_h, sh.w)
+	var w := d - sh.x
+	var bed := maxf(bed_top - w * lerpf(0.2, 0.05, sh.w), sea - 32.0)
+	# Rocks off the headlands, some breaking the surface.
+	var stack := _cove_noise.get_noise_2d(x * 2.2, z * 2.2) * 0.7 + crag * 0.3
+	var rocks := smoothstep(0.22, 0.5, stack) * (5.0 + 9.0 * smoothstep(0.4, 0.7, stack)) * (1.0 - sh.w) * (1.0 - smoothstep(25.0, 110.0, w))
+	return bed + rocks
+
+
+## For plants and grass (as water_depth_u): under 1 on the beach, the cliff
+## face and in the sea, rising quickly inland of the cliff's top.
+func _coast_u(x: float, z: float, t: Trail) -> float:
+	var d := x - t.x_at(z)
+	if d < 4.0:
+		return 99.0
+	var sh := shore_at(z, t)
+	if d > sh.y + 0.5:
+		return 0.6
+	return lerpf(0.95, 3.0, clampf((sh.y - d) / 10.0, 0.0, 1.0)) if sh.y - d < 10.0 else 99.0
+
+
+## How much of a coast vertex is sand: low ground by the sea.
+func _coast_sand(x: float, z: float, h: float, t: Trail) -> float:
+	var d := x - t.x_at(z)
+	if d < 6.0:
+		return 0.0
+	var sh := shore_at(z, t)
+	return smoothstep(t.sea_at(z) + 3.2, t.sea_at(z) + 1.4, h) * (1.0 - smoothstep(sh.x + 4.0, sh.x + 12.0, d))
 
 
 ## Drop every chunk so the next update regenerates them (after a density change).
@@ -559,6 +651,8 @@ func update_around(z: float) -> void:
 		if not _chunks.has(i):
 			_pending.erase(i)
 			trail.h_at((i + 2) * CHUNK_LEN + 4.0)
+			if coast:
+				trail.sea_at((i + 2) * CHUNK_LEN + 4.0)
 			_finish_chunk(_build_chunk_arrays(i, trail.snapshot()))
 	for i in range(center - BEHIND, center + ahead_chunks + 1):
 		if not _chunks.has(i) and not _pending.has(i):
@@ -586,6 +680,8 @@ func _pump() -> void:
 	# Extend the real trail past this chunk on the main thread, then give the
 	# worker a private snapshot so no array is shared across threads.
 	trail.h_at((index + 2) * CHUNK_LEN + 4.0)
+	if coast:
+		trail.sea_at((index + 2) * CHUNK_LEN + 4.0)
 	var snap := trail.snapshot()
 	_thread = Thread.new()
 	_thread.start(_build_chunk_arrays.bind(index, snap))
@@ -659,6 +755,8 @@ func _scatter_biomes(z0: float, t: Trail) -> Dictionary:
 
 ## The two ground looks a chunk blends between: Vector2i(a, b) ground ids.
 func _ground_pair(z0: float) -> Vector2i:
+	if coast and biome_map.segments.size() == 1:
+		return Vector2i(_ground_of(flora.biome_id), GROUND_IDS.sand)
 	if biome_map == null or biome_map.segments.size() == 1:
 		return Vector2i(-1, -1)
 	var a := _ground_of(biome_map.segment_at(z0 + CHUNK_LEN * 0.5).id)
@@ -861,7 +959,12 @@ func _grid_arrays(z0: float, cols: PackedFloat64Array, row: float, t: Trail, pai
 					var lat: float = tri[k].x - t.x_at(tri[k].z)
 					if water and absf(lat) < 3.0 and tri[k].y < t.h_at(tri[k].z) - 0.6:
 						lat = 40.0      # a stream's gully under the trail is field, not path
-					uvs.append(Vector2(lat, _ground_b_share(tri[k].z, pair) if pair.x != pair.y else 0.0))
+					var b_share := 0.0
+					if coast and biome_map.segments.size() == 1:
+						b_share = _coast_sand(tri[k].x, tri[k].z, tri[k].y, t)
+					elif pair.x != pair.y:
+						b_share = _ground_b_share(tri[k].z, pair)
+					uvs.append(Vector2(lat, b_share))
 	return {"verts": verts, "norms": norms, "colors": colors, "uvs": uvs}
 
 

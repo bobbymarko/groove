@@ -65,6 +65,8 @@ func choose_scene(simulator: bool) -> void:
 	var cards: Dictionary = {}
 	for id in ScenePreset.ORDER:
 		var p := ScenePreset.get_preset(id)
+		if bool(p.get("real_only", false)) and App.look_mode != "real":
+			continue
 		var card := HudStyle.panel(grid, HudStyle.CARD, 10, 10)
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
