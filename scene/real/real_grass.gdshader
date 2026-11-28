@@ -132,7 +132,9 @@ void vertex() {
 	if (d >= ring_out[level] || (level > 0 && d < ring_out[level - 1])) {
 		ring = 0.0;
 	}
-	float stand = clamp((ring - r4 * 0.8) / 0.2, 0.0, 1.0);
+	// Each tuft rises over two fifths of its ring's fade, not all at once: a tuft
+	// that springs up in a couple of metres reads as popping in.
+	float stand = smoothstep(0.0, 1.0, clamp((ring - r4 * 0.6) / 0.4, 0.0, 1.0));
 	int biome = int(texelFetch(field, ivec2(mod(floor(root + 0.5), field_size)), 0).a + 0.5);
 	// A flower's stalk and head are only on the tufts chosen for one.
 	if (COLOR.b > 0.25 && (flower_count[biome] < 0.5 || hf(hash_u(uvec2(h0, 5u))) >= flower_share[biome])) {
