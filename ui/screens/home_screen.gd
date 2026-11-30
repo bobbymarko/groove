@@ -576,6 +576,7 @@ func _build_ui() -> void:
 
 	_sheet = WorkoutSheet.new()
 	_sheet.name = "WorkoutSheet"
+	_sheet.import_route_requested.connect(_on_open_pressed)
 	add_child(_sheet)
 	_route_sheet = RouteSheet.new()
 	_route_sheet.name = "RouteSheet"

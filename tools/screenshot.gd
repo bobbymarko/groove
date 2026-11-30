@@ -194,7 +194,18 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 			for i in 30:
 				await process_frame
 			if OS.get_cmdline_user_args().has("scenes"):
+				# "chosen=<scene>": the picker with that scene as the saved choice.
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("chosen="):
+						root.get_node("App").scene_preset = a.trim_prefix("chosen=")
+						root.get_node("App").ride_route_path = ""
 				scene.get_node("WorkoutSheet").choose_scene(false)
+				# "tab=1": the Routes list.
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("tab="):
+						for b in scene.get_node("WorkoutSheet").find_children("*", "Button", true, false):
+							if (b as Button).text.to_lower() == ["scenes", "routes"][int(a.trim_prefix("tab="))]:
+								(b as Button).pressed.emit()
 				for i in 30:
 					await process_frame
 		if OS.get_cmdline_user_args().has("unlinked"):
