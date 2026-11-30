@@ -32,6 +32,18 @@ var far_relief := 70.0              ## height of the broad far hills (metres); t
 var relief_from := 70.0             ## where those hills start (metres from the trail)
 var hill_scale := 1.0               ## the near hillside's steepness (the desert floor is nearly flat)
 var water := false                  ## realistic look: a river (widening into lakes) down the downhill side
+## The kinds of shore (a sea biome's "shore"). cliff: how high a headland's cliff
+## may stand; calm: how much of the shore is beach (added to the headland
+## noise's threshold); width: the beach's; near, far: how far out the shore lies
+## off a headland and in a cove; bed: how fast the bed falls off the beach;
+## dune: the height of the dunes; sea: [how far under the trail the sea likes
+## to be, how much further it may be].
+const SHORES := {
+	"rocky": {"cliff": 34.0, "calm": 0.0, "width": 26.0, "near": 34.0, "far": 78.0, "bed": 0.05, "dune": 0.0, "sea": [3.5, 26.0]},
+	"dunes": {"cliff": 1.2, "calm": 0.0, "width": 42.0, "near": 70.0, "far": 92.0, "bed": 0.035, "dune": 3.4, "sea": [5.5, 4.0]},
+	"tropical": {"cliff": 7.0, "calm": 0.35, "width": 24.0, "near": 34.0, "far": 48.0, "bed": 0.028, "dune": 0.0, "sea": [2.8, 2.6]},
+}
+var shore: Dictionary = SHORES.rocky
 var coast := false                  ## realistic look, coast biome: the downhill side runs down to the sea (Trail.sea_at)
 var _coast_noise := FastNoiseLite.new()   ## headlands and coves along the shore
 var _cove_noise := FastNoiseLite.new()
@@ -168,7 +180,10 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 	var kind_water := str(plants.biome.get("water", ""))
 	if kind_water == "sea":
 		coast = true
+		shore = SHORES[str(plants.biome.get("shore", "rocky"))]
 		trail.sea_on = true
+		trail.sea_low = float(shore.sea[0])
+		trail.sea_more = float(shore.sea[1])
 		kind_water = ""
 	water = kind_water != ""
 	if biome_map == null:
@@ -267,8 +282,10 @@ func grass_at(x: float, z: float) -> Vector4:
 		id = biome_map.owner(x, z).id
 		index = maxi(_grass_ids.find(id), 0)
 	var thick := float(RealFlora.BIOMES[id].grass_density)
-	if water:
+	if water or coast:
 		thick *= smoothstep(1.02, 1.3, water_depth_u(x, z))
+	if coast and float(shore.dune) > 0.0:
+		thick *= 1.0 - 0.9 * _coast_sand(x, z, h, trail)      # marram: thin on the bare sand
 	return Vector4(h, minf(ad, 60.0), thick, float(index))
 
 
@@ -576,15 +593,15 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 func shore_at(z: float, t: Trail = trail) -> Vector4:
 	var sea := t.sea_at(z)
 	var gap := t.h_at(z) - sea
-	var head := smoothstep(-0.25, 0.3, _coast_noise.get_noise_1d(z))
+	var head := smoothstep(-0.25, 0.3, _coast_noise.get_noise_1d(z) - float(shore.calm))
 	var cove := _cove_noise.get_noise_1d(z)
 	# A headland's cliff may stand higher than the trail: the land rises to its
 	# top (a few metres at most), as a coast path climbs over a bluff.
-	var cliff := minf(lerpf(0.4, 34.0, head) * (0.75 + 0.25 * cove), gap + 2.5)
+	var cliff := minf(lerpf(0.4, float(shore.cliff), head) * (0.75 + 0.25 * cove), gap + 2.5)
 	var beach := 1.0 - smoothstep(1.8, 4.5, cliff)
 	var top := lerpf(maxf(cliff, 0.0), 1.5, beach)
-	var width := lerpf(maxf(cliff * 0.28, 2.5), 26.0, beach)     # the cliff's face, or the beach
-	var out := lerpf(78.0, 34.0, head) + 14.0 * cove
+	var width := lerpf(maxf(cliff * 0.28, 2.5), float(shore.width), beach)     # the cliff's face, or the beach
+	var out := lerpf(float(shore.far), float(shore.near), head) + 14.0 * cove
 	var edge := clampf(maxf(out - width, 12.0 + maxf(gap - top, 0.0) / 0.5), 12.0, 590.0)
 	return Vector4(edge + width, edge, top, beach)
 
@@ -599,7 +616,7 @@ func _coast_land(x: float, z: float, d: float, base: float, off: float, rough: f
 		var u := clampf((d - 3.0) / maxf(sh.y - 3.0, 1.0), 0.0, 1.0)
 		var fall := (top - t.h_at(z)) * pow(u, 1.6)
 		var calm := 1.0 - smoothstep(sh.y - 14.0, sh.y - 1.0, d)
-		return base + off * (rough * calm + fall)
+		return base + off * (rough * calm + fall + _dune(x, z, d, sh, t))
 	var bed_top := sea - lerpf(1.6, 0.5, sh.w)
 	if d < sh.x:
 		var v := (d - sh.y) / maxf(sh.x - sh.y, 0.5)
@@ -607,11 +624,26 @@ func _coast_land(x: float, z: float, d: float, base: float, off: float, rough: f
 		var beach_h := top - (top - bed_top) * v
 		return lerpf(cliff_h, beach_h, sh.w)
 	var w := d - sh.x
-	var bed := maxf(bed_top - w * lerpf(0.2, 0.05, sh.w), sea - 32.0)
+	var bed := maxf(bed_top - w * lerpf(0.2, float(shore.bed), sh.w), sea - 32.0)
 	# Rocks off the headlands, some breaking the surface.
 	var stack := _cove_noise.get_noise_2d(x * 2.2, z * 2.2) * 0.7 + crag * 0.3
 	var rocks := smoothstep(0.22, 0.5, stack) * (5.0 + 9.0 * smoothstep(0.4, 0.7, stack)) * (1.0 - sh.w) * (1.0 - smoothstep(25.0, 110.0, w))
 	return bed + rocks
+
+
+## The dunes' height at a spot (over the land's plain fall to the beach):
+## hummocks and slacks, and a ridge along the back of the beach, broken by
+## blowouts. Never so high that they shut the sea off from the trail.
+func _dune(x: float, z: float, d: float, sh: Vector4, t: Trail) -> float:
+	var H := float(shore.dune)
+	if H <= 0.0:
+		return 0.0
+	var room := maxf(t.h_at(z) - t.sea_at(z), 0.0)
+	H = minf(H, room * 0.42)
+	var humps := 1.0 - absf(_cove_noise.get_noise_2d(x * 2.6, z * 2.6)) * 2.2      # crests: where the noise crosses nought
+	var ridge := exp(-pow((sh.y - 9.0 - d) / 7.0, 2.0)) * smoothstep(-0.35, 0.1, _cove_noise.get_noise_2d(900.0, z * 2.0))
+	var field := smoothstep(10.0, 30.0, d) * (1.0 - smoothstep(sh.y - 22.0, sh.y - 6.0, d))
+	return H * (maxf(humps, 0.0) * 0.6 * field + ridge * 0.75)
 
 
 ## For plants and grass (as water_depth_u): under 1 on the beach, the cliff
@@ -629,10 +661,27 @@ func _coast_u(x: float, z: float, t: Trail) -> float:
 ## How much of a coast vertex is sand: low ground by the sea.
 func _coast_sand(x: float, z: float, h: float, t: Trail) -> float:
 	var d := x - t.x_at(z)
+	var dune := float(shore.dune) > 0.0
+	var bare := (_cove_noise.get_noise_2d(x * 3.1 + 40.0, z * 3.1) * 0.9 + crag_soft(x, z) * 0.25) if dune else 0.0
 	if d < 6.0:
-		return 0.0
+		if not dune:
+			return 0.0
+		# Through the dunes the trail is sand, its verges patchy, the land behind grassed over.
+		var by := lerpf(0.35, -0.25, smoothstep(1.5, 14.0, absf(d)))
+		return maxf(1.0 - smoothstep(1.0, 2.2, absf(d)), smoothstep(0.0, 0.3, bare + by - 0.2))
 	var sh := shore_at(z, t)
-	return smoothstep(t.sea_at(z) + 3.2, t.sea_at(z) + 1.4, h) * (1.0 - smoothstep(sh.x + 4.0, sh.x + 12.0, d))
+	var seaward := 1.0 - smoothstep(sh.x + 4.0, sh.x + 12.0, d)
+	if sh.w > 0.99:
+		seaward = 1.0              # off a beach the bed is sand all the way out
+	var s := smoothstep(t.sea_at(z) + 3.2, t.sea_at(z) + 1.4, h) * seaward
+	if dune:
+		# Bare sand on the seaward dunes and in the blowouts, marram between.
+		s = maxf(s, smoothstep(0.0, 0.3, bare + lerpf(0.0, 0.6, smoothstep(6.0, sh.y, d))))
+	return s
+
+
+func crag_soft(x: float, z: float) -> float:
+	return _crag_noise.get_noise_2d(x * 4.0, z * 4.0)
 
 
 ## Drop every chunk so the next update regenerates them (after a density change).

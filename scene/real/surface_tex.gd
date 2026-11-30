@@ -126,7 +126,8 @@ static func ground_material(m: ShaderMaterial, looks: Dictionary, main_biome: St
 		var id: String = looks.get(look, main_biome)
 		var bb: Dictionary = RealFlora.BIOMES.get(id, b)
 		var gc: Color = bb.get("grass", Color(0.13, 0.24, 0.06))
-		tints.append(field_tint(look, gc))
+		var sand: Variant = bb.get("sand")       # a beach's own sand: its colour, and w how bright
+		tints.append(_hue("sand", Vector3(sand.x, sand.y, sand.z), 0.9, sand.w) if look == 2 and sand is Vector4 else field_tint(look, gc))
 		trail_tints.append(trail_tint(look))
 		meadow.append(Vector3(gc.r, gc.g, gc.b))
 		amount.append(clampf(float(bb.get("grass_density", 0.0)), 0.0, 1.0) if look == 1 else 0.0)

@@ -5,7 +5,7 @@ extends RefCounted
 ## Winter is the reference look; the others reuse the same trail, terrain and
 ## mountains with different colours, trees and ground cover.
 
-const ORDER := ["winter", "summer", "autumn", "spring", "desert", "birchwood", "coast", "apocalypse"]
+const ORDER := ["winter", "summer", "autumn", "spring", "desert", "birchwood", "coast", "dunes", "tropical", "apocalypse"]
 const DEFAULT_TREE_SCALE := Vector2(0.45, 0.8)   # MegaKit pines are ~7 m tall at 1.0
 
 const PRESETS := {
@@ -124,6 +124,42 @@ const PRESETS := {
 		"rocks": ["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3", "un/Rock_2.obj", "un/Rock_5.obj"],
 		"cover": ["Grass_Common_Tall", "un/Plant_1.obj"],
 		"snow": false, "prop_snow": false, "sun_lift": 24.0, "dead_share": 0.0, "rain_chance": 0.3, "tree_density": 0.45,
+		"real_only": true,     # the sea is drawn only in the realistic look; Pixel and Smooth do not offer it
+	},
+	"dunes": {
+		"name": "Dunes", "description": "Grassy dunes above a long sandy beach",
+		"colors": {
+			"SKY_TOP": "5a93d6", "SKY_MID": "93bde6", "SKY_LOW": "cfe0ee", "SKY_HORIZON": "e8f0f5", "FOG": "d6e2ea",
+			"SNOW": "b5ac68", "SNOW_MID": "88924c", "SNOW_SHADE": "737e42", "SNOW_SHADOW": "5a6a5c", "SNOW_BRIGHT": "b8bc6e",
+			"TRAIL": "a08a68", "TRAIL_DARK": "806c50", "ROCK": "9a958e", "ROCK_DARK": "6a6660",
+			"MOUNTAIN_FAR": "c8d4e0", "MOUNTAIN_FAR2": "b0c0d2", "MOUNTAIN_MID": "90a4bc", "MOUNTAIN_MID2": "7690a8", "MOUNTAIN_NEAR": "5c7888",
+			"MOUNTAIN_SNOW": "eef2f6",
+			"PINE": "3f7a44", "PINE_LIGHT": "7fae5a", "PINE_DARK": "264a2a", "TRUNK": "5a4634", "BRANCH": "6f5741", "BERRY": "d04a4a",
+			"FLOWER": "f0c040", "FLOWER_DARK": "b08a20",
+		},
+		"trees": ["Pine_1", "Pine_3", "Pine_4"],
+		"dead": [],
+		"rocks": ["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3", "un/Rock_2.obj", "un/Rock_5.obj"],
+		"cover": ["Grass_Common_Tall", "un/Plant_1.obj"],
+		"snow": false, "prop_snow": false, "sun_lift": 24.0, "dead_share": 0.0, "rain_chance": 0.3, "tree_density": 0.45,
+		"real_only": true,     # the sea is drawn only in the realistic look; Pixel and Smooth do not offer it
+	},
+	"tropical": {
+		"name": "Tropical", "description": "Palms, white sand and a turquoise lagoon",
+		"colors": {
+			"SKY_TOP": "5a93d6", "SKY_MID": "93bde6", "SKY_LOW": "cfe0ee", "SKY_HORIZON": "e8f0f5", "FOG": "d6e2ea",
+			"SNOW": "9aa458", "SNOW_MID": "88924c", "SNOW_SHADE": "737e42", "SNOW_SHADOW": "5a6a5c", "SNOW_BRIGHT": "b8bc6e",
+			"TRAIL": "a08a68", "TRAIL_DARK": "806c50", "ROCK": "9a958e", "ROCK_DARK": "6a6660",
+			"MOUNTAIN_FAR": "c8d4e0", "MOUNTAIN_FAR2": "b0c0d2", "MOUNTAIN_MID": "90a4bc", "MOUNTAIN_MID2": "7690a8", "MOUNTAIN_NEAR": "5c7888",
+			"MOUNTAIN_SNOW": "eef2f6",
+			"PINE": "3f7a44", "PINE_LIGHT": "7fae5a", "PINE_DARK": "264a2a", "TRUNK": "5a4634", "BRANCH": "6f5741", "BERRY": "d04a4a",
+			"FLOWER": "f0c040", "FLOWER_DARK": "b08a20",
+		},
+		"trees": ["Pine_1", "Pine_3", "Pine_4"],
+		"dead": [],
+		"rocks": ["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3", "un/Rock_2.obj", "un/Rock_5.obj"],
+		"cover": ["Grass_Common_Tall", "un/Plant_1.obj"],
+		"snow": false, "prop_snow": false, "sun_lift": 36.0, "dead_share": 0.0, "rain_chance": 0.2, "tree_density": 0.45,
 		"real_only": true,     # the sea is drawn only in the realistic look; Pixel and Smooth do not offer it
 	},
 	"apocalypse": {

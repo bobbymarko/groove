@@ -33,6 +33,8 @@ const SEA_EASE := 0.012          ## how fast it sinks back toward its goal when 
 const SEA_LOOK := 500
 const SEA_MIN_GAP := 2.2
 const SEA_BLOCK := 64
+var sea_low := 3.5               ## how far under the trail the sea likes to be beside the beaches,
+var sea_more := 26.0             ## and how much further beside the highest land (the shore's kind sets both)
 var _sea_noise := FastNoiseLite.new()
 var _grade := 0.0
 var _noise := FastNoiseLite.new()
@@ -58,6 +60,8 @@ func snapshot() -> Trail:
 	t._river = _river.duplicate()
 	t._grade = _grade
 	t.sea_on = sea_on
+	t.sea_low = sea_low
+	t.sea_more = sea_more
 	t._sea = _sea.duplicate()
 	return t
 
@@ -111,7 +115,7 @@ func sea_at(z: float) -> float:
 ## beside the long beaches, higher where the coast is cliffs.
 func sea_goal_gap(i: int) -> float:
 	var n := _sea_noise.get_noise_1d(float(i) * STEP)
-	return 3.5 + 26.0 * smoothstep(-0.1, 0.45, n)
+	return sea_low + sea_more * smoothstep(-0.1, 0.45, n)
 
 
 func _sea_block() -> void:

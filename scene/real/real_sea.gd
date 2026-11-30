@@ -37,9 +37,10 @@ func setup(t: TerrainStreamer, biome: Dictionary) -> void:
 	wt.noise = wn
 	wt.generate_mipmaps = true
 	_mat.set_shader_parameter("ripples", wt)
-	for k in ["deep", "shallow", "glow"]:
+	for k in ["deep", "shallow", "glow", "lagoon"]:
 		if biome.has("sea_" + k):
 			_mat.set_shader_parameter(k, biome["sea_" + k])
+	_mat.set_shader_parameter("murk", float(biome.get("murk", 0.32)))
 	_mat.set_shader_parameter("swell", float(biome.get("swell", 1.0)))
 	_mat.set_shader_parameter("sea_len", TEXELS * SAMPLE)
 	material_override = _mat

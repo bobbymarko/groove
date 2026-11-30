@@ -138,7 +138,7 @@ static func _profile(fl: RealFlora, mi: int) -> Vector4:
 				density = 0.22
 			elif _listed(fl, "_saguaro", mi):
 				density = 0.0
-			elif _listed(fl, "_palo", mi):
+			elif _listed(fl, "_palo", mi) or _listed(fl, "_palm", mi):
 				density = 0.4
 			pr = Vector4(half * 0.9, density, clampf(half * 0.3, 0.7, 1.8), 0.85)
 		"bush":

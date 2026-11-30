@@ -19,6 +19,8 @@ uniform float sea_len = 640.0;
 uniform vec3 deep = vec3(0.006, 0.03, 0.045);
 uniform vec3 shallow = vec3(0.5, 0.74, 0.7);    // what the water does to the bed's colour
 uniform vec3 glow = vec3(0.05, 0.22, 0.2);      // light through a swell's thin crest
+uniform vec3 lagoon = vec3(0.006, 0.03, 0.045);  // the water's own colour over a bed a few metres down (clear water over pale sand)
+uniform float murk = 0.32;                       // how soon the water hides the bed
 uniform float swell = 1.0;                       // how big the sea runs
 global uniform vec3 water_sky;
 global uniform vec3 sun_dir;
@@ -117,8 +119,8 @@ void fragment() {
 		ruv = SCREEN_UV;
 	}
 	vec3 below = textureLod(screen_tex, ruv, 0.0).rgb;
-	vec3 body_deep = deep * sky_l;
-	vec3 body = mix(below * shallow, body_deep, 1.0 - exp(-thick * 0.32));
+	vec3 body_deep = mix(lagoon, deep, smoothstep(15.0, 170.0, s_off) * (1.0 - 0.4 * vnoise(p * 0.012))) * sky_l;
+	vec3 body = mix(below * shallow, body_deep, 1.0 - exp(-thick * murk));
 	// Light through the swells' thin tops, strongest looking toward the sun.
 	vec3 lw = sun_dir;
 	float back = pow(clamp(dot(-vdir, -(VIEW_MATRIX * vec4(lw, 0.0)).xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);

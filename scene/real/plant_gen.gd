@@ -44,6 +44,7 @@ const LITTER_B := 19
 const SEED_A := 20       ## dry stalks with their seed heads, from the side
 const THORN_A := 21      ## a tangle of thorny twigs with a few small leaves
 const HERB_C := 22       ## a low leafy herb from the side (dock, nettle, bilberry: broad leaves, no flowers)
+const PALM_A := 23       ## a coconut palm's frond from above
 const TRUE_COLOUR: Array[int] = [HERB_A, HERB_B]   ## cells drawn in their own colours (their cards are white)
 
 
@@ -261,6 +262,68 @@ static func _crown_ao(p: Vector3, crown_c: Vector3, H: float) -> float:
 
 
 # ---- spruce ---------------------------------------------------------------------
+
+## A coconut palm: a slim ringed trunk that leans and curves up, a swollen foot,
+## a crown of long arching fronds, the old ones hanging, and a few coconuts.
+## lod 1: the same fronds of fewer pieces; lod 2 (the shadow caster): flat ones.
+static func palm(seed_value: int, bark_mat: Material, leaf_mat: Material, col: Color, bark_col: Color, lod := 0) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var leaf := _cards()
+	var bark := Builder.new() if lod == 0 else leaf
+	var H := rng.randf_range(7.5, 12.5)
+	var la := rng.randf() * TAU
+	var lean := Vector3(cos(la), 0.0, sin(la)) * H * rng.randf_range(0.06, 0.34)
+	var rings := 12 if lod == 0 else 5
+	var trunk := PackedVector3Array()
+	var radii := PackedFloat32Array()
+	for i in rings + 1:
+		# (a ring of its own a hand above the root, for the swollen foot)
+		var k := 0.0 if i == 0 else (0.05 if i == 1 else float(i - 1) / float(rings - 1))
+		trunk.append(Vector3(0.0, H * k - (0.25 if i == 0 else 0.0), 0.0) + lean * sin(k * PI * 0.5) * k)
+		radii.append(lerpf(0.16, 0.1, k) * (1.75 if i == 0 else 1.0))
+	var first := bark.v.size()
+	tube(bark, trunk, radii, 8 if lod == 0 else 4, bark_col if lod == 0 else bark_col * FAR_WOOD, 0.6, 0.0, 0.1)
+	if lod > 0:
+		bark.mark_solid(first)
+	var top := trunk[rings]
+	var count := rng.randi_range(19, 24)
+	for i in count:
+		var fr := RandomNumberGenerator.new()
+		fr.seed = seed_value * 7919 + i
+		# By the golden angle, the youngest (upright) first, the oldest hanging last.
+		var age := float(i) / float(count - 1)
+		var a := float(i) * 2.39996 + fr.randf_range(-0.2, 0.2)
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var L := lerpf(2.9, 4.3, minf(age * 2.5, 1.0)) * fr.randf_range(0.85, 1.1)
+		var lift := lerpf(1.35, -0.35, pow(age, 0.9)) + fr.randf_range(-0.15, 0.15)
+		var bow := lerpf(1.0, 1.35, age) * fr.randf_range(0.8, 1.15)
+		var segs := 6 if lod == 0 else (4 if lod == 1 else 2)
+		var p := top + dir * 0.06
+		var pts := PackedVector3Array([p])
+		for k in segs:
+			var ang := maxf(lift - bow * pow((float(k) + 0.5) / float(segs), 1.3), -1.5)
+			p += (dir * cos(ang) + Vector3.UP * sin(ang)) * L / float(segs)
+			pts.append(p)
+		var c := _col(col.lerp(Color(0.42, 0.34, 0.13), smoothstep(0.88, 1.0, age) * 0.8), fr, 0.14, 1.0)
+		if lod > 0:
+			c = c.darkened(FAR_LEAVES)
+		if lod == 2 and i % 2 == 1:
+			continue
+		var hw := L * 0.2 * (1.5 if lod == 2 else 1.0)
+		# (its leaflets hang from the rib: a tent, seldom a flat plate)
+		ribbon(leaf, pts, dir.cross(Vector3.UP).normalized(), hw, hw * 0.55 if lod < 2 else 0.0, PALM_A, c,
+				lerpf(0.75, 0.45, age), 1.0, (dir * 0.45 + Vector3.UP * 0.85).normalized(), 0.15, 1.0, 0.9)
+	if lod == 0:
+		for i in rng.randi_range(4, 8):
+			var a := rng.randf() * TAU
+			var o := top + Vector3(cos(a) * 0.2, rng.randf_range(-0.42, -0.16), sin(a) * 0.2)
+			var f := leaf.v.size()
+			tube(leaf, PackedVector3Array([o + Vector3.UP * 0.13, o + Vector3.UP * 0.07, o - Vector3.UP * 0.04, o - Vector3.UP * 0.12]),
+					PackedFloat32Array([0.03, 0.1, 0.11, 0.02]), 6, Color(0.2, 0.22, 0.06) if i % 2 == 0 else Color(0.3, 0.2, 0.08), 0.6, 0.0)
+			leaf.mark_solid(f)
+	return _mesh(bark if lod == 0 else null, leaf, bark_mat, leaf_mat)
+
 
 ## A card bent along a path, showing an atlas cell from its bottom (the path's
 ## start) to its top. `side`: the card's right; hw: half its width; `drop`
@@ -1225,6 +1288,8 @@ static func atlas_cells() -> Array:
 				_fit(b)
 			FERN_B:
 				b = _cell_bracken(rng)
+			PALM_A:
+				b = _cell_palm(rng)
 			HERB_A:
 				b = _cell_umbel(rng)
 			HERB_B:
@@ -1666,6 +1731,32 @@ static func _frond2(b: Builder, rng: RandomNumberGenerator, o: Vector2, dir: Vec
 				var nrm := Vector3(ld.x * 0.45, ld.y * 0.45, 0.8).normalized()
 				_tri2(b, p - td * gap * 0.55, p + td * gap * 0.55, p + ld * ln, z, col, nrm)
 		t += gap / L
+
+
+## A palm's frond: a stout rib, narrow leaflets leaving it both sides at a
+## slant, longest about the middle, bare at the foot.
+static func _cell_palm(rng: RandomNumberGenerator) -> Builder:
+	var b := Builder.new()
+	_stem2(b, PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, 0.5), Vector2(0.0, 0.96)]), 0.011, 0.003, Color(0.85, 0.85, 0.6))
+	var y := 0.1
+	while y < 0.95:
+		var t := (y - 0.1) / 0.85
+		for s: float in [-1.0, 1.0]:
+			var L := 0.42 * pow(sin(PI * lerpf(0.2, 0.93, t)), 0.7) * rng.randf_range(0.9, 1.06)
+			var ang := lerpf(1.15, 0.45, t) + rng.randf_range(-0.06, 0.06)
+			var d := Vector2(s * sin(ang), cos(ang))
+			var o := Vector2(0.0, y + rng.randf_range(-0.004, 0.004))
+			var z := rng.randf() * 0.03
+			var g := rng.randf_range(0.7, 1.0) * (0.85 + 4.0 * z)
+			var col := Color(g * 0.96, g, g * 0.85, _leaf_a(0.45 + 16.0 * z))
+			var n := Vector2(-d.y, d.x) * 0.0125
+			var nrm := Vector3(d.x * 0.3, d.y * 0.3, 0.9).normalized()
+			_tri2(b, o - n * 0.6, o + d * L * 0.4 - n, o + d * L * 0.4 + n, z, col, nrm)
+			_tri2(b, o - n * 0.6, o + d * L * 0.4 + n, o + n * 0.6, z, col, nrm)
+			_tri2(b, o + d * L * 0.4 - n, o + d * L, o + d * L * 0.4 + n, z, col, nrm)
+		y += 0.024
+	_fit(b)
+	return b
 
 
 ## A bracken frond on its stalk: bare for the lowest third, then a broad

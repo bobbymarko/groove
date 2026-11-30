@@ -63,6 +63,29 @@ const BIOMES := {
 		"bush": 1.1, "rock": Color(0.46, 0.44, 0.41), "rocks": 1.8,
 		"under": {"seed": 1.0, "seed_col": Color(0.52, 0.46, 0.26), "herb": 0.6, "herb_col": Color(0.24, 0.32, 0.1), "shrub": 0.9, "shrub_col": Color(0.13, 0.2, 0.08),
 			"young": 0.3, "stick": 0.3, "stones": 1.2}},
+	# Dunes, after Cape Cod and the Oregon coast: marram on rolling sand down to
+	# a long flat beach; inland, scrub and a few low pines.
+	"dunes": {"range": 260.0, "range_scrub": Color(0.26, 0.28, 0.15), "water": "sea", "shore": "dunes", "sand": Vector4(0.62, 0.54, 0.4, 1.15), "ground": "grass", "snow": 0.0, "spruce": 0.8, "broad": 0.2, "bare": 0.0, "trees": 0.14,
+		"seaward": 0.0, "hills": 0.3, "relief": 30.0,
+		"needle": Color(0.07, 0.13, 0.07), "bark": Color(0.28, 0.23, 0.18), "leaves": [Color(0.16, 0.22, 0.08), Color(0.2, 0.24, 0.1)],
+		"grass": Color(0.33, 0.33, 0.15), "grass_h": 0.55, "grass_blades": 12, "grass_density": 0.75,
+		"flowers": [Color(0.9, 0.8, 0.3), Color(0.85, 0.5, 0.65)], "flower_share": 0.02,
+		"bush": 0.9, "rock": Color(0.5, 0.48, 0.44), "rocks": 0.15,
+		"sea_deep": Vector3(0.012, 0.036, 0.048), "sea_glow": Vector3(0.06, 0.17, 0.15), "swell": 1.1,
+		"under": {"seed": 1.6, "seed_col": Color(0.58, 0.5, 0.3), "dry": 1.2, "dry_col": Color(0.6, 0.55, 0.3), "shrub": 0.7, "shrub_col": Color(0.17, 0.23, 0.1),
+			"young": 0.3, "stick": 0.5}},
+	# A tropical island: palms along white sand, a clear shallow lagoon going
+	# from pale to turquoise to deep blue, green forested hills behind.
+	"tropical": {"range": 900.0, "range_rock": Color(0.3, 0.28, 0.2), "range_scrub": Color(0.09, 0.2, 0.06), "water": "sea", "shore": "tropical", "sand": Vector4(0.82, 0.76, 0.62, 1.55), "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 0.45, "bare": 0.0, "palm": 0.55, "trees": 0.5,
+		"seaward": 0.16, "palm_shore": 1.0, "palm_col": Color(0.15, 0.26, 0.05), "noon": 72.0,
+		"bark": Color(0.36, 0.3, 0.23), "leaves": [Color(0.07, 0.2, 0.04), Color(0.1, 0.24, 0.04)],
+		"grass": Color(0.16, 0.29, 0.06), "grass_h": 0.42, "grass_blades": 13, "grass_density": 0.85,
+		"flowers": [Color(0.95, 0.3, 0.35), Color(0.98, 0.7, 0.15)], "flower_share": 0.04,
+		"bush": 0.8, "rock": Color(0.26, 0.24, 0.22), "rocks": 0.5, "moss": 0.4,
+		"sea_deep": Vector3(0.004, 0.05, 0.11), "sea_lagoon": Vector3(0.03, 0.3, 0.29), "sea_shallow": Vector3(0.72, 0.95, 0.92), "sea_glow": Vector3(0.04, 0.3, 0.26),
+		"murk": 0.22, "swell": 0.55,
+		"under": {"fern": 1.2, "bracken": 0.5, "fern_col": Color(0.1, 0.27, 0.05), "herb": 1.0, "herb_col": Color(0.15, 0.33, 0.06), "shrub": 0.9, "shrub_col": Color(0.08, 0.22, 0.045),
+			"log": 0.3, "stick": 0.4, "stones": 0.3}},
 	"apocalypse": {"range": 900.0, "range_rock": Color(0.22, 0.2, 0.19), "range_scrub": Color(0.2, 0.19, 0.16), "water": "river", "water_tint": Color(0.05, 0.05, 0.03), "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 0.0, "bare": 1.0, "trees": 0.35,
 		"bark": Color(0.18, 0.16, 0.14), "grass": Color(0.3, 0.27, 0.16), "grass_h": 0.4, "grass_blades": 8, "grass_density": 0.3,
 		"bush": 0.0, "rock": Color(0.3, 0.29, 0.28), "rocks": 1.0,
@@ -140,6 +163,7 @@ var _broad: Array[int] = []
 var _bare: Array[int] = []
 var _saguaro: Array[int] = []
 var _palo: Array[int] = []
+var _palm: Array[int] = []
 var _pools: Dictionary = {}          # what scatter picks from: "bush", "rock", "fern", "log"... -> Array[int] of mesh indices
 var _ends: Dictionary = {}           # small plant index -> where it is gone (metres)
 var _shade_mats: Dictionary = {}     # small plant index -> the material its cheap version wears as shadow caster
@@ -236,6 +260,13 @@ func _build(id: String) -> void:
 				_add(PlantGen.broadleaf(sd, _role(wood, "near"), _role(leaf_mat, "near"), lc, bark_col, birch), "broad",
 						PlantGen.broadleaf(sd, null, _role(leaf_mat, "mid"), lc, limb, birch, false, 1),
 						PlantGen.broadleaf(sd, null, _role(leaf_mat, "shade"), lc, limb, birch, false, 2), lc)
+		if float(biome.get("palm", 0.0)) > 0.0:
+			var pc: Color = biome.palm_col
+			for i in 5:
+				var sd := 350 + i
+				_add(PlantGen.palm(sd, _role(bark_mat, "near"), _role(leaf_mat, "near"), pc, bark_col), "palm",
+						PlantGen.palm(sd, null, _role(leaf_mat, "mid"), pc, bark_col, 1),
+						PlantGen.palm(sd, null, _role(leaf_mat, "shade"), pc, bark_col, 2), pc)
 		if float(biome.bare) > 0.0:
 			var dark := bark_col.darkened(0.2)
 			for i in 2:
@@ -546,7 +577,7 @@ func _add(m: Mesh, kind: String, mid: Mesh = null, shade: Mesh = null, color := 
 	_bake_list.append({"mesh": mid, "color": color})
 	kinds.append("tree")
 	_trees.append(i)
-	({"spruce": _spruce, "broad": _broad, "bare": _bare, "saguaro": _saguaro, "palo": _palo}[kind] as Array[int]).append(i)
+	({"spruce": _spruce, "broad": _broad, "bare": _bare, "saguaro": _saguaro, "palo": _palo, "palm": _palm}[kind] as Array[int]).append(i)
 
 
 ## A small plant or stone variant, in `pool` (what scatter picks from). kind:
@@ -631,6 +662,8 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 			var y := float(height.call(x, z, t))
 			var mi := _pick_tree(rng, int(o.z))
 			var s := rng.randf_range(0.7, 1.25)
+			if lat > 0.0 and not _palm.is_empty() and biome.has("palm_shore"):
+				mi = _palm[rng.randi() % _palm.size()]      # only palms stand between the trail and the beach
 			_put(out, mi, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(x, y - 0.1, z)), _tint(rng, 0.12))
 			if ad < UNDER_REACH - 4.0:
 				near_trees.append([x, z, s, mi])
@@ -694,7 +727,8 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 		return Vector2(x_of.x_at(z) + r.randf_range(-UNDER_REACH, UNDER_REACH), z)
 	var ad_at := func(x: float, z: float) -> float:
 		return absf(x - x_of.x_at(z))
-	_undergrowth(out, rng, chunk_len * UNDER_REACH * 2.0, pick, ad_at, own_at, wet_at, ground, trail_clear, near_trees)
+	_undergrowth(out, rng, chunk_len * UNDER_REACH * 2.0, pick, ad_at, own_at, wet_at, ground, trail_clear, near_trees,
+			(func(x: float, z: float) -> bool: return x > x_of.x_at(z)) if biome.has("seaward") else Callable())
 	return out
 
 
@@ -868,7 +902,7 @@ func _boulder(out: Dictionary, rng: RandomNumberGenerator, x: float, z: float, r
 ## the water (big: none near); ground(x, z) -> height; clear: the trail's half
 ## width with its banks; trees: [x, z, scale, mesh index] of the trees near the trail.
 func _undergrowth(out: Dictionary, rng: RandomNumberGenerator, area: float, pick: Callable, ad_at: Callable, own_at: Callable,
-		wet_at: Callable, ground: Callable, clear: float, trees: Array) -> void:
+		wet_at: Callable, ground: Callable, clear: float, trees: Array, sea_side := Callable()) -> void:
 	var u: Dictionary = biome.get("under", {})
 	if u.is_empty():
 		return
@@ -949,6 +983,9 @@ func _undergrowth(out: Dictionary, rng: RandomNumberGenerator, area: float, pick
 			var p: Vector2 = pick.call(rng)
 			var ad := float(ad_at.call(p.x, p.y))
 			if ad < clear + float(kind[2]) or ad > UNDER_REACH:
+				continue
+			# (the sea's side of the trail is kept open: nothing tall between the rider and the water)
+			if sea_side.is_valid() and bool(sea_side.call(p.x, p.y)) and rng.randf() > float(biome.seaward):
 				continue
 			var o: Vector3 = own_at.call(p.x, p.y)
 			if o.x <= 0.0:
@@ -1084,7 +1121,8 @@ func _pick_tree(rng: RandomNumberGenerator, mix := 0) -> int:
 	if mix == 2 and not _broad.is_empty() and rng.randf() < 0.85:
 		return _broad[rng.randi() % _broad.size()]
 	var pools := [[float(biome.spruce), _spruce], [float(biome.broad), _broad], [float(biome.bare), _bare],
-		[float(biome.get("saguaro", 0.0)), _saguaro], [float(biome.get("palo", 0.0)), _palo]]
+		[float(biome.get("saguaro", 0.0)), _saguaro], [float(biome.get("palo", 0.0)), _palo],
+		[float(biome.get("palm", 0.0)), _palm]]
 	var total := 0.0
 	for p in pools:
 		total += float(p[0])
