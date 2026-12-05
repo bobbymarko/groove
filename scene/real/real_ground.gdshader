@@ -291,7 +291,7 @@ void fragment() {
 	float sandy = mix(ground_a == 2 ? 1.0 : 0.0, ground_b == 2 ? 1.0 : 0.0, k_b);
 	int g_main = k_b > 0.5 ? ground_b : ground_a;
 	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail), meadow_end, meadow_thin);
-	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b);
+	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
 
 	vec3 col;
 	vec3 nrm = wn;

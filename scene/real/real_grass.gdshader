@@ -68,6 +68,8 @@ varying float v_var;
 varying vec4 v_ground;
 varying vec3 v_blades;
 varying vec4 v_shade;      // the ground's Shade at the tuft: rgb ambient, a sun
+varying float v_gust;      // the wind gust over the tuft, 0..1: blades bent by it show paler
+varying float v_dead;      // 1 on a dead, straw-coloured blade
 varying float v_fade;      // how much of the tuft is there (1 all of it; the rest dithered away)
 
 uint hash_u(uvec2 q) {
@@ -129,6 +131,7 @@ void vertex() {
 	float r3 = hf(hash_u(uvec2(h0, 2u)));
 	float r4 = hf(hash_u(uvec2(h0, 3u)));
 	float r5 = hf(hash_u(uvec2(h0, 4u)));
+	float r6 = hf(hash_u(uvec2(h0, 7u)));
 	vec2 root = (vec2(cell - ivec2(1 << 20)) + 0.5 + (vec2(r1, r2) - 0.5) * 0.95) * pitch;
 	// Thinning: each tuft has a rank; it stands while its kind's fade (and, below, the density) is over
 	// it, and is drawn by the one ring whose stretch it is in.
@@ -158,6 +161,8 @@ void vertex() {
 	v_ground = vec4(0.0);
 	v_blades = vec3(0.0);
 	v_shade = vec4(0.0);
+	v_gust = 0.0;
+	v_dead = 0.0;
 	v_fade = stand;
 	if (stand <= 0.0) {
 		VERTEX = vec3(0.0);
@@ -201,7 +206,7 @@ void vertex() {
 		float la = UV2.x + turn;
 		vec2 lean = vec2(cos(la), sin(la));
 		float k = UV.y;
-		float bend = COLOR.r;
+		float bend = COLOR.r * mix(0.35, 1.8, r6 * r6);     // some clumps stand upright, a few flop open
 		// Wind: gusts travelling across the field, a little flutter in each tuft.
 		vec2 wind_dir = vec2(0.94, 0.33);
 		float gust = n_at(root * 0.013 - TIME * wind_dir * 0.035);
@@ -245,7 +250,11 @@ void vertex() {
 		VERTEX = p - slot;
 		NORMAL = gn;
 		v_k = k;
-		v_tip = tip_color[biome] * mix(0.82, 1.2, r1) * mix(vec3(1.0), vec3(1.18, 1.05, 0.8), 0.5 * r3);
+		v_tip = tip_color[biome] * mix(0.86, 1.16, r1) * mix(vec3(1.0), vec3(1.12, 1.04, 0.86), r3)
+				* meadow_patch(n_at(root * 0.045 + 5.3));
+		v_gust = gust;
+		// One blade in twenty or so has died back to straw (each tuft its own).
+		v_dead = COLOR.b < 0.25 && fract(COLOR.a * 3.7 + r6 * 5.3) < 0.05 ? 1.0 : 0.0;
 		v_matched = on_grass[biome];
 		v_ground = root_ground[biome];
 		v_blades = tip_color[biome];
@@ -276,9 +285,14 @@ void fragment() {
 		ground = mix(ground, meadow_tone(v_blades, n3), meadow_share(length(VERTEX), v_ground.a, meadow_end, meadow_thin));
 	}
 	vec3 tip = v_tip * mix(vec3(1.0), vec3(1.3, 1.08, 0.75), dryness * 0.6) * (0.8 + 0.4 * n3);
-	vec3 root = mix(tip * 0.5, ground * 0.92, v_matched);
-	vec3 col = mix(root, tip, smoothstep(0.0, 0.75, v_k));
-	col *= mix(0.94, 1.06, v_var);
+	tip = mix(tip, vec3(0.27, 0.23, 0.12) * (0.85 + 0.3 * n3), v_dead);     // (darker than straw looks: lit from behind it glows)
+	// Root to tip: the foot in the meadow's own shade (the ground's colour, a
+	// little deeper), the blade lightening up its length, the tip palest.
+	vec3 root = mix(tip * 0.45, ground * 0.8, v_matched);
+	vec3 col = mix(root, tip, smoothstep(0.0, 0.85, v_k));
+	col *= mix(0.92, 1.08, v_var) * mix(1.0, 1.1, smoothstep(0.6, 1.0, v_k));
+	// A gust bends the blades over and their paler sides catch the light: waves run across the field.
+	col *= 1.0 + 0.16 * v_gust * smoothstep(0.2, 0.8, v_k);
 	float back = 0.35 * min(v_k, 1.0);
 	if (v_flower.r >= 0.0) {
 		// Petals: the flower's colour as a matt surface (pale petals reflect
@@ -292,8 +306,9 @@ void fragment() {
 	}
 	NORMAL = normalize(NORMAL) * (FRONT_FACING ? 1.0 : -1.0);     // the ground's normal, whichever face shows
 	ALBEDO = col * mix(1.0, 0.8, rain_wet);
-	ROUGHNESS = mix(0.8, 0.4, rain_wet);
-	SPECULAR = 0.25;
+	// A soft sheen toward the tips (blades are waxy), more when wet.
+	ROUGHNESS = mix(mix(0.8, 0.55, smoothstep(0.4, 1.0, v_k)), 0.4, rain_wet);
+	SPECULAR = mix(0.25, 0.4, smoothstep(0.4, 1.0, v_k));
 	BACKLIGHT = col * back;
 	Shade sh;
 	sh.amb = v_shade.rgb;

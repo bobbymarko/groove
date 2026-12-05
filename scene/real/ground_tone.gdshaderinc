@@ -25,6 +25,14 @@ float meadow_share(float dist, float amount, float end, vec2 thin) {
 	return amount * mix(near, 1.0, smoothstep(max(end * 0.3, thin.y), end + 4.0, dist));
 }
 
+// The meadow's patches, some 10-20 m across: deeper, cooler green here,
+// yellower and drier there. `np`: the ground noise at p * 0.045 + 5.3. The
+// blades (real_grass) and the ground under and beyond them take the same tint,
+// so the patches carry on where the blades end. Averages to about 1.
+vec3 meadow_patch(float np) {
+	return mix(vec3(0.86, 1.0, 0.94), vec3(1.16, 1.03, 0.74), smoothstep(0.32, 0.68, np));
+}
+
 // The meadow seen from afar: its blades' colour, a little darker for the
 // shade between them.
 vec3 meadow_tone(vec3 blades, float n3) {
