@@ -298,6 +298,16 @@ void fragment() {
 	int g_main = k_b > 0.5 ? ground_b : ground_a;
 	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.55 * verge), meadow_end, meadow_thin);
 	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
+	// The meadow's colour on the ground, which is all there is of it past the
+	// blades: a fine grain of blade and shadow (it averages away in the
+	// distance, as the blades would), and the same gusts that run over the
+	// blades (real_grass), paler where one bends the grass, out to the horizon.
+	vec3 meadow_col = meadow_tone(blades, n3);
+	if (meadow > 0.01) {
+		float grain = n(p * 3.3 + 1.7) * 0.6 + n(p * 0.9 + 2.1) * 0.4;
+		float gust = smoothstep(0.3, 0.8, n(p * 0.013 - TIME * vec2(0.94, 0.33) * 0.035));
+		meadow_col *= (0.78 + 0.44 * grain) * (1.0 + 0.1 * gust);
+	}
 
 	vec3 col;
 	vec3 nrm = wn;
@@ -318,7 +328,7 @@ void fragment() {
 		if (k_b > 0.0) {
 			far_col = mix(far_col, look_far(ground_b, trail, n1, n2), k_b);
 		}
-		far_col = mix(far_col, meadow_tone(blades, n3), meadow);
+		far_col = mix(far_col, meadow_col, meadow);
 		far_col = mix(far_col, rock_tint * (0.55 + 0.6 * n3) * (0.8 + 0.3 * n2), rock * (1.0 - trail));
 		col = far_col;
 		rough = mix(0.92, 0.85, rock);
@@ -337,7 +347,7 @@ void fragment() {
 			}
 			// Colour follows height a little: hollows darker, tops lighter.
 			s.col *= 0.82 + 0.36 * s.h;
-			s.col = mix(s.col, meadow_tone(blades, n3), meadow);
+			s.col = mix(s.col, meadow_col, meadow);
 			// Fine detail under the wheels: the same material at a quarter the size.
 			float fine = smoothstep(12.0, 3.0, dist);
 			if (fine > 0.0) {
