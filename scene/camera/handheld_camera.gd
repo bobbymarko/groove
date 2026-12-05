@@ -82,15 +82,15 @@ func punch(side: float = 1.0) -> void:
 ## First person (the realistic look): the rider's eyes over the bars, looking
 ## down the trail, rolling gently into curves. No sway with the pedal strokes:
 ## Bob found it made him motion sick (2026-11-21).
-## First person: the eye sits on the bike; `forward` is where the road ahead
-## goes (already averaged over the next stretch by the caller). The view turns
-## toward it slowly and never rolls, so bends and bumps do not rock the screen
-## (Bob, 2026-11-21: the swaying made him motion sick).
+## First person: the eye sits on the bike; `forward` is where the bike is
+## heading a moment ahead. The view eases toward it (about a third of a second)
+## so it turns with the bike through bends, and never rolls, so bends and
+## bumps do not rock the screen (Bob, 2026-11-21: the swaying made him motion sick).
 func update_fpv(eye: Vector3, forward: Vector3, delta: float) -> void:
 	if not _initialized:
 		_smooth_pos = forward
 		_initialized = true
-	_smooth_pos = _smooth_pos.lerp(forward, 1.0 - exp(-delta * 1.2)).normalized()
+	_smooth_pos = _smooth_pos.lerp(forward, 1.0 - exp(-delta / 0.3)).normalized()
 	global_position = eye
 	look_at(eye + _smooth_pos, Vector3.UP)
 	if fpv_yaw != 0.0:

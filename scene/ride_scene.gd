@@ -571,15 +571,11 @@ func _process(raw_delta: float) -> void:
 		var flat := trail.heading_at(distance)
 		flat = Vector3(flat.x, 0.0, flat.z).normalized()
 		var eye := rider.global_position + Vector3.UP * 1.48 + flat * 0.3
-		# Look along the road's average direction over the next 30 m, pitched by
-		# half its average grade: single points ahead swing the view on every
-		# kink of the trail.
-		var here := trail.position_at(distance)
-		var look := Vector3.ZERO
-		for k in [10.0, 20.0, 30.0]:
-			var p := trail.position_at(distance + k) - here
-			look += Vector3(p.x, 0.0, p.z).normalized()
-		look = look.normalized()
+		# Look where the bike is going, as a rider's eyes lead into a bend by
+		# a little over half a second; the view eases after it (HandheldCamera).
+		# Pitched by half the average grade of the next 30 m.
+		var lead := trail.heading_at(distance + clampf(physics.speed * 0.6, 3.0, 12.0))
+		var look := Vector3(lead.x, 0.0, lead.z).normalized()
 		var climb := (trail.h_at(distance + 30.0) - trail.h_at(distance)) / 30.0
 		look.y = climb * 0.5 - 0.03
 		camera.fpv_yaw = camera_yaw

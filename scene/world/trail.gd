@@ -38,6 +38,7 @@ var sea_more := 26.0             ## and how much further beside the highest land
 var _sea_noise := FastNoiseLite.new()
 var _grade := 0.0
 var _noise := FastNoiseLite.new()
+var _bend := FastNoiseLite.new()   ## the meander: plain noise, no finer layers (they made the trail jink every 10-25 m)
 var _seed := 7
 
 
@@ -46,6 +47,10 @@ func _init(seed_value: int = 7) -> void:
 	_noise.seed = seed_value
 	_noise.frequency = 0.02
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_bend.seed = seed_value
+	_bend.frequency = 0.02
+	_bend.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_bend.fractal_type = FastNoiseLite.FRACTAL_NONE
 	_sea_noise.seed = 21
 	_sea_noise.frequency = 0.0011
 	_sea_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -69,7 +74,7 @@ func snapshot() -> Trail:
 ## Lateral position of the trail centre at distance z.
 func x_at(z: float) -> float:
 	# Wavelengths of roughly 200 m and 70 m: sweeping bends, no wobble.
-	return _noise.get_noise_2d(z * 0.25, 0.0) * 14.0 + _noise.get_noise_2d(z * 0.7, 50.0) * 3.0
+	return _bend.get_noise_2d(z * 0.25, 0.0) * 14.0 + _bend.get_noise_2d(z * 0.7, 50.0) * 3.0
 
 
 ## Lateral slope dx/dz, used for heading and lean.
