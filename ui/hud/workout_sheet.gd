@@ -114,6 +114,7 @@ func choose_scene(simulator: bool) -> void:
 	for n in pages.size():
 		pages[n].visible = n == tab[0]
 	_mark_rows(rows)
+	time_of_day_row(v)
 	_go = HudStyle.button(v, "Ride", 18, func() -> void:
 		App.workout = workout
 		App.route = null          # a generic scene, unless the Routes tab is open

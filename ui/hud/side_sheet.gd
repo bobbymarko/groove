@@ -104,3 +104,16 @@ func header(parent: Control, title: String, on_back := Callable(), link := "", o
 		l.size_flags_vertical = Control.SIZE_SHRINK_END
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	HudStyle.icon_button(head, "close", close, 20).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+## The time of day the ride is set at (the same choice as in Settings), for
+## the sheets that start rides: saved as soon as it is picked.
+func time_of_day_row(parent: Control) -> void:
+	var times := Daylight.MODES.keys()
+	var row := HudStyle.row(parent, "Time of day")
+	HudStyle.segmented(row, Daylight.MODE_NAMES, maxi(times.find(App.time_of_day), 0),
+		func(i: int) -> void:
+			App.time_of_day = times[i]
+			App.save_settings())
+	var note := HudStyle.label(row, "Live follows your clock, four times faster.", 12, 500, HudStyle.TEXT_DIM)
+	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER

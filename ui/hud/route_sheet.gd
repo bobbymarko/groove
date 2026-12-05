@@ -127,6 +127,7 @@ func _build(v: VBoxContainer) -> void:
 		_workout_files.append(f)
 		_workout_pick.add_item("%s  ·  %s" % [w.name, WorkoutSummary.duration(w.total_duration())])
 	wrow.visible = not _free
+	time_of_day_row(v)
 
 	_devices_l = HudStyle.label(v, "", 13, 500, HudStyle.TEXT_DIM)
 	var bar := HBoxContainer.new()

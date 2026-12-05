@@ -26,8 +26,8 @@ const BUDGET_USEC := 1200          ## time a frame may spend filling the field
 const OUTER_FADE := 0.36           ## the last ring's tufts thin away over this share of its reach
 const BLADES := 5                  ## blades a tuft, the same in every ring
 const RINGS := [
-	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 3, "width": 0.011, "radius": 0.16, "out": 9.0, "fade": 4.0, "flower": 0.8},
-	{"tile": 10.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.028, "radius": 0.34, "out": 24.0, "fade": 9.0, "flower": 1.3},
+	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 3, "width": 0.011, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
+	{"tile": 10.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.028, "radius": 0.34, "out": 24.0, "fade": 13.0, "flower": 1.3},
 	{"tile": 20.0, "side": 8, "pitch": 1.0, "rows": 1, "width": 0.06, "radius": 0.6, "out": 56.0, "fade": 8.0, "flower": 0.0},
 ]
 

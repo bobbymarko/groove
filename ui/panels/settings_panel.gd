@@ -265,8 +265,8 @@ func _build_ui() -> void:
 			look_note.visible = look_note.text != "")
 	l.move_child(quality_row, l.get_child_count() - 1)
 	l.move_child(look_note, l.get_child_count() - 1)
-	var times := ["live", "morning", "noon", "sunset", "night"]
-	HudStyle.segmented(HudStyle.row(l, "Time of day"), ["Live", "Morning", "Noon", "Sunset", "Night"], maxi(times.find(App.time_of_day), 0),
+	var times := Daylight.MODES.keys()
+	HudStyle.segmented(HudStyle.row(l, "Time of day"), Daylight.MODE_NAMES, maxi(times.find(App.time_of_day), 0),
 		func(i: int) -> void:
 			App.time_of_day = times[i]
 			App.save_settings()

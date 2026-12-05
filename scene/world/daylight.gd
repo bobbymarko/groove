@@ -19,8 +19,10 @@ const SUN_COLOR := Color(1.0, 0.96, 0.92)
 const LOW_SUN_COLOR := Color(1.0, 0.62, 0.40)
 const DUSK_HORIZON := Color("f2a56a")
 
-## Fixed hours for the Settings choices; "live" follows the clock.
+## Fixed hours for the time-of-day choices (Settings, and where you pick the
+## ride); "live" follows the clock. MODE_NAMES: how they read, in MODES' order.
 const MODES := {"live": -1.0, "morning": 7.5, "noon": 12.0, "sunset": 17.6, "night": 0.5}
+const MODE_NAMES := ["Live", "Morning", "Noon", "Sunset", "Night"]
 
 
 ## World hour right now: local wall-clock time, four times faster, wrapped to a day.
