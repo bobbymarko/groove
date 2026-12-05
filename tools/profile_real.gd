@@ -110,9 +110,9 @@ func _run() -> void:
 	await _measure("no volumetric fog")
 	env.volumetric_fog_enabled = vfog
 	var steps: Variant = sky.get_shader_parameter("cloud_steps")
-	sky.set_shader_parameter("cloud_steps", 0)
+	rs.real._sky("cloud_steps", 0)
 	await _measure("no clouds")
-	sky.set_shader_parameter("cloud_steps", int(RealQuality.get_value("cloud_steps")) if steps == null else steps)
+	rs.real._sky("cloud_steps", int(RealQuality.get_value("cloud_steps")) if steps == null else steps)
 	var glow := env.glow_enabled
 	env.glow_enabled = false
 	await _measure("no bloom")

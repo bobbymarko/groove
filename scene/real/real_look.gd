@@ -42,6 +42,7 @@ const RAIN_FOG := 0.006           ## fog density rain adds (per metre, at full r
 var env: Environment
 var sun: DirectionalLight3D
 var sky_mat: ShaderMaterial
+var clouds: RealClouds              ## the clouds, marched into a picture of the sky a few tiles a frame
 var _wind := Vector3.ZERO
 var _frame := 0
 var _preset: Dictionary = {}
@@ -91,7 +92,10 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	flora = RealFlora.for_biome(preset_id)
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://scene/real/real_sky.gdshader")
-	sky_mat.set_shader_parameter("ground_albedo", ground_albedo())
+	clouds = RealClouds.new()
+	add_child(clouds)
+	sky_mat.set_shader_parameter("pano", clouds.get_texture())
+	_sky("ground_albedo", ground_albedo())
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
@@ -178,7 +182,7 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	# Profiling switches for the preview tool.
 	var args := OS.get_cmdline_user_args()
 	if args.has("noclouds"):
-		sky_mat.set_shader_parameter("cloud_steps", 0)
+		_sky("cloud_steps", 0)
 	if args.has("noshadows"):
 		sun.shadow_enabled = false
 	if args.has("nossao"):
@@ -196,6 +200,12 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	noise.baked.connect(_on_noise)
 	add_child(noise)
 
+
+
+## A sky parameter, set on the sky and on the clouds' march alike.
+func _sky(param: String, value: Variant) -> void:
+	sky_mat.set_shader_parameter(param, value)
+	clouds.mat.set_shader_parameter(param, value)
 
 ## The tier's settings (RealQuality): sun shadows, ambient occlusion, volumetric
 ## fog, wet reflections and cloud steps. The ranges of plants and grass are read
@@ -217,7 +227,7 @@ func _apply_quality(viewport: SubViewport) -> void:
 	env.ssao_enabled = bool(q.ssao)
 	env.volumetric_fog_enabled = bool(q.vfog)
 	_ssr_allowed = bool(q.ssr)
-	sky_mat.set_shader_parameter("cloud_steps", int(q.cloud_steps))
+	_sky("cloud_steps", int(q.cloud_steps))
 
 
 ## The first-person camera takes this look's exposure.
@@ -251,7 +261,7 @@ static func _grade_lut() -> ImageTexture3D:
 func set_biome(id: String) -> void:
 	flora = RealFlora.for_biome(id)
 	if sky_mat:
-		sky_mat.set_shader_parameter("ground_albedo", ground_albedo())
+		_sky("ground_albedo", ground_albedo())
 
 
 func ground_type() -> String:
@@ -263,13 +273,14 @@ func ground_albedo() -> Color:
 
 
 func _on_noise() -> void:
-	sky_mat.set_shader_parameter("shape_tex", CloudNoise.shape)
-	sky_mat.set_shader_parameter("detail_tex", CloudNoise.detail)
-	sky_mat.set_shader_parameter("weather_tex", CloudNoise.weather)
-	sky_mat.set_shader_parameter("curl_tex", CloudNoise.curl)
+	_sky("shape_tex", CloudNoise.shape)
+	_sky("detail_tex", CloudNoise.detail)
+	_sky("weather_tex", CloudNoise.weather)
+	_sky("curl_tex", CloudNoise.curl)
 	shade.cloud_mat.set_shader_parameter("shape_tex", CloudNoise.shape)
 	shade.cloud_mat.set_shader_parameter("weather_tex", CloudNoise.weather)
 	shade.cloud_mat.set_shader_parameter("ready", true)
+	clouds.refill()
 
 
 ## Sun or moon for this moment of the world day (Daylight.state), rain greying it over.
@@ -277,22 +288,22 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 	var night := bool(st.is_night)
 	var daylight := float(st.daylight)
 	var dir := sun.global_transform.basis.z.normalized()   # toward the light
-	sky_mat.set_shader_parameter("light_dir", dir)
+	_sky("light_dir", dir)
 	RenderingServer.global_shader_parameter_set("sun_dir", dir)
 	# What water reflects where its traced reflection leaves the screen: the sky's colour now.
 	var sky := Color(0.5, 0.63, 0.82).lerp(Color(0.62, 0.64, 0.68), rain) * lerpf(0.04, 1.0, daylight)
 	if float(st.elev) < 12.0 and not night:
 		sky = sky.lerp(Color(0.85, 0.6, 0.45), 0.4 * (1.0 - float(st.elev) / 12.0))
 	RenderingServer.global_shader_parameter_set("water_sky", Vector3(sky.r, sky.g, sky.b))
-	sky_mat.set_shader_parameter("sun_disk", 0.0 if night else 1.0)
-	sky_mat.set_shader_parameter("stars", clampf(1.0 - daylight * 1.5, 0.0, 1.0) * (1.0 - rain))
+	_sky("sun_disk", 0.0 if night else 1.0)
+	_sky("stars", clampf(1.0 - daylight * 1.5, 0.0, 1.0) * (1.0 - rain))
 	var illum := Vector3.ONE * (0.012 if night else 1.0)
-	sky_mat.set_shader_parameter("light_illum", illum)
-	var clouds := float(flora.biome.get("clouds", 0.5)) if _clouds_override < 0.0 else _clouds_override
-	sky_mat.set_shader_parameter("coverage", lerpf(clouds, 1.0, rain))
-	sky_mat.set_shader_parameter("cloud_type", lerpf(1.0, 0.25, rain))
-	sky_mat.set_shader_parameter("cloud_density", lerpf(0.19, 0.8, rain))
-	sky_mat.set_shader_parameter("haze", 0.78 + 2.0 * rain)
+	_sky("light_illum", illum)
+	var cover := float(flora.biome.get("clouds", 0.5)) if _clouds_override < 0.0 else _clouds_override
+	_sky("coverage", lerpf(cover, 1.0, rain))
+	_sky("cloud_type", lerpf(1.0, 0.25, rain))
+	_sky("cloud_density", lerpf(0.19, 0.8, rain))
+	_sky("haze", 0.78 + 2.0 * rain)
 	# The light's own colour comes from the air it crosses: warm and weak near the horizon.
 	var elev := deg_to_rad(maxf(float(st.elev), 0.5))
 	var air := clampf(sin(elev) * 3.0, 0.0, 1.0)
@@ -350,11 +361,13 @@ func update(cam_pos: Vector3, delta: float, wet := 0.0) -> void:
 	_wind += Vector3(1.0, 0.0, 0.35).normalized() * WIND_KMPS * delta
 	_frame = (_frame + 1) % 64
 	RenderingServer.global_shader_parameter_set("eye_pos", cam_pos)
-	sky_mat.set_shader_parameter("cam_km", Vector3(cam_pos.x / 1000.0, 0.25 + cam_pos.y / 1000.0, cam_pos.z / 1000.0))
-	sky_mat.set_shader_parameter("wind", _wind)
-	sky_mat.set_shader_parameter("frame", float(_frame))
+	_sky("cam_km", Vector3(cam_pos.x / 1000.0, 0.25 + cam_pos.y / 1000.0, cam_pos.z / 1000.0))
+	_sky("wind", _wind)
+	_sky("frame", float(_frame))
 	for p: String in CLOUD_PARAMS:
 		shade.cloud_mat.set_shader_parameter(p, sky_mat.get_shader_parameter(p))
+	if _viewport != null and _viewport.get_camera_3d() != null:
+		clouds.update(_viewport.get_camera_3d())
 	shade.update(cam_pos)
 
 
@@ -400,6 +413,7 @@ func _expose(delta: float) -> void:
 	var time := EXPOSE_TIME if _exposure_age > 1.5 else 0.25
 	_exposure = lerpf(_exposure, _exposure_want, 1.0 - exp(-delta / time))
 	camera_attributes.exposure_multiplier = _exposure
+	sky_mat.set_shader_parameter("screen_exposure", _exposure)
 
 
 func _on_meter(data: PackedByteArray) -> void:
