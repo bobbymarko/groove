@@ -178,7 +178,9 @@ void vertex() {
 		float n2 = n_at(root * 0.07 + 0.3);
 		float n3 = n_at(root * 0.45 + 0.7);
 		float edge = trail_half_width + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.25;
-		float off_trail = smoothstep(edge + 0.05, edge + 0.45, lat);
+		// Thinning out over the worn verge, broken up as the ground's edge is (real_ground's spill).
+		float spill = n_at(root * 1.3 + 0.4);
+		float off_trail = smoothstep(edge - 0.15, edge + 0.7, lat + (spill - 0.5) * 0.3);     // (a stray tuft in the gravel's margin)
 		float steep = 1.0 - smoothstep(0.3, 0.45, 1.0 - gn.y + (n2 - 0.5) * 0.25);     // rock shows on steep ground
 		// Under thick leaf cover grass grows thin, and none at a trunk's or rock's foot.
 		vec2 cover = shade_cover(root);
@@ -197,7 +199,7 @@ void vertex() {
 		}
 		float tuft_radius = ring_radius[reach];
 		float patchy = 0.75 + 0.5 * n_at(root * 0.13 + 3.0);          // taller and shorter stretches
-		float size = grow * mix(0.7, 1.25, r5) * patchy * mix(0.45, 1.0, smoothstep(edge + 0.1, edge + 1.3, lat));
+		float size = grow * mix(0.7, 1.25, r5) * patchy * mix(0.55, 1.0, smoothstep(edge - 0.1, edge + 2.2, lat + (spill - 0.5) * 0.4));
 		float H = blade_height[biome] * UV2.y * size;
 		// The blade (or flower) within its tuft.
 		float turn = r5 * TAU * 7.0;

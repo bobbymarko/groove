@@ -277,7 +277,13 @@ void fragment() {
 	float slope = 1.0 - wn.y;
 	float a = abs(lat);
 	float edge = trail_half_width + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.25;
-	float trail = 1.0 - smoothstep(edge - 0.18, edge + 0.22, a);
+	// The edge is no line: gravel spills out into the grass and grass creeps
+	// in over some 0.75 m, broken up finely (spill, ~1 m blotches); beyond it a
+	// worn verge, some 2 m, where the field's bare ground shows between thinner,
+	// shorter grass (real_grass thins the same way, from the same noise).
+	float spill = n(p * 1.3 + 0.4);
+	float trail = 1.0 - smoothstep(edge - 0.3, edge + 0.45, a + (spill - 0.5) * 0.3);
+	float verge = 1.0 - smoothstep(edge + 0.1, edge + 2.0, a + (spill - 0.5) * 0.6);
 	float wander = lat + (n2 - 0.5) * 0.18;              // the wheel line wanders a little
 	float rut = exp(-pow(wander / 0.13, 2.0));          // the wheel line down the middle
 	float packed = exp(-pow(wander / (trail_half_width * 0.5), 2.0));   // the ridden band about it: stones pressed in
@@ -290,7 +296,7 @@ void fragment() {
 	float snowy = mix(ground_a == 0 ? 1.0 : 0.0, ground_b == 0 ? 1.0 : 0.0, k_b);
 	float sandy = mix(ground_a == 2 ? 1.0 : 0.0, ground_b == 2 ? 1.0 : 0.0, k_b);
 	int g_main = k_b > 0.5 ? ground_b : ground_a;
-	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail), meadow_end, meadow_thin);
+	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.55 * verge), meadow_end, meadow_thin);
 	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
 
 	vec3 col;
