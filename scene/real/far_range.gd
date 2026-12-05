@@ -73,6 +73,10 @@ func set_light(sun_light: Color, daylight: float, rain: float) -> void:
 	_mat.set_shader_parameter("sun_light", Vector3(sun_light.r, sun_light.g, sun_light.b))
 	var sky := Color(0.32, 0.38, 0.5).lerp(Color(0.42, 0.44, 0.48), rain) * lerpf(0.03, 1.0, daylight)
 	_mat.set_shader_parameter("sky_light", Vector3(sky.r, sky.g, sky.b))
+	# The range is drawn without the scene's fog (whose clear-day density would
+	# bury it); rain's thick fog it takes, or it stood out dark behind woods
+	# already pale with rain, and the woods read as silver against it.
+	_mat.set_shader_parameter("murk", RealLook.RAIN_FOG * rain)
 
 
 func follow(pos: Vector3) -> void:

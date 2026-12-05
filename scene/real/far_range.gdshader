@@ -11,6 +11,7 @@ uniform vec3 rock = vec3(0.36, 0.3, 0.27);
 uniform vec3 scrub = vec3(0.22, 0.24, 0.14);
 uniform float snow_line = 9999.0;
 uniform float haze = 0.5;
+uniform float murk = 0.0;             // rain's fog density (RealLook.RAIN_FOG x rain)
 uniform vec3 sun_light = vec3(3.0);   // sun or moon colour times energy (FarRange.set_light)
 uniform vec3 sky_light = vec3(0.3);   // the sky's light in shade
 global uniform vec3 water_sky;
@@ -34,5 +35,6 @@ void fragment() {
 	vec3 col = alb * (sun_light * lit * shade_cloud_sun(wp) + sky_light);
 	float d = length(wp.xz - CAMERA_POSITION_WORLD.xz);
 	float k = haze * smoothstep(1500.0, 9000.0, d) + 0.15;
-	ALBEDO = mix(col, water_sky * 1.05, clamp(k, 0.0, 0.9));
+	col = mix(col, water_sky * 1.05, clamp(k, 0.0, 0.9));
+	ALBEDO = mix(col, water_sky, 1.0 - exp(-murk * d));
 }

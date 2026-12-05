@@ -37,6 +37,7 @@ const EXPOSE_MIN := 0.71          ## half a stop down
 const EXPOSE_MAX := 2.8           ## 1.5 stops up
 const EXPOSE_TIME := 4.0          ## seconds (time constant)
 const WIND_KMPS := 0.008          ## cloud drift, km per second
+const RAIN_FOG := 0.006           ## fog density rain adds (per metre, at full rain); FarRange takes the same
 
 var env: Environment
 var sun: DirectionalLight3D
@@ -309,7 +310,7 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 	var morning := clampf(1.0 - absf(hour - 7.0) / 2.5, 0.0, 1.0)
 	var dusk := clampf(1.0 - absf(hour - 19.0) / 2.0, 0.0, 1.0) * 0.4
 	_mist = maxf(morning, dusk) * (1.0 - rain)
-	env.fog_density = 0.00035 + 0.0004 * _mist + 0.006 * rain
+	env.fog_density = 0.00035 + 0.0004 * _mist + RAIN_FOG * rain
 	env.fog_height_density = 0.045 * _mist
 	env.volumetric_fog_density = 0.0016 + 0.0035 * _mist + 0.01 * rain
 	shade.set_light(rain, leaf_green(), sun.directional_shadow_max_distance)
