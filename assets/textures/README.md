@@ -36,4 +36,15 @@ Tile size is the real-world width of one repeat in metres. Poly Haven states it 
 | `bark_birch` | Bark 007 | [ambientcg.com/a/Bark007](https://ambientcg.com/a/Bark007) | ambientCG | about 0.5 (estimate) | Pale grey-cream bark with fine cracks and a green-yellow cast. **Not a true birch**: no white paper bark or dark lenticels; brighten it and paint marks in the shader. |
 | `wood_planks` | Weathered Brown Planks | [polyhaven.com/a/weathered_brown_planks](https://polyhaven.com/a/weathered_brown_planks) | Dimitrios Savva (photography), Rico Cilliers (processing) | 1.8 | Grey-brown weathered boards, with the planks running left to right; rotate 90 degrees for a deck that runs along the bridge. |
 
+## Leaves
+
+`leaves/` holds photographed leaves for the leaf atlas (PlantGen draws each leaf of a tree, bush or herb as one of these, where it once drew a flat shape). `tools/fetch-textures.sh` fetches four ambientCG leaf sets; `tools/cut_leaves.gd` (`godot --headless --path . -s tools/cut_leaves.gd`) cuts them into one 1024 px sheet, each set a 512 px quarter: `albedo.png` (colour, alpha the leaf's outline), `normal.jpg` (OpenGL), and `leaves.json` (each set's mean colour and every leaf's box on the sheet; it ships in the export, see `export_presets.cfg`). Both pictures import lossless with mipmaps.
+
+| quarter | asset | source | used for |
+|---|---|---|---|
+| top left | Leaf Set 004 | [ambientcg.com/a/LeafSet004](https://ambientcg.com/a/LeafSet004) | heart-shaped leaves on long stalks (lilac): one of the three broadleaf cells, fallen leaves |
+| top right | Leaf Set 014 | [ambientcg.com/a/LeafSet014](https://ambientcg.com/a/LeafSet014) | small toothed leaves: birch, small-leaved shrubs, thorn |
+| bottom left | Leaf Set 022 | [ambientcg.com/a/LeafSet022](https://ambientcg.com/a/LeafSet022) | long ovals, a few with blemishes: dock-like herbs, fireweed |
+| bottom right | Leaf Set 024 | [ambientcg.com/a/LeafSet024](https://ambientcg.com/a/LeafSet024) | rounded beech leaves: broadleaf trees and bushes, fallen leaves |
+
 Poly Haven and ambientCG list every asset as CC0 on its page; both sites publish all their assets under CC0. Credit is not required, and is given in `LICENSES.md` anyway.

@@ -182,4 +182,25 @@ for entry in "${SETS[@]}"; do
   "$TEX" data "$raw/nor.jpg" "$dest/normal.jpg" "$MAP_Q"
   "$TEX" gray "$raw/disp.jpg" "$dest/height.jpg" "$HGT_Q" "$HGT_PX"
 done
+# ---- photographed leaves (ambientCG leaf sets, CC0) ---------------------------------------
+# Each sheet holds separate leaves on a clear ground. They stay in the cache as
+# color.jpg, opacity.jpg and nor.jpg; tools/cut_leaves.gd cuts the leaves out
+# into assets/textures/leaves/ (one combined sheet and where each leaf is),
+# which the leaf atlas bake draws each of PlantGen's leaves from (R43).
+LEAF_SETS=(LeafSet004 LeafSet014 LeafSet022 LeafSet024)
+for id in "${LEAF_SETS[@]}"; do
+  d="$CACHE/ambientcg/$id"
+  mkdir -p "$d"
+  dl "https://ambientcg.com/get?file=${id}_1K-JPG.zip" "$d/$id.zip"
+  if [ ! -s "$d/opacity.jpg" ]; then
+    unzip -tq "$d/$id.zip" >/dev/null || { echo "$id: not a valid zip" >&2; rm -f "$d/$id.zip"; exit 1; }
+    x="$(mktemp -d "$CACHE/unzip.XXXXXX")"
+    unzip -q -o -j "$d/$id.zip" "*_Color.jpg" "*_NormalGL.jpg" "*_Opacity.jpg" -d "$x"
+    mv "$x/${id}_1K-JPG_Color.jpg" "$d/color.jpg"
+    mv "$x/${id}_1K-JPG_NormalGL.jpg" "$d/nor.jpg"
+    mv "$x/${id}_1K-JPG_Opacity.jpg" "$d/opacity.jpg"
+    rm -rf "$x"
+    echo "leaves  <-  ambientcg/$id"
+  fi
+done
 echo "Textures in $OUT: $(du -sh "$OUT" | cut -f1)"

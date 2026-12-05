@@ -37,6 +37,16 @@ static func ensure_leaf_atlas() -> bool:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://scene/real/leaf_atlas_bake.gdshader")
 		m.set_shader_parameter("bake_channel", ch)
+		# Photographed leaves (PlantGen.photo_sets), when they are there.
+		var photos := PlantGen.photo_sets()
+		if not photos.is_empty() and ResourceLoader.exists("res://assets/textures/leaves/albedo.png"):
+			m.set_shader_parameter("photo_albedo", load("res://assets/textures/leaves/albedo.png"))
+			m.set_shader_parameter("photo_normal", load("res://assets/textures/leaves/normal.jpg"))
+			var means := PackedVector3Array()
+			for s: Dictionary in photos:
+				var c: Color = (s.mean as Color).srgb_to_linear()     # (measured on the sheet's sRGB values; the shader reads it linear)
+				means.append(Vector3(c.r, c.g, c.b))
+			m.set_shader_parameter("photo_mean", means)
 		mats.append(m)
 	var items := []
 	var backs := []

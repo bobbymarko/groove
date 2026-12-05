@@ -45,6 +45,15 @@ const SEED_A := 20       ## dry stalks with their seed heads, from the side
 const THORN_A := 21      ## a tangle of thorny twigs with a few small leaves
 const HERB_C := 22       ## a low leafy herb from the side (dock, nettle, bilberry: broad leaves, no flowers)
 const PALM_A := 23       ## a coconut palm's frond from above
+## The photographed leaves (assets/textures/leaves, tools/cut_leaves.gd), in
+## its order: a cell's leaves are drawn from one of these (atlas_cells).
+const PHOTO_HEART := 0   ## broad, heart-shaped (lilac), long stalks
+const PHOTO_SERRATE := 1 ## small, toothed (birch, hornbeam)
+const PHOTO_NARROW := 2  ## long ovals (dock, willow-herb)
+const PHOTO_ROUND := 3   ## rounded (beech)
+const PHOTO_PATH := "res://assets/textures/leaves/leaves.json"
+static var _photo := -1                 ## the set _leaf2 draws from while a cell is built (-1: drawn leaves)
+static var _photo_sets: Array = []      ## [{mean: Color, leaves: [Rect2]}], loaded once
 const TRUE_COLOUR: Array[int] = [HERB_A, HERB_B]   ## cells drawn in their own colours (their cards are white)
 
 
@@ -1254,9 +1263,23 @@ static func atlas_cells() -> Array:
 	var rng := RandomNumberGenerator.new()
 	var made: Array[Builder] = []
 	made.resize(out.size())
+	var photos := not photo_sets().is_empty()
 	for cell in out.size():
 		rng.seed = 9100 + cell
 		var b: Builder = null
+		# Which photographed leaves the cell's leaves are (a plant mixes A, B and
+		# C in one crown, so they are near kin); the rest keep drawn ones.
+		_photo = -1
+		if photos:
+			match cell:
+				LEAF_A, LEAF_B, LITTER_A:
+					_photo = PHOTO_ROUND
+				LEAF_C, LITTER_B:
+					_photo = PHOTO_HEART
+				LEAF_SMALL, BIRCH_A, BIRCH_B, THORN_A:
+					_photo = PHOTO_SERRATE
+				HERB_B, HERB_C:
+					_photo = PHOTO_NARROW
 		match cell:
 			LEAF_A:
 				b = _cell_leaves(rng, 0.62, 0.1, 0.04, 2, 3)
@@ -1310,6 +1333,7 @@ static func atlas_cells() -> Array:
 					_bare2(b, rng, Vector2(rng.randf_range(-0.05, 0.05), 0.0), Vector2(0.0, 1.0).rotated((float(i) - 1.0) * 0.45), 0.3, 0.008, 3, 0.6)
 				_fit(b)
 		made[cell] = b
+		_photo = -1
 		if b != null and not b.empty():
 			var m := ArrayMesh.new()
 			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b.arrays())
@@ -1381,7 +1405,22 @@ static func _body2(b: Builder, pts: PackedVector2Array, w0: float, w1: float, gr
 		b.tri(r0 + 1, r0 + 3, r0 + 2)
 
 
+## The photographed leaf sets, or [] when they are missing (tools/fetch-textures.sh
+## and tools/cut_leaves.gd make them; the drawn leaves stand in).
+static func photo_sets() -> Array:
+	if _photo_sets.is_empty() and FileAccess.file_exists(PHOTO_PATH):
+		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(PHOTO_PATH))
+		if d is Dictionary:
+			for s: Dictionary in d.get("sets", []):
+				var leaves: Array[Rect2] = []
+				for r: Array in s.leaves:
+					leaves.append(Rect2(r[0], r[1], r[2], r[3]))
+				_photo_sets.append({"mean": Color(s.mean[0], s.mean[1], s.mean[2]), "leaves": leaves})
+	return _photo_sets
+
+
 ## A leaf: a pointed oval from p along dir, creased down its midrib, tilted at random.
+## While a cell of photographed leaves is built (_photo), a photo instead.
 static func _leaf2(b: Builder, rng: RandomNumberGenerator, p: Vector2, dir: Vector2, L: float, w: float, tone := Color.WHITE) -> void:
 	var perp := Vector2(-dir.y, dir.x)
 	var roll := rng.randf_range(-0.5, 0.5)
@@ -1395,6 +1434,9 @@ static func _leaf2(b: Builder, rng: RandomNumberGenerator, p: Vector2, dir: Vect
 	var col := Color(grey * rng.randf_range(0.94, 1.05) * tone.r, grey * tone.g, grey * rng.randf_range(0.82, 1.0) * tone.b, a)
 	var rib := Color(minf(col.r * 1.12, 1.0), minf(col.g * 1.12, 1.0), col.b, a)
 	var edge := Color(col.r * 0.9, col.g * 0.92, col.b * 0.9, a)
+	if _photo >= 0:
+		_photo_leaf(b, rng, p, dir, L, w, z, col, n0, nl, nr)
+		return
 	var first := b.v.size()
 	var rows := 7
 	for i in rows:
@@ -1405,6 +1447,39 @@ static func _leaf2(b: Builder, rng: RandomNumberGenerator, p: Vector2, dir: Vect
 		b.add(Vector3(m.x, m.y, z + 0.002), n0, rib, Vector2.ZERO, Vector2.ZERO)
 		b.add(Vector3(m.x + perp.x * half, m.y + perp.y * half, z), nr, edge, Vector2.ZERO, Vector2.ZERO)
 	for i in rows - 1:
+		var r0 := first + i * 3
+		var r1 := r0 + 3
+		b.tri(r0, r1, r0 + 1)
+		b.tri(r0 + 1, r1, r1 + 1)
+		b.tri(r0 + 1, r1 + 1, r0 + 2)
+		b.tri(r0 + 2, r1 + 1, r1 + 2)
+
+
+## A photographed leaf (one of set _photo's, at random) on a quad from its stalk
+## at p to its tip along dir, as long and wide as the drawn leaf would cover
+## in area while keeping the photo's own shape; creased down the middle as the
+## drawn leaf is. UV: where it is on the combined sheet; UV2: the sheet's right
+## (the leaf's across) in the cell, times the set's number plus one, which
+## leaf_atlas_bake reads to draw the photo (0 everywhere else).
+static func _photo_leaf(b: Builder, rng: RandomNumberGenerator, p: Vector2, dir: Vector2, L: float, w: float, z: float,
+		col: Color, n0: Vector3, nl: Vector3, nr: Vector3) -> void:
+	var photos: Dictionary = _photo_sets[_photo]
+	var leaves: Array[Rect2] = photos.leaves
+	var r: Rect2 = leaves[rng.randi() % leaves.size()]
+	var aspect := r.size.x / r.size.y
+	var long := L * 1.15 * clampf(sqrt((2.0 * w / L) * 0.65 / (aspect * 0.6)), 0.8, 1.35)     # (1.15: the photo's stalk is part of its length)
+	var across := Vector2(dir.y, -dir.x)            # the sheet's right, seen from the front
+	var half := long * aspect * 0.5
+	var tag := across * float(_photo + 1)
+	var first := b.v.size()
+	for i in 3:
+		var t := float(i) * 0.5
+		var m := p + dir * long * t
+		var v := r.position.y + r.size.y * (1.0 - t)  # the sheet runs tip (top) to stalk (bottom)
+		b.add(Vector3(m.x - across.x * half, m.y - across.y * half, z), nr, col, Vector2(r.position.x, v), tag)     # (across is the drawn leaf's -perp: nr is this side)
+		b.add(Vector3(m.x, m.y, z + 0.002), n0, col, Vector2(r.position.x + r.size.x * 0.5, v), tag)
+		b.add(Vector3(m.x + across.x * half, m.y + across.y * half, z), nl, col, Vector2(r.end.x, v), tag)
+	for i in 2:
 		var r0 := first + i * 3
 		var r1 := r0 + 3
 		b.tri(r0, r1, r0 + 1)
