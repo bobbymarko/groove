@@ -5,6 +5,14 @@ Working name: **Groove**. Source: Bob's "Groove UI System" board (design/referen
 ## Tone
 Night-sky navy over ink, one cyan for anything interactive, orange only for "active / focus", the workout zone ramp for effort. Dark, quiet panels with a hairline border; big numbers, small uppercase labels. Pixel-art world behind, crisp vector UI in front.
 
+## Copy
+As few words as the screen needs, and no more (Bob, 2026-12-05). Before adding any text, ask whether the control already says it; if it does, leave the text out.
+- No caption on a control whose options name themselves (Live · Morning · Noon · Sunset · Night needs no "Time of day").
+- No helper or explanatory lines under or beside controls. If something truly needs explaining, prefer a clearer option name over a sentence.
+- Labels are a word or two; buttons are a verb or a noun; titles are short.
+- Status and empty states: one short line, only when the user would otherwise be stuck.
+- Cut adjectives, repetition and anything a user learns after one use.
+
 ## Colour tokens
 | Token | Hex | Use |
 |---|---|---|
