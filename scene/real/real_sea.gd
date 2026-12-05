@@ -94,7 +94,10 @@ static func _spread(a: float, b: float, grow: float, first: float) -> PackedFloa
 ## Keep the sheet under the rider (snapped so its grid does not swim) and the
 ## shore strip current.
 func follow(pos: Vector3, along: float) -> void:
-	global_position = Vector3(0.0, 0.0, snappedf(pos.z, 6.0))
+	var at := Vector3(0.0, 0.0, snappedf(pos.z, 6.0))
+	if at != global_position:
+		global_position = at
+		RenderingServer.instance_teleport(get_instance())    # a step, not motion (RealGrass._place_tiles)
 	if absf(along - BEHIND - _z0) > REFRESH or _z0 == -INF:
 		_refresh(along - BEHIND)
 

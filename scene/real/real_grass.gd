@@ -279,7 +279,13 @@ func _place_tiles(eye: Vector3) -> void:
 		if cell != _cells[r] or absf(eye.y - (ring_tiles[0] as Node3D).global_position.y) > 16.0:
 			_cells[r] = cell
 			for i in ring_tiles.size():
-				(ring_tiles[i] as Node3D).global_position = Vector3((cell.x - side / 2 + i % side) * tile, eye.y, (cell.y - side / 2 + i / side) * tile)
+				var mmi := ring_tiles[i] as MultiMeshInstance3D
+				mmi.global_position = Vector3((cell.x - side / 2 + i % side) * tile, eye.y, (cell.y - side / 2 + i / side) * tile)
+				# The tufts stand where they stood (each is placed by its own world
+				# spot), only the tiles changed hands: tell the renderer the tile
+				# jumped, or TAA reads the jump as motion and the near meadow
+				# flashes for a frame at every step (one ring-0 tile, 4 m).
+				RenderingServer.instance_teleport(mmi.get_instance())
 		var inner := float(_rings[r - 1].out) if r > 0 else 0.0
 		for i in ring_tiles.size():
 			var node := ring_tiles[i] as Node3D
