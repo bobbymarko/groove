@@ -14,10 +14,13 @@ render_mode cull_disabled;
 // cells' tufts, its "heir", made from the same numbers: so a tuft far off is
 // the very tuft that stands there close up. A tuft that is no heir stands only
 // in the finest ring; an heir of one level stands to the middle ring's end,
-// of two to the far ring's. Each kind shrinks away one by one (each tuft has a
-// rank) before its ring ends, blades grow wider with distance to cover for
+// of two to the far ring's. Each kind dissolves away one by one (each tuft has
+// a rank) before its ring ends, blades grow wider with distance to cover for
 // the tufts gone, and at a ring's end the tufts that live on pass to the next
 // ring's mesh at one distance, drawn the same by both: nothing pops or swaps.
+// A tuft comes and goes at its full height, by a dither the TAA smooths, never
+// by shrinking (Bob, 2026-12-05: tufts that rose as he rode up to them read as
+// grass growing out of the ground).
 
 global uniform float rain_wet;
 global uniform vec3 eye_pos;
@@ -52,6 +55,7 @@ uniform float meadow_end = 56.0;       // the ground takes the meadow's colour p
 uniform vec2 meadow_thin = vec2(5.0, 9.0);   // and part of it where the finest ring thins out
 
 #include "res://scene/real/ground_tone.gdshaderinc"
+#include "res://scene/real/dither.gdshaderinc"
 #define SHADE_BACKLIGHT
 #include "res://scene/real/shade.gdshaderinc"
 
@@ -64,6 +68,7 @@ varying float v_var;
 varying vec4 v_ground;
 varying vec3 v_blades;
 varying vec4 v_shade;      // the ground's Shade at the tuft: rgb ambient, a sun
+varying float v_fade;      // how much of the tuft is there (1 all of it; the rest dithered away)
 
 uint hash_u(uvec2 q) {
 	q = q * uvec2(1597334677u, 3812015801u);
@@ -132,8 +137,8 @@ void vertex() {
 	if (d >= ring_out[level] || (level > 0 && d < ring_out[level - 1])) {
 		ring = 0.0;
 	}
-	// Each tuft rises over two fifths of its ring's fade, not all at once: a tuft
-	// that springs up in a couple of metres reads as popping in.
+	// Each tuft dissolves in over two fifths of its ring's fade, not all at once:
+	// one that comes in over a couple of metres reads as popping in.
 	float stand = smoothstep(0.0, 1.0, clamp((ring - r4 * 0.6) / 0.4, 0.0, 1.0));
 	int biome = int(texelFetch(field, ivec2(mod(floor(root + 0.5), field_size)), 0).a + 0.5);
 	// A flower's stalk and head are only on the tufts chosen for one.
@@ -151,6 +156,7 @@ void vertex() {
 	v_ground = vec4(0.0);
 	v_blades = vec3(0.0);
 	v_shade = vec4(0.0);
+	v_fade = stand;
 	if (stand <= 0.0) {
 		VERTEX = vec3(0.0);
 	} else {
@@ -170,12 +176,18 @@ void vertex() {
 		// Under thick leaf cover grass grows thin, and none at a trunk's or rock's foot.
 		vec2 cover = shade_cover(root);
 		float density = f.b * off_trail * steep * (1.0 - 0.3 * (1.0 - exp(-cover.x))) * (1.0 - 0.3 * min(cover.y, 1.0));
-		float grow = clamp((density - r3 * 0.92) / 0.08, 0.0, 1.0) * stand;
+		float grow = clamp((density - r3 * 0.92) / 0.08, 0.0, 1.0);     // (where it is, not how far off: never `stand`)
 		// How far through each handover this spot is: blades widen and flowers change size with it.
 		float s0 = smoothstep(ring_out[0] - ring_fade[0], ring_out[0], d);
 		float s1 = smoothstep(ring_out[1] - ring_fade[1], ring_out[1], d);
 		float blade_width = mix(mix(ring_width[0], ring_width[1], s0), ring_width[2], s1);
-		float flower_size = mix(mix(ring_flower[0], ring_flower[1], s0), ring_flower[2], s1);
+		float flower_size = mix(ring_flower[0], ring_flower[1], s0);
+		float flower_keep = 1.0;
+		if (ring_flower[2] > 0.0) {
+			flower_size = mix(flower_size, ring_flower[2], s1);
+		} else {
+			flower_keep = 1.0 - s1;        // a ring with no flowers: heads dissolve as they pass to it
+		}
 		float tuft_radius = ring_radius[reach];
 		float patchy = 0.75 + 0.5 * n_at(root * 0.13 + 3.0);          // taller and shorter stretches
 		float size = grow * mix(0.7, 1.25, r5) * patchy * mix(0.45, 1.0, smoothstep(edge + 0.1, edge + 1.3, lat));
@@ -203,7 +215,8 @@ void vertex() {
 			if (grow <= 0.0) {
 				H = 0.0;
 			}
-			H *= min(flower_size * 4.0, 1.0);        // (a ring with no flowers: stalks sink as the heads shrink)
+			H *= min(flower_size * 4.0, 1.0);
+			v_fade *= flower_keep;
 		}
 		if (flower) {
 			v_flower = flower_color[biome * 4 + int(min(hf(hash_u(uvec2(h0, 6u))) * fc, fc - 1.0))];
@@ -241,6 +254,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (v_fade < 1.0 && dither_moving(FRAGCOORD.xy, TIME, false) >= v_fade) {
+		discard;
+	}
 	vec2 p = wpos.xz;
 	float n1 = texture(noise_tex, p * 0.011).r;
 	float n3 = texture(noise_tex, p * 0.45 + 0.7).r;
