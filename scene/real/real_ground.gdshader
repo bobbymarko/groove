@@ -44,6 +44,14 @@ uniform vec2 meadow_thin = vec2(5.0, 9.0);   // and where its finest ring thins 
 uniform vec3 rock_tint = vec3(0.4, 0.39, 0.37);
 uniform float rock_moss = 0.0;
 uniform float rock_snow = 0.0;
+// Far woods: past the last trees a scene plants, its woods go on as canopy painted on the
+// ground, in stands and clearings, out to the horizon (TerrainStreamer sets these; 0: none).
+uniform float woods_amount = 0.0;            // share of the far land under woods
+uniform vec2 woods_range = vec2(380.0, 700.0);   // fading in between these distances
+uniform vec3 woods_share = vec3(0.0, 1.0, 0.0);  // needle, broadleaf, bare
+uniform vec3 woods_needle = vec3(0.06, 0.15, 0.07);
+uniform vec3 woods_leaves[3];
+uniform vec3 woods_bare = vec3(0.25, 0.22, 0.2);
 
 // Layers in the arrays (SurfaceTex.GROUND).
 const int S_GRASS = 0;
@@ -264,6 +272,45 @@ void ground_look(int g, vec2 p, float n1, float n2, float n3, float n4, float ru
 	}
 }
 
+// How much of this far ground is woods: stands a few hundred metres across with
+// clearings between, none on bare rock, faded in past the planted trees.
+float far_woods(vec2 p, float dist, float rock) {
+	if (woods_amount <= 0.0 || dist < woods_range.x) {
+		return 0.0;
+	}
+	float st = n(p * 0.0011 + 0.37) * 0.6 + n(p * 0.0034 + 3.1) * 0.3 + n(p * 0.011 + 1.9) * 0.1;
+	float cut = 1.0 - woods_amount;
+	return smoothstep(cut - 0.035, cut + 0.035, st) * smoothstep(woods_range.x, woods_range.y, dist) * (1.0 - rock);
+}
+
+// The noise sits mostly near its middle: stretched, so a share of 0.2 picks about a fifth.
+float spread(float v) {
+	return clamp((v - 0.5) * 2.4 + 0.5, 0.0, 1.0);
+}
+
+// The canopy seen from afar: crowns some ten metres across, lit on top and dark
+// in the gaps, each stand of one kind (spruce, broadleaf in its season's
+// colours, or bare), snow on the crowns in a snowy land.
+vec3 woods_tone(vec2 p, float snowy) {
+	float kind = spread(n(p * 0.0016 + 7.7) * 0.7 + n(p * 0.009 + 8.3) * 0.3);   // stands of one kind, mingling at their edges
+	float crown = spread(n(p * 0.019 + 1.3));
+	float gap = spread(n(p * 0.043 + 4.2));
+	float pick = spread(n(p * 0.027 + 9.1));                                      // each crown its own colour
+	vec3 leaves = pick < 0.4 ? woods_leaves[0] : (pick < 0.62 ? woods_leaves[1] : woods_leaves[2]);
+	vec3 c = kind < woods_share.x ? woods_needle : (kind < woods_share.x + woods_share.y ? leaves : woods_bare);
+	// A canopy from afar is darker than any one leaf: crowns shade each other and the
+	// gaps between them are deep (the planted trees' pictures read the same way).
+	c *= (0.3 + 0.55 * crown) * mix(0.22, 1.0, smoothstep(0.2, 0.5, gap));
+	return mix(c, vec3(0.78, 0.8, 0.84), snowy * 0.45 * smoothstep(0.45, 0.7, crown));
+}
+
+// The crowns' relief, for the light: each one rounded, so the sun picks out one side.
+vec2 woods_tilt(vec2 p) {
+	float e = 2.5;
+	float c0 = n(p * 0.019 + 1.3);
+	return vec2(n((p + vec2(e, 0.0)) * 0.019 + 1.3) - c0, n((p + vec2(0.0, e)) * 0.019 + 1.3) - c0) * 3.0;
+}
+
 void fragment() {
 	vec2 p = wpos.xz;
 	float dist = length(VERTEX);
@@ -330,8 +377,15 @@ void fragment() {
 		}
 		far_col = mix(far_col, meadow_col, meadow);
 		far_col = mix(far_col, rock_tint * (0.55 + 0.6 * n3) * (0.8 + 0.3 * n2), rock * (1.0 - trail));
+		float wk = far_woods(p, dist, rock);
+		far_col = mix(far_col, woods_tone(p, snowy), wk);
+		if (wk > 0.0) {
+			vec2 wt = woods_tilt(p) * wk;
+			nrm = normalize(wn - vec3(wt.x, 0.0, wt.y));
+		}
 		col = far_col;
 		rough = mix(0.92, 0.85, rock);
+		rough = mix(rough, 0.97, wk);
 		float near_k = 1.0 - smoothstep(FAR_FROM, NEAR_END, dist);
 		if (near_k > 0.0) {
 			vec2 warp = (vec2(nw, n1) - 0.5) * 0.5;

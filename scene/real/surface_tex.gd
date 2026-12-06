@@ -306,3 +306,26 @@ static func rock_detail() -> Texture2D:
 		if OS.get_cmdline_user_args().has("dump-atlas"):
 			img.save_png("res://build/rock_detail.png")
 	return _rock
+
+
+## Far woods on a scene's ground (real_ground: far_woods): its woods carried on
+## past the last planted trees as canopy, in the biome's own tree colours.
+## None in a land without broadleaf, spruce or bare trees (the desert's cacti).
+static func far_woods(m: ShaderMaterial, biome: Dictionary) -> void:
+	var share := Vector3(float(biome.get("spruce", 0.0)), float(biome.get("broad", 0.0)) + float(biome.get("palm", 0.0)), float(biome.get("bare", 0.0)))
+	var total := share.x + share.y + share.z
+	if total <= 0.0:
+		m.set_shader_parameter("woods_amount", 0.0)
+		return
+	m.set_shader_parameter("woods_amount", clampf(float(biome.get("trees", 0.0)) * 1.1, 0.0, 0.75))
+	m.set_shader_parameter("woods_share", share / total)
+	var needle: Color = biome.get("needle", Color(0.06, 0.15, 0.07))
+	m.set_shader_parameter("woods_needle", Vector3(needle.r, needle.g, needle.b))
+	var leaves: Array = biome.get("leaves", [Color(0.1, 0.22, 0.05)])
+	var lv := PackedVector3Array()
+	for i in 3:
+		var c: Color = leaves[i % leaves.size()]
+		lv.append(Vector3(c.r, c.g, c.b))
+	m.set_shader_parameter("woods_leaves", lv)
+	var bark: Color = biome.get("bark", Color(0.25, 0.22, 0.2))
+	m.set_shader_parameter("woods_bare", Vector3(bark.r, bark.g, bark.b) * 0.9)

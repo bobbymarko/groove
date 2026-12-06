@@ -261,6 +261,8 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 		if not looks.has(_ground_of(id)):
 			looks[_ground_of(id)] = id
 	SurfaceTex.ground_material(mat, looks, plants.biome_id)
+	SurfaceTex.far_woods(mat, plants.biome)   # woods on past the last trees
+
 	_material = mat
 	# The meadow follows the eye (RealGrass) instead of being built into each chunk.
 	if grass == null and not OS.get_cmdline_user_args().has("nograss"):

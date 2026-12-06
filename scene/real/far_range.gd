@@ -62,6 +62,9 @@ func build(height: float, biome: Dictionary) -> void:
 	if biome.has("range_scrub"):
 		_mat.set_shader_parameter("scrub", biome.range_scrub)
 	_mat.set_shader_parameter("snow_line", float(biome.get("snow_line", 9999.0)))
+	# Woods up the lower half of the peaks, never into the snow.
+	SurfaceTex.far_woods(_mat, biome)
+	_mat.set_shader_parameter("tree_line", minf(-60.0 + height * 0.5, float(biome.get("snow_line", 9999.0)) - 150.0))
 	material_override = _mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
