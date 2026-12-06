@@ -361,6 +361,7 @@ func _card_body(card: PanelContainer, picture: Control) -> VBoxContainer:
 	top.add_theme_constant_override("margin_top", int(RoundClip.card_radius() * 0.75))
 	top.size_flags_vertical = Control.SIZE_EXPAND_FILL   # spare height goes into the picture, not under the text
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.clip_contents = true      # the line's round ends stop at the card's sides (a plain rect clip: below the corners the sides are straight)
 	v.add_child(top)
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(picture)
