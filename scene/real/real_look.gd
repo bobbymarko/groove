@@ -171,10 +171,14 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	# spatial upscaler (MetalFX on Macs, FSR 1 elsewhere) brings it up to the
 	# window. Chosen over the temporal upscalers (MetalFX temporal, FSR 2), which
 	# cost about 2 ms more a frame at 67 % and looked no better riding (R43).
+	# Off the Mac the governor may take the scale all the way to native
+	# (RealQuality.scale_max_pc): FSR 1 from half resolution is plainly blurry.
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if OS.get_name() == "macOS" else Viewport.SCALING_3D_MODE_FSR
 	viewport.use_taa = true
-	viewport.scaling_3d_scale = minf(0.5, RealQuality.scale_max())
+	viewport.scaling_3d_scale = RealQuality.scale_start()
 	_viewport = viewport
+	# The GPU's own timer for this viewport (it reads 0 under Metal, see _govern).
+	RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.use_debanding = true
@@ -439,14 +443,23 @@ func _on_meter(data: PackedByteArray) -> void:
 
 
 ## Holds 60 fps by moving the 3D render scale (RealQuality.govern). The signal
-## is the 2-second smoothed frame time: the viewport's own GPU timer reads 0
-## under Metal, so frame time is all there is (see RealQuality for how it copes
-## with vsync hiding headroom). A hitch (a chunk arriving) is not counted.
+## is the 2-second smoothed frame time, or the viewport's GPU time where that
+## timer works (it reads 0 under Metal, so on Macs frame time is all there is;
+## see RealQuality for how it copes with vsync hiding headroom). A hitch (a
+## chunk arriving) is not counted.
 func _govern(delta: float) -> void:
 	_age += delta
 	if delta > 0.08:
 		return                       # a stall (loading, a window move), not the scene's cost
 	var cost := delta * 1000.0
+	# Where the GPU timer works (Vulkan, D3D12), the frame's GPU cost is the
+	# better signal: a frame limiter outside the game (a laptop's battery saver
+	# holding 30 fps, a driver's frame cap) stretches the frame time while the
+	# GPU idles, and the governor would shrink the picture for nothing. A
+	# reading longer than the frame itself is stale and is not used.
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(_viewport.get_viewport_rid())
+	if gpu > 0.0:
+		cost = minf(cost, gpu)
 	if _avg_ms <= 0.0:
 		_avg_ms = cost
 	_avg_ms = lerpf(_avg_ms, cost, 1.0 - exp(-delta / 2.0))

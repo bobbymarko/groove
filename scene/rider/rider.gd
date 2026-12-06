@@ -17,6 +17,17 @@ const SHIN := 0.46
 
 var crank_angle := 0.0
 var lean := 0.0              # radians, positive leans right
+var fat_bike := true         ## Winter's fat bike (built from primitives); false: the city bike model (set before _ready)
+const CITY_BIKE := "res://assets/bike/city_bike.glb"
+## The city bike's own measurements (its wheels are a little smaller, its
+## bottom bracket lower and a touch further forward than the fat bike's).
+const CITY_BB := Vector3(0.0, 0.27, 0.0)
+const CITY_WHEEL_R := 0.34
+const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer (measured on the model)
+const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light sits
+var _bb := BB                ## bottom bracket of the bike in use
+var _bar_at := BAR           ## handlebar of the bike in use (where the hands go)
+var _wheel_r := WHEEL_R      ## wheel radius of the bike in use (how fast the wheels turn)
 
 var _front_wheel: MeshInstance3D
 var _rear_wheel: MeshInstance3D
@@ -47,11 +58,13 @@ var lean_amount := 0.75   # torso lean in radians (debug-tunable)
 func _ready() -> void:
 	_body = Node3D.new()
 	add_child(_body)
-	# Bike
-	_rear_wheel = _wheel(Vector3(0.0, WHEEL_R, -0.55))
+	# Bike: the city bike model everywhere but the snow, else the fat bike from primitives.
+	var city := not fat_bike and _build_city_bike()
+	if not city:
+		_rear_wheel = _wheel(Vector3(0.0, WHEEL_R, -0.55))
 	# Bar light: a spot from the stem, forward and a little down. Off by day.
 	_headlight = SpotLight3D.new()
-	_headlight.position = Vector3(0.0, 1.03, 0.56)
+	_headlight.position = CITY_LIGHT if city else Vector3(0.0, 1.03, 0.56)
 	_headlight.rotation_degrees = Vector3(-9.0, 0.0, 0.0)   # -Z is forward for a light; aim slightly down
 	_headlight.rotate_y(PI)                                  # the bike faces +Z
 	_headlight.spot_range = 28.0
@@ -61,19 +74,21 @@ func _ready() -> void:
 	_headlight.light_energy = 0.0
 	_headlight.shadow_enabled = false
 	add_child(_headlight)
-	_front_wheel = _wheel(Vector3(0.0, WHEEL_R, 0.62))
-	_bar(Vector3(0.0, WHEEL_R, -0.55), BB, 0.05, Palette.BIKE)                 # chainstay
-	_bar(BB, Vector3(0.0, 0.95, -0.12), 0.06, Palette.BIKE)                     # seat tube
-	_bar(Vector3(0.0, 0.95, -0.12), Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE) # top tube
-	_bar(BB, Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE)                        # down tube
-	_bar(Vector3(0.0, 1.0, 0.5), Vector3(0.0, WHEEL_R, 0.62), 0.05, Palette.BIKE) # fork
-	_bar(Vector3(0.0, 1.0, 0.5), BAR, 0.05, Palette.BIKE)                       # stem
-	_box(Vector3(0.0, 1.05, 0.56), Vector3(0.62, 0.04, 0.04), Palette.HELMET)   # handlebar
-	_box(Vector3(0.0, 1.0, -0.12), Vector3(0.14, 0.05, 0.26), Palette.HELMET)   # saddle
-	_crank_l = _box(BB, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
-	_crank_r = _box(BB, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
-	_pedal_l = _box(BB, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
-	_pedal_r = _box(BB, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
+	if not city:
+		_front_wheel = _wheel(Vector3(0.0, WHEEL_R, 0.62))
+		_bar(Vector3(0.0, WHEEL_R, -0.55), BB, 0.05, Palette.BIKE)                 # chainstay
+		_bar(BB, Vector3(0.0, 0.95, -0.12), 0.06, Palette.BIKE)                     # seat tube
+		_bar(Vector3(0.0, 0.95, -0.12), Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE) # top tube
+		_bar(BB, Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE)                        # down tube
+		_bar(Vector3(0.0, 1.0, 0.5), Vector3(0.0, WHEEL_R, 0.62), 0.05, Palette.BIKE) # fork
+		_bar(Vector3(0.0, 1.0, 0.5), BAR, 0.05, Palette.BIKE)                       # stem
+		_box(Vector3(0.0, 1.05, 0.56), Vector3(0.62, 0.04, 0.04), Palette.HELMET)   # handlebar
+		_box(Vector3(0.0, 1.0, -0.12), Vector3(0.14, 0.05, 0.26), Palette.HELMET)   # saddle
+	# Cranks and pedals are the game's on either bike, so they turn with the legs.
+	_crank_l = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
+	_crank_r = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
+	_pedal_l = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
+	_pedal_r = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
 	if RiderBody.available():
 		_build_mixamo_body()
 		return
@@ -100,6 +115,46 @@ func _ready() -> void:
 	_update_legs()
 
 
+## The city bike: "Bicycle m." by Milionna (CC BY 4.0), slimmed by
+## tools/slim_bike.py into a frame and two wheels whose origins are their hubs.
+## Drawn with the cel shader and its own colour textures, like the imported props.
+## False if the model is missing (the fat bike is built instead).
+func _build_city_bike() -> bool:
+	if not ResourceLoader.exists(CITY_BIKE):
+		return false
+	var scene := load(CITY_BIKE) as PackedScene
+	if scene == null:
+		return false
+	var root := scene.instantiate() as Node3D
+	var front := root.find_child("WheelFront", true, false) as MeshInstance3D
+	var rear := root.find_child("WheelRear", true, false) as MeshInstance3D
+	if front == null or rear == null:
+		root.free()
+		return false
+	root.name = "CityBike"
+	add_child(root)
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(i, _city_material(mi.mesh.surface_get_material(i)))
+	_front_wheel = front
+	_rear_wheel = rear
+	_bb = CITY_BB
+	_bar_at = CITY_BAR
+	_wheel_r = CITY_WHEEL_R
+	return true
+
+
+static func _city_material(src: Material) -> ShaderMaterial:
+	var col: Color = (src as BaseMaterial3D).albedo_color if src is BaseMaterial3D else Color.WHITE
+	var m := MeshLib.cel_material(false, col)
+	m.set_shader_parameter("prop", true)
+	var tex: Texture2D = (src as BaseMaterial3D).albedo_texture if src is BaseMaterial3D else null
+	if tex:
+		m.set_shader_parameter("use_texture", true)
+		m.set_shader_parameter("albedo_tex", tex)
+	return m
+
+
 ## Rigged character on the bike, posed by IK each frame (see RiderBody).
 func _build_mixamo_body() -> void:
 	_mixamo = RiderBody.new()
@@ -114,21 +169,21 @@ func _pose_mixamo() -> void:
 		return
 	# Rig "Left" is +X, so it takes the +X pedal and grip. When stopped that
 	# foot comes off the pedal and rests on the ground.
-	var pedal_px := BB + _pedal_offset(crank_angle + PI, 0.16)
-	var pedal_nx := BB + _pedal_offset(crank_angle, -0.16)
+	var pedal_px := _bb + _pedal_offset(crank_angle + PI, 0.16)
+	var pedal_nx := _bb + _pedal_offset(crank_angle, -0.16)
 	if _stopped > 0.0:
 		pedal_px = pedal_px.lerp(FOOT_DOWN, smoothstep(0.0, 1.0, _stopped))
 	if _kick > 0.0:
 		pedal_px = pedal_px.lerp(KICK_POS, sin(PI * _kick))   # out and back
 	# Palms rest on top of and slightly behind the bar so the fingers curl over the front.
 	var grip_off := Vector3(0.0, 0.045, -0.035)
-	var grip_nx := BAR + Vector3(-0.27, 0.0, 0.0) + grip_off
+	var grip_nx := _bar_at + Vector3(-0.27, 0.0, 0.0) + grip_off
 	if _swing > 0.0:
 		# First half winds up high, second half sweeps down and forward, then back to the bar.
 		var wind := sin(PI * clampf((_swing - 0.5) * 2.0, 0.0, 1.0))
 		var strike := sin(PI * clampf(_swing * 2.0, 0.0, 1.0)) * (1.0 if _swing < 0.5 else 0.0)
 		grip_nx = grip_nx.lerp(SWING_HIGH, wind).lerp(SWING_STRIKE, strike)
-	_mixamo.pose(Vector3(0.0, 1.0, -0.14), lean_amount, pedal_px, pedal_nx, BAR + Vector3(0.27, 0.0, 0.0) + grip_off, grip_nx)
+	_mixamo.pose(Vector3(0.0, 1.0, -0.14), lean_amount, pedal_px, pedal_nx, _bar_at + Vector3(0.27, 0.0, 0.0) + grip_off, grip_nx)
 	if _helmet:
 		var head_idx: int = _mixamo._bones.get("Head", -1)
 		if head_idx >= 0:
@@ -147,7 +202,7 @@ func animate(cadence_rpm: float, speed_mps: float, delta: float) -> void:
 	_swing = move_toward(_swing, 0.0, delta * 2.0)
 	var standing := cadence_rpm < 5.0 and speed_mps < 0.3
 	_stopped = move_toward(_stopped, 1.0 if standing else 0.0, delta * 2.5)
-	var wheel_delta := speed_mps / WHEEL_R * delta
+	var wheel_delta := speed_mps / _wheel_r * delta
 	_front_wheel.rotate_x(-wheel_delta)
 	_rear_wheel.rotate_x(-wheel_delta)
 	if _mixamo:
@@ -169,9 +224,9 @@ func _update_cranks() -> void:
 	for side_i in 2:
 		var side := -1.0 if side_i == 0 else 1.0
 		var a := crank_angle + (0.0 if side_i == 0 else PI)
-		var pedal := BB + _pedal_offset(a, side * 0.16)
+		var pedal := _bb + _pedal_offset(a, side * 0.16)
 		var crank := _crank_l if side_i == 0 else _crank_r
-		crank.position = BB + _pedal_offset(a, side * 0.1) * 0.5 + Vector3(side * 0.05, 0.0, 0.0)
+		crank.position = _bb + _pedal_offset(a, side * 0.1) * 0.5 + Vector3(side * 0.05, 0.0, 0.0)
 		crank.rotation = Vector3(a, 0.0, 0.0)   # box Y axis follows (cos a, sin a) in the Y-Z plane
 		var pedal_mesh := _pedal_l if side_i == 0 else _pedal_r
 		pedal_mesh.position = pedal
@@ -182,7 +237,7 @@ func _update_legs() -> void:
 	for side_i in 2:
 		var side := -1.0 if side_i == 0 else 1.0
 		var a := crank_angle + (0.0 if side_i == 0 else PI)
-		var pedal := BB + _pedal_offset(a, side * 0.16)
+		var pedal := _bb + _pedal_offset(a, side * 0.16)
 		var hip := HIP + Vector3(side * 0.14, 0.0, 0.0)
 		var knee := _knee(hip, pedal)
 		_place(_thigh_l if side_i == 0 else _thigh_r, hip, knee)

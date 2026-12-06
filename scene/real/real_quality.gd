@@ -10,7 +10,10 @@ extends RefCounted
 const TIERS := ["low", "medium", "high"]
 
 ## Every number a tier sets.
-##  scale_max      ceiling for the automatic render scale (1.0 = native)
+##  scale_max      ceiling for the automatic render scale (1.0 = native) on macOS, where
+##                 MetalFX's spatial upscaler makes 0.67 look close to native
+##  scale_max_pc   the same ceiling elsewhere (Windows, Linux): FSR 1 blurs far more
+##                 than MetalFX, so the governor may climb to native when the GPU has room
 ##  range_mult     tree close-up and middle ranges (RealFlora.near_range, detail range)
 ##  forest_density share of the far woods that are planted (the strip and map rides)
 ##  forest_reach   share of RealFlora.FAR_WOODS the far woods reach out to
@@ -25,7 +28,7 @@ const TIERS := ["low", "medium", "high"]
 ##  cloud_steps    raymarch steps per cloud ray
 const TABLE := {
 	"low": {
-		"scale_max": 0.5, "range_mult": 0.7, "forest_density": 0.5, "forest_reach": 0.7,
+		"scale_max": 0.5, "scale_max_pc": 0.75, "range_mult": 0.7, "forest_density": 0.5, "forest_reach": 0.7,
 		"grass_pitch": 1.25, "grass_reach": 1.25, "grass_rings": 2,
 		"under_density": 0.4, "under_reach": 0.7,
 		"shadow_splits": 2, "shadow_dist": 70.0, "shadow_atlas": 2048,
@@ -33,7 +36,7 @@ const TABLE := {
 		"ssao": false, "vfog": false, "ssr": false, "cloud_steps": 32,
 	},
 	"medium": {
-		"scale_max": 0.59, "range_mult": 0.85, "forest_density": 0.67, "forest_reach": 0.85,
+		"scale_max": 0.59, "scale_max_pc": 1.0, "range_mult": 0.85, "forest_density": 0.67, "forest_reach": 0.85,
 		"grass_pitch": 1.22, "grass_reach": 0.85, "grass_rings": 3,
 		"under_density": 0.7, "under_reach": 0.85,
 		"shadow_splits": 4, "shadow_dist": 110.0, "shadow_atlas": 4096,
@@ -41,7 +44,7 @@ const TABLE := {
 		"ssao": true, "vfog": true, "ssr": true, "cloud_steps": 48,
 	},
 	"high": {
-		"scale_max": 0.67, "range_mult": 1.0, "forest_density": 1.0, "forest_reach": 1.0,
+		"scale_max": 0.67, "scale_max_pc": 1.0, "range_mult": 1.0, "forest_density": 1.0, "forest_reach": 1.0,
 		"grass_pitch": 1.0, "grass_reach": 1.0, "grass_rings": 3,
 		"under_density": 1.0, "under_reach": 1.0,
 		"shadow_splits": 4, "shadow_dist": 140.0, "shadow_atlas": 4096,
@@ -89,8 +92,15 @@ static func value_for(id: String, key: String) -> Variant:
 	return (TABLE[normalize(id)] as Dictionary)[key]
 
 
+## The render scale ceiling for this tier on this platform (see scale_max / scale_max_pc).
 static func scale_max() -> float:
-	return float(get_value("scale_max"))
+	return float(get_value("scale_max" if OS.get_name() == "macOS" else "scale_max_pc"))
+
+
+## Where a ride's render scale starts before the governor has measured anything:
+## half on macOS (MetalFX hides it), two thirds elsewhere (FSR 1 at half is blurry).
+static func scale_start() -> float:
+	return minf(0.5 if OS.get_name() == "macOS" else 0.67, scale_max())
 
 
 ## The default tier for a GPU name (first run): Apple M-series Pro, Max or Ultra
