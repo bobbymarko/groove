@@ -182,7 +182,7 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 		root.add_child(scene)
 		current_scene = scene   # as in the app, where App answers menu requests through it
 		if mode == "" or mode == "plain":
-			for i in 80:   # let the home tiles finish cascading in
+			for i in 420:   # let the home intro play out (the page arrives at 2.6 s) and the tiles cascade in
 				await process_frame
 		if mode == "sheet":
 			await process_frame

@@ -395,8 +395,9 @@ static func file_manager_label() -> String:
 
 
 ## Small uppercase section label in cyan.
+## Uppercase in the pixel look; glass is sentence case, as written (Design.md, Glass).
 static func section_label(parent: Control, text: String, size := 12, color := CYAN, weight := 700) -> Label:
-	return label(parent, text.to_upper(), size, weight, color)
+	return label(parent, text if glass else text.to_upper(), size, weight, color)
 
 
 ## Corners are a single 45° step (corner_detail 1), not a curve: blocky like the type.

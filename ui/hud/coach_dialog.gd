@@ -12,6 +12,9 @@ const FADE_SECONDS := 0.6
 var label: Label
 var subtitle := false     ## set before adding: a centred line over the world, no box or portrait (the Groove HUD)
 var _portrait: Control
+var _shadow: Array[Label] = []   ## subtitle mode: the soft shadow's layers
+const SHADOW_WIDTHS := [10, 22, 36, 52]   ## outline widths, px: together a wide soft falloff
+const SHADOW_ALPHA := 0.07
 var _time := 0.0
 var _hold_until := 0.0
 var _hold_forever := false
@@ -57,24 +60,33 @@ func _glass_layout() -> void:
 	_layout(112, 28)
 
 
-## Groove HUD: the coach speaks in subtitles, body type with a soft shadow, shown whole.
+## Groove HUD: the coach speaks in subtitles, body type over a soft shadow, shown whole.
+## Labels have no blurred shadow, so the shadow is built from copies of the line drawn
+## as ever wider, fainter outlines stacked under it (the container overlays its children).
 func _subtitle_layout() -> void:
 	material = null
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	custom_minimum_size = Vector2(900, 0)
-	label = Label.new()
-	label.add_theme_font_override("font", GrooveHud.font(GrooveHud.BODY))
-	label.add_theme_font_size_override("font_size", int(GrooveHud.BODY.size))
-	label.add_theme_color_override("font_color", HudStyle.TEXT)
-	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	label.add_theme_constant_override("shadow_offset_x", 0)
-	label.add_theme_constant_override("shadow_offset_y", 2)
-	label.add_theme_constant_override("shadow_outline_size", 10)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(label)
+	for w in SHADOW_WIDTHS:
+		var h := _subtitle_label()
+		h.add_theme_color_override("font_color", Color(0, 0, 0, 0))
+		h.add_theme_color_override("font_outline_color", Color(0, 0, 0, SHADOW_ALPHA))
+		h.add_theme_constant_override("outline_size", w)
+		_shadow.append(h)
+	label = _subtitle_label()
 	modulate.a = 0.0
 	visible = false
+
+
+func _subtitle_label() -> Label:
+	var l := Label.new()
+	l.add_theme_font_override("font", GrooveHud.font(GrooveHud.BODY))
+	l.add_theme_font_size_override("font_size", int(GrooveHud.BODY.size))
+	l.add_theme_color_override("font_color", HudStyle.TEXT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(l)
+	return l
 
 
 func _layout(portrait: int, text_size: int) -> void:
@@ -109,6 +121,8 @@ func say(text: String, hold_seconds: float = HOLD_SECONDS) -> void:
 	_full_text = text
 	label.text = text
 	label.visible_characters = -1 if subtitle else 0
+	for h in _shadow:
+		h.text = text
 	_time = 0.0
 	_hold_forever = hold_seconds <= 0.0
 	_hold_until = text.length() / CHARS_PER_SECOND + hold_seconds   # typing time, or reading time for a subtitle

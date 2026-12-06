@@ -57,7 +57,7 @@ Two pixel faces (2026-09-04): **Pixel Operator** (CC0) for display sizes, 20 px 
 | Display | 48 | 900 | as written |
 | Metric | 36–96 | 900 | digits |
 | Title | 20–24 | 900 | as written (workout names) |
-| Section label | 12 | 700 | UPPERCASE, Cyan |
+| Section label | 12 | 700 | UPPERCASE, Cyan (glass: sentence case) |
 | Body | 14–15 | 500 | as written |
 | Label / unit | 12–13 | 700 | lowercase units, uppercase for HUD units |
 | Buttons | 13–18 | 700 | UPPERCASE |

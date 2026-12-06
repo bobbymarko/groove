@@ -33,15 +33,15 @@ func _refresh_devices() -> void:
 	if _ride == null or not is_instance_valid(_ride):
 		return
 	if Devices.real_trainer_ready():
-		_ride.text = "RIDE"
+		_ride.text = HudStyle.caps("RIDE")
 		_ride.disabled = false
 		_devices_l.text = "%s connected" % Devices.trainer.display_name()
 	elif Devices.remembered.has("trainer"):
-		_ride.text = "WAITING FOR TRAINER…"
+		_ride.text = HudStyle.caps("WAITING FOR TRAINER…")
 		_ride.disabled = true
 		_devices_l.text = "Looking for your trainer"
 	else:
-		_ride.text = "PAIR A TRAINER TO RIDE"
+		_ride.text = HudStyle.caps("PAIR A TRAINER TO RIDE")
 		_ride.disabled = true
 		_devices_l.text = "No trainer paired"
 

@@ -390,7 +390,7 @@ func _add_open_card(grid: GridContainer) -> void:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(c)
-	var l := HudStyle.label(c, "+  UPLOAD WORKOUT", 14, 700, HudStyle.CYAN)
+	var l := HudStyle.label(c, "+  Upload workout" if HudStyle.glass else "+  UPLOAD WORKOUT", 14, 700, HudStyle.CYAN)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
