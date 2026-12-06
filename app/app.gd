@@ -64,6 +64,7 @@ const TUNING_SPEC := [
 var scene_tuning: Dictionary = {}
 
 var _cfg := ConfigFile.new()
+var _loading: LoadingScreen
 var _secrets := ConfigFile.new()
 
 
@@ -278,8 +279,16 @@ func _notification(what: int) -> void:
 			screen.call("open_about")
 
 
+## Changes screen behind the loading screen: building a screen holds every frame
+## until it is done, so the loading screen is drawn first.
 func go_to(scene_path: String) -> void:
-	get_tree().change_scene_to_file.call_deferred(scene_path)
+	if _loading == null:
+		_loading = LoadingScreen.new()
+		add_child(_loading)
+	_loading.show_now()
+	await get_tree().process_frame      # one frame with it on screen ...
+	await get_tree().process_frame
+	get_tree().change_scene_to_file(scene_path)
 
 
 func imperial() -> bool:
