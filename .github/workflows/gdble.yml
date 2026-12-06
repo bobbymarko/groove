@@ -1,0 +1,73 @@
+# Builds the GDBLE Bluetooth extension for Linux and Windows at the same pinned
+# commit tools/build-gdble.sh uses on the Mac (it reports radio-level
+# disconnects; the 0.5.5 release does not). Each library comes back as an
+# artifact named as addons/gdble expects; tools/fetch-gdble-ci.sh downloads
+# them into place. Manual only: it runs when started from the Actions tab
+# (or when this file changes), never on ordinary pushes.
+name: GDBLE libraries
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: GDBLE commit
+        default: 65f03b3
+  push:
+    paths:
+      - .github/workflows/gdble.yml
+
+env:
+  GDBLE_REPO: https://github.com/Fantety/GDBLE.git
+  GDBLE_COMMIT: ${{ inputs.commit || '65f03b3' }}
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    # 22.04: an older glibc, so the library loads on older distros too.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: System libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q libdbus-1-dev pkg-config
+      - name: Source
+        run: |
+          git clone -q "$GDBLE_REPO" gdble
+          git -C gdble checkout -q "$GDBLE_COMMIT"
+      - name: Build
+        working-directory: gdble
+        run: cargo build --release --locked
+      - name: Name it for addons/gdble
+        run: |
+          mkdir out
+          cp gdble/target/release/libgdble.so out/libgdble.linux.x86_64.so
+          echo "GDBLE $(git -C gdble rev-parse HEAD) ($(git -C gdble log -1 --format=%cs))" > out/libgdble.linux.x86_64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libgdble-linux-x86_64
+          path: out/
+          retention-days: 30
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Source
+        run: |
+          git clone -q "$GDBLE_REPO" gdble
+          git -C gdble checkout -q "$GDBLE_COMMIT"
+      - name: Build
+        working-directory: gdble
+        run: cargo build --release --locked
+      - name: Name it for addons/gdble
+        run: |
+          mkdir out
+          cp gdble/target/release/gdble.dll out/libgdble.windows.x86_64.dll
+          echo "GDBLE $(git -C gdble rev-parse HEAD) ($(git -C gdble log -1 --format=%cs))" > out/libgdble.windows.x86_64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libgdble-windows-x86_64
+          path: out/
+          retention-days: 30

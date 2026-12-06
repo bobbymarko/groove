@@ -118,8 +118,12 @@ On Linux the same script installs `addons/gdble/libgdble.linux.x86_64.so` (it ne
 `libdbus-1-dev` and `pkg-config` beside Rust). With that file in place, `tools/release.sh`
 also exports the "Linux" preset to `build/Groove-<version>-linux-x86_64.zip`.
 
-The Windows, Linux, and Android binaries in `addons/gdble/` are still the 0.5.5 release
-and must be rebuilt the same way when those platforms are tackled. It is the only native
+Linux and Windows don't need a machine of their own: the "GDBLE libraries" workflow
+(`.github/workflows/gdble.yml`, started by hand from the Actions tab) builds both at the
+same pinned commit, Linux on Ubuntu 22.04 so older distros can load it, and
+`tools/fetch-gdble-ci.sh` puts them in `addons/gdble/`. The repository is public, so the
+workflow's minutes are free; it never runs on ordinary pushes. The Android binary is
+still the 0.5.5 release. It is the only native
 code in the project and is only referenced from `devices/ble/ble_adapter.gd`. Everything
 else in the device layer talks to the `BlePeripheral` abstraction, which `tests/fakes/`
 implements in memory, so the FTMS handshake and reconnect logic are unit-tested.
