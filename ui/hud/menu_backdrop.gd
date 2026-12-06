@@ -8,6 +8,7 @@ const WASH := 0.5
 const POWER := 150.0
 const CADENCE := 85.0
 
+var wash := WASH              ## how much ink lies over the scene (set before it enters the tree)
 var scene: RideScene
 
 
@@ -29,11 +30,11 @@ func _ready() -> void:
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(scene)
-	var wash := ColorRect.new()
-	wash.color = Color(HudStyle.INK, WASH)
-	wash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(wash)
+	var ink := ColorRect.new()
+	ink.color = Color(HudStyle.INK, wash)
+	ink.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ink.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ink)
 
 
 ## Any scene the chosen look can draw, bar the one with the horde (it needs a

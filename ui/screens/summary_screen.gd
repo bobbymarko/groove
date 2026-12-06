@@ -22,7 +22,9 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	add_child(MenuBackdrop.new())   # a ride through a random scene at a random hour
+	var backdrop := MenuBackdrop.new()   # a ride through a random scene at a random hour
+	backdrop.wash = 0.68                # the numbers sit straight on it, with no panel behind
+	add_child(backdrop)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
