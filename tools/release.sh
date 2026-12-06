@@ -50,8 +50,11 @@ mv build/Groove-macos.zip "build/Groove-$VERSION-macos.zip"
 "$ROOT/tools/make-dmg.sh" "$VERSION"
 rm -f "build/Groove-$VERSION-windows-x86_64.zip"
 (cd build/Groove-windows && zip -qr "../Groove-$VERSION-windows-x86_64.zip" .)
+# The large files go into the installer in small pieces, so its progress bar moves as the bytes do.
+"$ROOT/tools/installer-pieces.sh" "$ROOT/build/Groove-windows" "$ROOT/build/Groove-windows-pieces"
 # (makensis crashes without a UTF-8 locale)
 LC_ALL=en_US.UTF-8 makensis -V2 -DVERSION="$VERSION" -DSRC="$ROOT/build/Groove-windows" \
+  -DPIECES="$ROOT/build/Groove-windows-pieces" \
   -DOUT="$ROOT/build/Groove-$VERSION-windows-setup.exe" tools/windows-installer.nsi > build/installer.log 2>&1 \
   || { echo "installer build failed, see build/installer.log"; exit 1; }
 ls -la "build/Groove-$VERSION-macos.dmg" "build/Groove-$VERSION-macos.zip" "build/Groove-$VERSION-windows-setup.exe" "build/Groove-$VERSION-windows-x86_64.zip"
