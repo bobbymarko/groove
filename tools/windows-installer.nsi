@@ -10,6 +10,11 @@
 ; and starts the new version.
 ; The window is dark, in the game's colours, with the menu's mountains on the
 ; first and last page (tools/installer/*.bmp, drawn by tools/installer_art.py).
+; The progress bar: NSIS moves it one step per instruction, not per byte, and
+; Groove is two very large files, so it would stand still and then jump to the
+; end. With -DPIECES=<folder> (made by tools/installer-pieces.sh, as release.sh
+; does) the large files go in as many small pieces, each put back onto the end
+; of its file as it lands, so the bar moves as the bytes do.
 
 Unicode true
 !include "MUI2.nsh"
@@ -132,9 +137,93 @@ FunctionEnd
 !insertmacro DARK ""
 !insertmacro DARK "un."
 
-Section "Groove"
-  SetOutPath "$INSTDIR"
-  ; Groove may still be closing (an in-app update): wait up to 30 s for its exe.
+!ifdef PIECES
+Var Buffer                    ; where a piece is held between reading and writing it
+Var Whole                     ; the file being put together, open (as <name>.part until it is whole)
+!define PIECE_BUFFER 1048576
+
+Function PiecesBroken
+  System::Call 'kernel32::CloseHandle(p $Whole)'
+  SetDetailsPrint both
+  DetailPrint "Could not copy Groove to $INSTDIR"
+  IfSilent +2
+  MessageBox MB_OK|MB_ICONSTOP "Groove could not be copied to $INSTDIR. Is the disk full?"
+  Abort
+FunctionEnd
+
+; Put one piece (its path is on the stack) on the end of the file being put together.
+Function AppendPiece
+  Pop $R0
+  System::Call 'kernel32::CreateFileW(w R0, i 0x80000000, i 1, p 0, i 3, i 0x80, p 0) p .R2'   ; read, existing
+  StrCpy $R7 1                ; went well
+  ${If} $R2 == -1
+    StrCpy $R7 0
+  ${Else}
+    ${Do}
+      System::Call 'kernel32::ReadFile(p R2, p $Buffer, i ${PIECE_BUFFER}, *i .R4, p 0) i .R5'
+      ${If} $R5 == 0
+        StrCpy $R7 0
+      ${EndIf}
+      ${If} $R7 == 0
+      ${OrIf} $R4 == 0
+        ${ExitDo}
+      ${EndIf}
+      System::Call 'kernel32::WriteFile(p $Whole, p $Buffer, i R4, *i .R6, p 0) i .R5'
+      ${If} $R5 == 0
+      ${OrIf} $R6 != $R4
+        StrCpy $R7 0
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+    System::Call 'kernel32::CloseHandle(p R2)'
+  ${EndIf}
+  Delete $R0
+  ${If} $R7 == 0
+    Call PiecesBroken
+  ${EndIf}
+FunctionEnd
+
+; The lines of pieces.nsh: a file that goes in whole, and a file that comes in
+; pieces (Cut, its Pieces, Done). The file is written under <name>.part and kept
+; open until it is whole: closing a half-written Groove.exe after every piece
+; would have the virus scanner read it again each time.
+!macro Whole NAME
+  File "${SRC}\${NAME}"
+!macroend
+!macro Cut NAME
+  SetDetailsPrint both
+  DetailPrint "Copying ${NAME}"
+  SetDetailsPrint none
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\${NAME}.part", i 0x40000000, i 0, p 0, i 2, i 0x80, p 0) p .s'   ; write, new
+  Pop $Whole
+  ${If} $Whole == -1
+    Call PiecesBroken
+  ${EndIf}
+!macroend
+!macro Piece PIECE
+  File "${PIECES}\${PIECE}"
+  Push "$INSTDIR\${PIECE}"
+  Call AppendPiece
+!macroend
+!macro Done NAME
+  System::Call 'kernel32::CloseHandle(p $Whole)'
+  Delete "$INSTDIR\${NAME}"
+  ClearErrors
+  Rename "$INSTDIR\${NAME}.part" "$INSTDIR\${NAME}"
+  ${If} ${Errors}
+    StrCpy $Whole 0
+    Call PiecesBroken
+  ${EndIf}
+!macroend
+!endif
+
+; These three are functions, not lines of the section, because of the progress
+; bar: it counts the section's instructions, and ${GetSize} and its like bring
+; some 340 of their own that are stepped over in one go, which is the bar
+; leaping to the end. In a function they are not counted.
+
+; Groove may still be closing (an in-app update): wait up to 30 s for its exe.
+Function WaitForGroove
   StrCpy $1 0
   wait:
     IfFileExists "$INSTDIR\Groove.exe" 0 free
@@ -152,10 +241,38 @@ Section "Groove"
   opened:
     FileClose $0
   free:
+FunctionEnd
 
+; The size Windows' Apps settings show for Groove.
+Function RecordSize
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" $0
+FunctionEnd
+
+; An in-app update: start the new Groove (an install by hand offers it on the last page).
+Function RelaunchIfAsked
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RELAUNCH" $1
+  IfErrors +2
+  Exec '"$INSTDIR\Groove.exe"'
+FunctionEnd
+
+Section "Groove"
+  SetOutPath "$INSTDIR"
+  Call WaitForGroove
+
+!ifdef PIECES
+  System::Alloc ${PIECE_BUFFER}
+  Pop $Buffer
+  !include "${PIECES}\pieces.nsh"
+  System::Free $Buffer
+  SetDetailsPrint both
+!else
   File "${SRC}\Groove.exe"
   File "${SRC}\Groove.pck"
   File "${SRC}\*.dll"
+!endif
   WriteUninstaller "$INSTDIR\Uninstall Groove.exe"
 
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\Groove.exe"
@@ -171,15 +288,8 @@ Section "Groove"
   WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall Groove.exe" /S'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
-  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
-  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" $0
-
-  ; An in-app update: start the new Groove (an install by hand offers it on the last page).
-  ${GetParameters} $0
-  ClearErrors
-  ${GetOptions} $0 "/RELAUNCH" $1
-  IfErrors +2
-  Exec '"$INSTDIR\Groove.exe"'
+  Call RecordSize
+  Call RelaunchIfAsked
 SectionEnd
 
 Section "Uninstall"
