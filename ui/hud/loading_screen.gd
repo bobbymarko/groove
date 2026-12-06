@@ -44,7 +44,7 @@ func _build() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_root)
 	var bg := ColorRect.new()
-	bg.color = HudStyle.INK
+	bg.color = HudStyle.SCRIM
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
 	var pic := TextureRect.new()
@@ -58,7 +58,7 @@ func _build() -> void:
 	var grad := GradientTexture2D.new()
 	grad.gradient = Gradient.new()
 	grad.gradient.offsets = PackedFloat32Array([0.0, 1.0])
-	grad.gradient.colors = PackedColorArray([Color(HudStyle.INK, 0.0), Color(HudStyle.INK, 0.85)])
+	grad.gradient.colors = PackedColorArray([Color(HudStyle.SCRIM, 0.0), Color(HudStyle.SCRIM, 0.85)])
 	grad.fill_from = Vector2(0, 0)
 	grad.fill_to = Vector2(0, 1)
 	shade.texture = grad
