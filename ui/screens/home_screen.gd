@@ -673,7 +673,25 @@ func open_licenses() -> void:
 			else:
 				var l := HudStyle.label(card, para.replace("\n", " "), 13, 500, HudStyle.TEXT_DIM)
 				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# The coach voice's extension carries the licences of every crate built into it, too long
+	# to read here: opened as a file.
+	if FileAccess.file_exists(VOICE_NOTICES):
+		HudStyle.link(body, "Coach voice notices", _open_voice_notices, 13)
 	_side.show_content(v)
+
+
+const VOICE_NOTICES := "res://addons/phonon/THIRD_PARTY_NOTICES.md"
+
+
+## Copied out of the app's pack (where nothing else can read it) and opened in the system's viewer.
+func _open_voice_notices() -> void:
+	var out := "user://THIRD_PARTY_NOTICES.md"
+	var f := FileAccess.open(out, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(FileAccess.get_file_as_string(VOICE_NOTICES))
+	f.close()
+	OS.shell_open(ProjectSettings.globalize_path(out))
 
 
 func open_settings() -> void:

@@ -32,6 +32,9 @@ func _ready() -> void:
 	# Catalog voices go beside the model in the app's data folder, in the dev runner as in an
 	# exported game, so Delete takes them too and nothing lands in a shared cache.
 	OS.set_environment("HF_HUB_CACHE", ProjectSettings.globalize_path(CACHE.path_join("huggingface")))
+	print_verbose("Coach voice: Phonon extension %s" % ("loaded" if runtime_available() else "missing"))
+	if OS.get_cmdline_user_args().has("voicecheck"):
+		_check.call_deferred()
 
 
 ## The Phonon extension is in this build and this machine can load it.
@@ -154,3 +157,37 @@ static func _remove_dir(dir: String) -> void:
 	for f in DirAccess.get_files_at(abs):
 		DirAccess.remove_absolute(abs.path_join(f))
 	DirAccess.remove_absolute(abs)
+
+
+## `Groove --headless -- voicecheck`: loads the model and speaks one line in the chosen voice
+## (no sound, the samples only), prints what happened and quits, 0 on success. For checking
+## a release on each platform.
+func _check() -> void:
+	var fail := func(m: String) -> void:
+		print("[voicecheck] failed: " + m)
+		get_tree().quit(1)
+	if not runtime_available():
+		fail.call("the Phonon extension did not load")
+		return
+	if not installed():
+		fail.call("the model is not downloaded (Settings, Coach voice)")
+		return
+	var t := Time.get_ticks_msec()
+	var sp: Node = ClassDB.instantiate("PhononSpeaker")
+	add_child(sp)
+	sp.set("model", path())
+	sp.set("voice", App.coach_voice)
+	sp.connect("load_failed", func(m: String) -> void: fail.call(m))
+	sp.connect("error", func(m: String) -> void: fail.call(m))
+	sp.call("load_model")
+	await sp.loaded
+	var loaded_ms := Time.get_ticks_msec() - t
+	t = Time.get_ticks_msec()
+	sp.call("synthesize", "Three minutes at 263 watts. Hold 95 rpm and breathe.")
+	var res: Array = await sp.synthesized
+	var audio: AudioStreamWAV = res[1]
+	if audio == null or audio.get_length() <= 0.0:
+		fail.call("no audio")
+		return
+	print("[voicecheck] ok: %s, model loaded in %d ms, %.1f s of speech in %d ms" % [App.coach_voice, loaded_ms, audio.get_length(), Time.get_ticks_msec() - t])
+	get_tree().quit(0)

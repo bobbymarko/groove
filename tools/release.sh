@@ -6,8 +6,8 @@
 # built on Linux with tools/build-gdble.sh); without it Linux is skipped.
 #   tools/release.sh 0.0.2
 # Needs the Godot 4.7.2 export templates, the GDBLE libraries for both
-# platforms in addons/gdble (see docs/dev-setup.md) and NSIS (brew install
-# makensis). Upload with:
+# platforms in addons/gdble (see docs/dev-setup.md), the coach voice's Phonon
+# extension from CI (tools/fetch-phonon-ci.sh) and NSIS (brew install makensis). Upload with:
 #   gh release create v<version> build/Groove-<version>-macos.dmg build/Groove-<version>-macos.zip build/Groove-<version>-windows-setup.exe build/Groove-<version>-windows-x86_64.zip
 set -euo pipefail
 VERSION="${1:?usage: tools/release.sh <version>}"
@@ -18,9 +18,19 @@ grep -q "application/version=\"$VERSION\"" export_presets.cfg || { echo "export_
 grep -q "config/version=\"$VERSION\"" project.godot || { echo "project.godot is not at version $VERSION (the app reports this one to the updater)"; exit 1; }
 ls addons/gdble/*.dylib >/dev/null 2>&1 || { echo "missing macOS GDBLE library"; exit 1; }
 ls addons/gdble/*.dll >/dev/null 2>&1 || { echo "missing Windows GDBLE library"; exit 1; }
+# The coach's voice (R48): one universal Mac library, the Windows one, and the notices of what is built into them.
+lipo -archs addons/phonon/bin/macos/libphonon_godot.dylib 2>/dev/null | grep -q x86_64 && lipo -archs addons/phonon/bin/macos/libphonon_godot.dylib | grep -q arm64 \
+  || { echo "missing the universal macOS Phonon library: tools/fetch-phonon-ci.sh"; exit 1; }
+ls addons/phonon/bin/windows/phonon_godot.x86_64.dll >/dev/null 2>&1 || { echo "missing the Windows Phonon library: tools/fetch-phonon-ci.sh"; exit 1; }
+ls addons/phonon/THIRD_PARTY_NOTICES.md >/dev/null 2>&1 || { echo "missing addons/phonon/THIRD_PARTY_NOTICES.md: tools/fetch-phonon-ci.sh"; exit 1; }
 command -v makensis >/dev/null || { echo "missing NSIS: brew install makensis"; exit 1; }
 LINUX=0
 ls addons/gdble/libgdble.linux.x86_64.so >/dev/null 2>&1 && LINUX=1 || echo "no Linux GDBLE library: skipping the Linux build"
+[ "$LINUX" = 0 ] || ls addons/phonon/bin/linux/libphonon_godot.x86_64.so >/dev/null 2>&1 || { echo "missing the Linux Phonon library: tools/fetch-phonon-ci.sh"; exit 1; }
+# Godot 4.7 crashes at the end of a headless import that first meets an extension
+# (godotengine/godot#111645): list them up front so they load at start-up.
+mkdir -p .godot
+printf 'res://addons/gdble/gdble.gdextension\nres://addons/phonon/phonon.gdextension\n' > .godot/extension_list.cfg
 rm -rf build/Groove-macos.zip build/Groove-windows build/Groove-linux
 mkdir -p build/Groove-windows
 "$GODOT" --headless --path "$ROOT" --import > build/import.log 2>&1 || true

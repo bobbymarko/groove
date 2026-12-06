@@ -8,6 +8,8 @@ The splash picture (assets/images/splash.png: a night ride toward the mountains,
 
 - Godot Engine 4 — MIT. https://godotengine.org
 - GDBLE (Bluetooth GDExtension, built from source) — MIT. https://github.com/Fantety/GDBLE
+- Phonon for Godot (phonon-godot) by Gradium — MIT or Apache-2.0, built from source. The coach's voice. It contains godot-rust (MPL-2.0), Arm's KleidiAI kernels (Apache-2.0) and other Rust crates, each listed with its licence in Coach voice notices (addons/phonon/THIRD_PARTY_NOTICES.md). https://github.com/gradium-ai/phonon-godot
+- Phonon 31m and the Phonon voices by Gradium — Apache-2.0. Downloaded from Hugging Face when asked for in Settings, not shipped with Groove. https://huggingface.co/gradium/phonon-31m-en
 - Quaternius, Stylized Nature MegaKit — CC0 1.0. https://quaternius.com
 - Quaternius, Ultimate Nature Pack — CC0 1.0. https://quaternius.com
 - Quaternius, "Animated Zombie" via Poly Pizza — CC BY 3.0. Attribution: Animated Zombie by Quaternius. https://poly.pizza/m/jkrEvQZb8J

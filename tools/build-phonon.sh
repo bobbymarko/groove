@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Builds Gradium's Phonon text-to-speech extension for Godot (MIT OR Apache-2.0,
 # https://github.com/gradium-ai/phonon-godot) from source for this machine and
-# installs it into addons/phonon. Pinned to a known commit. The model itself is
-# not installed: PhononSpeaker downloads it on first load.
+# installs it into addons/phonon, for this Mac only (a release takes the universal
+# library and the other platforms' from CI: tools/fetch-phonon-ci.sh). Pinned to a
+# known commit. The model is not installed: Settings downloads it (core/voice).
 #
 # Requires: cargo (brew install rust), git.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$ROOT/build" && touch "$ROOT/build/.gdignore"
 REPO="${PHONON_REPO:-https://github.com/gradium-ai/phonon-godot.git}"
-COMMIT="${PHONON_COMMIT:-main}"
+COMMIT="${PHONON_COMMIT:-95d2f184e8170351369036fec93179857727a879}"   # as .github/workflows/phonon.yml
 SRC="$ROOT/build/phonon-godot-src"
 
 [ -d "$SRC/.git" ] || git clone -q "$REPO" "$SRC"

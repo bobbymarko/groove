@@ -23,5 +23,7 @@ __pycache__/
 # Generated animal models as they come from Tripo (tools/tripo.sh); the fitted
 # ones (tools/import_animal.gd) are in assets/animals/
 assets/animals/raw/
-# built by tools/build-phonon.sh (coach voice spike)
-addons/phonon/
+# built by tools/build-phonon.sh or fetched from CI by tools/fetch-phonon-ci.sh
+addons/phonon/bin/
+addons/phonon/THIRD_PARTY_NOTICES.md
+addons/phonon/BUILD.txt
