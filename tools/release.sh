@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Export the macOS and Windows builds, zip them with the version number, and
-# build the Windows installer (tools/windows-installer.nsi).
+# build the Windows installer (tools/windows-installer.nsi). The Linux build is
+# made too when its GDBLE library is in addons/gdble (libgdble.linux.x86_64.so,
+# built on Linux with tools/build-gdble.sh); without it Linux is skipped.
 #   tools/release.sh 0.0.2
 # Needs the Godot 4.7.2 export templates, the GDBLE libraries for both
 # platforms in addons/gdble (see docs/dev-setup.md) and NSIS (brew install
@@ -16,12 +18,23 @@ grep -q "config/version=\"$VERSION\"" project.godot || { echo "project.godot is 
 ls addons/gdble/*.dylib >/dev/null 2>&1 || { echo "missing macOS GDBLE library"; exit 1; }
 ls addons/gdble/*.dll >/dev/null 2>&1 || { echo "missing Windows GDBLE library"; exit 1; }
 command -v makensis >/dev/null || { echo "missing NSIS: brew install makensis"; exit 1; }
-rm -rf build/Groove-macos.zip build/Groove-windows
+LINUX=0
+ls addons/gdble/libgdble.linux.x86_64.so >/dev/null 2>&1 && LINUX=1 || echo "no Linux GDBLE library: skipping the Linux build"
+rm -rf build/Groove-macos.zip build/Groove-windows build/Groove-linux
 mkdir -p build/Groove-windows
 "$GODOT" --headless --path "$ROOT" --import > build/import.log 2>&1 || true
 "$GODOT" --headless --path "$ROOT" --export-release "macOS" build/Groove-macos.zip > build/export-macos.log 2>&1
 "$GODOT" --headless --path "$ROOT" --export-release "Windows Desktop" build/Groove-windows/Groove.exe > build/export-windows.log 2>&1
 grep -iE "error|failed" build/export-macos.log build/export-windows.log && { echo "export reported errors, see build/export-*.log"; exit 1; } || true
+if [ "$LINUX" = 1 ]; then
+  mkdir -p build/Groove-linux
+  "$GODOT" --headless --path "$ROOT" --export-release "Linux" build/Groove-linux/Groove.x86_64 > build/export-linux.log 2>&1
+  grep -iE "error|failed" build/export-linux.log && { echo "Linux export reported errors, see build/export-linux.log"; exit 1; } || true
+  chmod +x build/Groove-linux/Groove.x86_64
+  rm -f "build/Groove-$VERSION-linux-x86_64.zip"
+  (cd build/Groove-linux && zip -qr "../Groove-$VERSION-linux-x86_64.zip" .)   # zip keeps the executable bit
+  ls -la "build/Groove-$VERSION-linux-x86_64.zip"
+fi
 mv build/Groove-macos.zip "build/Groove-$VERSION-macos.zip"
 rm -f "build/Groove-$VERSION-windows-x86_64.zip"
 (cd build/Groove-windows && zip -qr "../Groove-$VERSION-windows-x86_64.zip" .)

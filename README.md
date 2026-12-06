@@ -18,6 +18,8 @@ Groove checks GitHub for new releases once a day and shows "Update to x.y.z" in 
 
 A Windows x86_64 zip is on the same page: unzip, run `Groove.exe` with the `.pck` and `.dll` beside it, and pass SmartScreen with More info, Run anyway. It's unsigned and so far untested on real Windows hardware.
 
+A Linux x86_64 zip is there when a release has one: unzip and run `./Groove.x86_64` with the `.pck` and `.so` beside it. Bluetooth goes through BlueZ, so the `bluetooth` service must be running. It is untested on real Linux hardware.
+
 ## What it does
 - Ships with eight workouts (recovery, endurance, sweet spot, threshold, VO2, over-unders, Tabata, ramp test) and opens `.zwo`, `.mrc`, `.erg` and FIT workout files, and shows your planned workouts from the intervals.icu calendar by day.
 - Controls a Bluetooth FTMS trainer (tested on a Wahoo KICKR CORE) and reads a heart-rate strap, reconnecting after dropouts.
