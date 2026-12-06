@@ -1,0 +1,181 @@
+class_name GrooveHud
+extends Control
+## The ride HUD in Groove's own style (Design.md, Ride HUD): no panels, the
+## numbers that matter over a gradient falling from the top of the screen.
+## Left, the block (its name, the time left in it, what comes next, the time
+## left in the ride); centre, your power over a gauge against the target;
+## right, cadence and heart rate. The workout graph and the coach's subtitle
+## stay low (RideScreen draws those). Four type styles only: hero, stat,
+## caption, body. Text is drawn, not laid out by containers, so every line
+## sits exactly where its cap top or baseline belongs: the top row hangs from
+## one line (the tops of its capitals and figures), 0:38 and the cadence share
+## a baseline, and the left column keeps an even rhythm.
+
+const SCRIM := HudStyle.SCRIM
+const MARGIN := 58.0
+const TOP := 36.0                  ## cap top of the top row
+const CAP := 0.70                  ## DM Sans: capitals and figures stand 0.70 of the size (measured)
+const HERO := {"size": 157, "weight": 820}
+const STAT := {"size": 59, "weight": 720}
+const CAPTION := {"size": 17, "weight": 650}
+const BODY := {"size": 21, "weight": 520}
+const GAP := 19.0                  ## between lines in the left column: baseline to the next cap top
+const PAIR_GAP := 17.0             ## between the two body lines, which read as a pair
+const UNIT_GAP := 8.0
+const GAUGE_W := 357.0
+const GAUGE_H := 6.0
+const GAUGE_RANGE := 0.4           ## the gauge spans target ± 40 %
+const GAUGE_BAND := 0.05           ## the green band: within 5 % of target
+const GRADIENT_H := 345.0
+
+## What the ride screen tells it. Empty strings hide a line.
+var block := ""
+var block_color := HudStyle.TEXT
+var countdown := ""
+var countdown_unit := ""                  ## a free ride's "km", small and dim beside the distance
+var next_parts: Array[String] = []        ## e.g. ["Next", "2:00", "124 W"]
+var remain_parts: Array[String] = []      ## e.g. ["20:38", "left"]
+var power := -1                           ## < 0: no reading yet
+var target := 0                           ## W; 0: no target (no gauge)
+var target_rpm := 0
+var bias := 100
+var cadence := -1
+var cadence_color := HudStyle.TEXT
+var heart := -1
+
+static var _fonts: Dictionary = {}
+var _gradient: GradientTexture2D
+var _dot := 0.5                           ## the gauge dot, eased toward where the power is
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.32, 0.64, 1.0])
+	g.colors = PackedColorArray([Color(SCRIM, 0.9), Color(SCRIM, 0.7), Color(SCRIM, 0.32), Color(SCRIM, 0.0)])
+	_gradient = GradientTexture2D.new()
+	_gradient.gradient = g
+	_gradient.fill_from = Vector2(0, 0)
+	_gradient.fill_to = Vector2(0, 1)
+	_gradient.width = 4
+	_gradient.height = 128
+
+
+func _process(delta: float) -> void:
+	var want := _gauge_frac()
+	if absf(want - _dot) > 0.0005:
+		_dot = lerpf(_dot, want, 1.0 - exp(-delta * 8.0))
+		queue_redraw()
+
+
+## Ask for a redraw after changing any of the fields.
+func refresh() -> void:
+	queue_redraw()
+
+
+static func font(style: Dictionary) -> Font:
+	var w := int(style.weight)
+	if not _fonts.has(w):
+		var fv := FontVariation.new()
+		fv.base_font = load(HudStyle.FONT_SANS)
+		var ts := TextServerManager.get_primary_interface()
+		fv.variation_opentype = {ts.name_to_tag("wght"): w, ts.name_to_tag("opsz"): 14}
+		_fonts[w] = fv
+	return _fonts[w]
+
+
+static func cap_height(style: Dictionary) -> float:
+	return float(style.size) * CAP
+
+
+static func text_width(text: String, style: Dictionary) -> float:
+	return font(style).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(style.size)).x
+
+
+func _text(text: String, x: float, baseline: float, style: Dictionary, color: Color) -> float:
+	draw_string(font(style), Vector2(x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(style.size), color)
+	return text_width(text, style)
+
+
+## Words in a row set apart by space alone (Design.md, Copy: no separator dots).
+func _row(parts: Array[String], x: float, baseline: float, style: Dictionary, colors: Array) -> void:
+	var gap := float(style.size) * 0.67
+	for i in parts.size():
+		var c: Color = colors[mini(i, colors.size() - 1)]
+		x += _text(parts[i], x, baseline, style, c) + gap
+
+
+func _gauge_frac() -> float:
+	if target <= 0 or power < 0:
+		return 0.5
+	return clampf(0.5 + (float(power) / target - 1.0) / (GAUGE_RANGE * 2.0), 0.0, 1.0)
+
+
+func _draw() -> void:
+	draw_texture_rect(_gradient, Rect2(0, 0, size.x, GRADIENT_H), false)
+	var dim := HudStyle.TEXT_DIM
+	# --- left: the block ---
+	var y := TOP
+	if block != "":
+		_text(block, MARGIN, y + cap_height(CAPTION), CAPTION, block_color)
+		y += cap_height(CAPTION) + GAP
+	var stat_top := y                      # the right column's first stat shares this line
+	if countdown != "":
+		var cw := _text(countdown, MARGIN, y + cap_height(STAT), STAT, HudStyle.TEXT)
+		if countdown_unit != "":
+			_text(countdown_unit, MARGIN + cw + UNIT_GAP, y + cap_height(STAT), BODY, dim)
+		y += cap_height(STAT) + GAP
+	if not next_parts.is_empty():
+		_row(next_parts, MARGIN, y + cap_height(BODY), BODY, [dim])
+		y += cap_height(BODY) + PAIR_GAP
+	if not remain_parts.is_empty():
+		_row(remain_parts, MARGIN, y + cap_height(BODY), BODY, [HudStyle.TEXT, dim])
+	# --- centre: your power, the gauge, the target ---
+	var cx := size.x * 0.5
+	var hero_base := TOP + cap_height(HERO)
+	var watts := str(power) if power >= 0 else "—"
+	var hw := text_width(watts, HERO)
+	var uw := text_width("W", BODY)
+	var x0 := cx - (hw + UNIT_GAP + uw) * 0.5
+	_text(watts, x0, hero_base, HERO, HudStyle.TEXT)
+	_text("W", x0 + hw + UNIT_GAP, hero_base - 1.0, BODY, dim)     # optical: the small W reads low against the digits
+	var under := hero_base + 25.0
+	if target > 0:
+		var g := Rect2(cx - GAUGE_W * 0.5, under, GAUGE_W, GAUGE_H)
+		_pill(g, Color(1, 1, 1, 0.14))
+		var band_w := GAUGE_W * GAUGE_BAND / GAUGE_RANGE
+		_pill(Rect2(cx - band_w * 0.5, under, band_w, GAUGE_H), Color(HudStyle.GREEN, 0.55))
+		var dot := Vector2(g.position.x + GAUGE_W * _dot, under + GAUGE_H * 0.5)
+		draw_circle(dot, 13.0, Color(1, 1, 1, 0.12), true, -1.0, true)
+		draw_circle(dot, 8.5, HudStyle.TEXT, true, -1.0, true)
+		var parts: Array[String] = ["Target %d W" % target]
+		if target_rpm > 0:
+			parts.append("%d rpm" % target_rpm)
+		if bias != 100:
+			parts.append("%d%%" % bias)
+		var tw := 0.0
+		for i in parts.size():
+			tw += text_width(parts[i], CAPTION) + (float(CAPTION.size) * 1.3 if i > 0 else 0.0)
+		var tx := cx - tw * 0.5
+		for i in parts.size():
+			tx += _text(parts[i], tx, under + GAUGE_H + 21.0 + cap_height(CAPTION), CAPTION, dim) + float(CAPTION.size) * 1.3
+	# --- right: cadence and heart rate, the first on the left column's stat line ---
+	var right := size.x - MARGIN
+	var base := stat_top + cap_height(STAT)
+	_stat_right(str(cadence) if cadence >= 0 else "—", "rpm", right, base, cadence_color)
+	_stat_right(str(heart) if heart > 0 else "—", "bpm", right, base + GAP + cap_height(STAT), Color("ff5c7a"))
+
+
+func _stat_right(value: String, unit: String, right: float, baseline: float, color: Color) -> void:
+	var uw := text_width(unit, BODY)
+	_text(unit, right - uw, baseline, BODY, HudStyle.TEXT_DIM)
+	_text(value, right - uw - UNIT_GAP - text_width(value, STAT), baseline, STAT, color)
+
+
+func _pill(r: Rect2, color: Color) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(int(r.size.y * 0.5))
+	sb.anti_aliasing = true
+	draw_style_box(sb, r)

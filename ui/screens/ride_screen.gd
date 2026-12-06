@@ -73,6 +73,7 @@ var _last_h := NAN
 var _controls: HBoxContainer
 var _coach: CoachDialog
 var _hud_root: MarginContainer
+var _groove: GrooveHud               ## the Groove HUD (the default); null with the Zwift-style panels
 const GROOVE_HEIGHT := 84.0          # the plan strip along the bottom edge
 const COACH_BAND_ABOVE := 72.0       # room for the controls bar between the coach and the groove
 const COACH_BAND := 200.0            # the band the coach dialog is centred in
@@ -99,7 +100,11 @@ func _ready() -> void:
 	_runner.text_event.connect(_on_text)
 	_runner.state_changed.connect(_on_state)
 	_runner.erg_changed.connect(_on_erg)
-	_runner.bias_changed.connect(func(b: int): _bias_l.text = "%d%%" % b)
+	_runner.bias_changed.connect(func(b: int) -> void:
+		_bias_l.text = "%d%%" % b
+		if _groove:
+			_groove.bias = b
+			_groove.refresh())
 	_runner.finished.connect(_on_finished)
 
 	# The recorder must exist before devices are bound, or it never hears
@@ -152,6 +157,9 @@ func _intro() -> void:
 		_fade.visible = false
 		return
 	_hud_root.modulate.a = 0.0
+	if _groove:
+		_groove.modulate.a = 0.0
+		create_tween().tween_property(_groove, "modulate:a", 1.0, 0.6).set_delay(1.4).set_ease(Tween.EASE_OUT)
 	for p in _intro_panels:
 		p.position.y -= 28.0
 	var tw := create_tween()
@@ -236,17 +244,27 @@ func _on_power(w: int) -> void:
 	_actual_power = w
 	_power.text = "%d" % w
 	_runner.report_power(w)
+	if _groove:
+		_groove.power = w
+		_groove.refresh()
 
 
 func _on_cadence(c: int) -> void:
 	_cadence = c
 	_cadence_l.text = "%d" % c
 	_cadence_l.add_theme_color_override("font_color", HudStyle.cadence_color(c, _cadence_target))
+	if _groove:
+		_groove.cadence = c
+		_groove.cadence_color = HudStyle.cadence_color(c, _cadence_target)
+		_groove.refresh()
 
 
 func _on_bpm(b: int) -> void:
 	_bpm = b
 	_hr_l.text = "%d" % b
+	if _groove:
+		_groove.heart = b
+		_groove.refresh()
 
 
 ## A trainer that (re)connects mid-ride gets the current target straight away.
@@ -294,6 +312,11 @@ func _on_tick(snap: Dictionary) -> void:
 	var seg := _runner.current_segment()
 	_seg_bar.value = (snap.segment_elapsed / maxf(seg.duration, 1.0)) if seg else 0.0
 	_graph.set_progress(snap.elapsed, snap.bias)
+	if _groove:
+		_groove.countdown = _fmt(snap.segment_remaining) if snap.segment_index >= 0 else ""
+		_groove.remain_parts = [_fmt(snap.remaining), "left"]
+		_groove.bias = snap.bias
+		_groove.refresh()
 	if _free:
 		_free_ride_tick(snap)
 	if not _effort_shot_done and snap.segment_index == _hardest_index and seg and snap.segment_elapsed >= seg.duration * 0.5:
@@ -340,6 +363,32 @@ func _on_segment(i: int, s: WorkoutSegment) -> void:
 		if active and _rows_scroll:
 			_rows_scroll.ensure_control_visible.call_deferred(_rows[gi])
 	_update_reps(i)
+	if _groove:
+		_groove_segment(i, s)
+
+
+## The Groove HUD's left column for block i: its name in its zone's colour, and what comes next.
+func _groove_segment(i: int, s: WorkoutSegment) -> void:
+	var t := _block_title(s)
+	_groove.block = t.substr(0, 1) + t.substr(1).to_lower()
+	_groove.block_color = _readable(WorkoutColors.for_segment(s))
+	_groove.target_rpm = s.cadence
+	_groove.cadence_color = HudStyle.cadence_color(_cadence, _cadence_target)
+	var next: Array[String] = []
+	if i + 1 < App.workout.segments.size():
+		var n := App.workout.segments[i + 1]
+		next = ["Next", _fmt(n.duration)]
+		if n.has_target():
+			var lo := roundi(n.power_low * App.ftp)
+			var hi := roundi(n.power_high * App.ftp)
+			next.append(("%d W" % lo) if not n.is_ramp() else ("%d–%d W" % [lo, hi]))
+	_groove.next_parts = next
+	_groove.refresh()
+
+
+## Zone colours as text on the dark gradient: the deep ones (recovery blue, VO2 red) lifted until they read.
+static func _readable(c: Color) -> Color:
+	return c.lightened(clampf(0.62 - c.get_luminance(), 0.0, 0.45))
 
 
 func _block_title(s: WorkoutSegment) -> String:
@@ -371,6 +420,9 @@ func _update_reps(current_index: int) -> void:
 func _on_target(w: int) -> void:
 	_scene.effort = float(w) / maxf(float(App.ftp), 1.0)
 	_target.text = ("%dw" % w) if w > 0 else "free"
+	if _groove:
+		_groove.target = w if not _free else 0
+		_groove.refresh()
 	if _free:
 		return              # the route's grade drives the trainer, not targets
 	if _trainer and _runner.erg_enabled and w > 0:
@@ -428,6 +480,13 @@ func _on_finished(completed: bool) -> void:
 	_start_btn.disabled = true
 	_block_name_l.text = HudStyle.caps("DONE")
 	_block_dur_l.text = ""
+	if _groove:
+		_groove.block = "Done"
+		_groove.block_color = HudStyle.TEXT
+		_groove.countdown = ""
+		_groove.next_parts = []
+		_groove.target = 0
+		_groove.refresh()
 
 
 ## Free ride on a route: the route's profile replaces the workout groove, the
@@ -450,6 +509,10 @@ func _setup_free_ride() -> void:
 	_rows_scroll.visible = false
 	_erg_l.visible = false
 	_finish_l.text = "%s %s" % [App.distance_text(App.route.length), App.distance_unit().to_lower()]
+	if _groove:
+		_groove.block = "Free ride"
+		_groove.block_color = HudStyle.TEXT
+		_groove.target = 0
 
 
 ## Each tick of a free ride: where on the route, the grade for the trainer
@@ -465,6 +528,12 @@ func _free_ride_tick(snap: Dictionary) -> void:
 	_finish_l.text = "%s %s" % [App.distance_text(App.route.length - d), App.distance_unit().to_lower()]
 	var ahead := App.route.grade_at(d + 200.0)
 	_block_dur_l.text = "%s%d%% ahead" % ["−" if ahead < -0.5 else "", int(round(absf(ahead)))]
+	if _groove:   # free ride: distance to go, the grade ahead, your speed
+		_groove.countdown = App.distance_text(App.route.length - d)
+		_groove.countdown_unit = App.distance_unit().to_lower()
+		_groove.next_parts = [_block_dur_l.text]
+		_groove.remain_parts = [App.speed_text(_scene.physics.speed), App.speed_unit().to_lower()]
+		_groove.refresh()
 	_grade_clock += get_process_delta_time()
 	if _trainer and _trainer.is_device_connected():
 		var g := _scene.trail.grade_at(_scene.distance) * App.route_difficulty
@@ -491,12 +560,17 @@ func _capture_screenshot(tag: String) -> void:
 		return
 	var was_hud := _hud_root.visible
 	var was_coach := _coach.visible
+	var was_groove := _groove != null and _groove.visible
 	_hud_root.visible = false
 	_coach.visible = false
+	if _groove:
+		_groove.visible = false
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	_hud_root.visible = was_hud
 	_coach.visible = was_coach
+	if _groove:
+		_groove.visible = was_groove
 	var path := RideRecorder.RIDES_DIR.path_join("%s-%s.png" % [_recorder.ride_id, tag])
 	img.save_png(ProjectSettings.globalize_path(path))
 
@@ -566,11 +640,15 @@ func _build_ui() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 18)
 	margin.add_theme_constant_override("margin_bottom", 18 + int(GROOVE_HEIGHT))
+	var ours := App.hud_style != "zwift"
 	# Gradient under the HUD: the world fades to ink along the bottom edge.
 	var fade := TextureRect.new()
 	var grad := Gradient.new()
 	grad.set_color(0, Color(HudStyle.INK, 0.0))
 	grad.set_color(1, Color(HudStyle.INK, 0.96))
+	if ours:   # Groove: warm black, eased like the top
+		grad.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
+		grad.colors = PackedColorArray([Color(HudStyle.SCRIM, 0.0), Color(HudStyle.SCRIM, 0.55), Color(HudStyle.SCRIM, 0.9)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill_from = Vector2(0.0, 0.0)
@@ -579,13 +657,17 @@ func _build_ui() -> void:
 	gt.height = 64
 	fade.texture = gt
 	fade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	fade.offset_top = -(GROOVE_HEIGHT + 130.0)
+	fade.offset_top = -(GROOVE_HEIGHT + 130.0) if not ours else -252.0
 	fade.offset_bottom = 0.0
 	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	fade.stretch_mode = TextureRect.STRETCH_SCALE
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fade)
 	move_child(fade, margin.get_index())
+	if ours:
+		_groove = GrooveHud.new()
+		_groove.name = "GrooveHud"
+		add_child(_groove)
 	add_child(margin)
 	_hud_root = margin
 	var v := VBoxContainer.new()
@@ -600,6 +682,10 @@ func _build_ui() -> void:
 	left.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	var tele := _build_telemetry_panel(top)
 	_intro_panels = [left, tele]
+	if ours:   # the panels stay built (the handlers write to them) but the Groove HUD shows instead
+		left.visible = false
+		tele.visible = false
+		_intro_panels = []
 	tele.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	tele.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	tele.grow_vertical = Control.GROW_DIRECTION_END
@@ -625,13 +711,21 @@ func _build_ui() -> void:
 	# Coach notes: centred dialog with portrait (see CoachDialog). Added last so it draws on top.
 	# Coach notes sit low, just above the controls and the groove strip, so the
 	# action in the middle of the screen stays visible.
-	var centre := CenterContainer.new()
+	var centre: Container = CenterContainer.new()
 	centre.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	centre.offset_top = -(GROOVE_HEIGHT + COACH_BAND_ABOVE + COACH_BAND)
 	centre.offset_bottom = -(GROOVE_HEIGHT + COACH_BAND_ABOVE)
+	if ours:   # subtitles: the last line sits just above the controls, however many lines there are
+		centre = VBoxContainer.new()
+		centre.alignment = BoxContainer.ALIGNMENT_END
+		centre.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		centre.offset_top = -420.0
+		centre.offset_bottom = -150.0
 	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(centre)
 	_coach = CoachDialog.new()
+	_coach.subtitle = ours
+	_coach.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_coach.name = "CoachDialog"
 	_coach.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	centre.add_child(_coach)
@@ -677,6 +771,8 @@ func _build_ui() -> void:
 	_side.z_index = 20
 	add_child(_side)
 	_hud_parts = [fade, margin, centre, _graph, _fps_l]
+	if _groove:
+		_hud_parts.append(_groove)
 
 
 ## Devices sheet mid-ride (R34): same panel as home; the ride keeps running behind it.

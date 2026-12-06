@@ -273,6 +273,11 @@ func _build_ui() -> void:
 			App.save_settings()
 			if _preview:
 				_preview.set_time_mode(App.time_of_day))
+	var huds := ["groove", "zwift"]
+	HudStyle.segmented(HudStyle.row(l, "Ride HUD"), ["Groove", "Zwift"], maxi(huds.find(App.hud_style), 0),
+		func(i: int) -> void:
+			App.hud_style = huds[i]
+			App.save_settings())
 	HudStyle.segmented(HudStyle.row(l, "FPS readout"), ["Hide", "Show"], 1 if App.show_fps else 0,
 		func(i: int) -> void:
 			App.show_fps = i == 1

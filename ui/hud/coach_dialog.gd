@@ -10,6 +10,7 @@ const HOLD_SECONDS := 6.0
 const FADE_SECONDS := 0.6
 
 var label: Label
+var subtitle := false     ## set before adding: a centred line over the world, no box or portrait (the Groove HUD)
 var _portrait: Control
 var _time := 0.0
 var _hold_until := 0.0
@@ -18,6 +19,9 @@ var _full_text := ""
 
 
 func _ready() -> void:
+	if subtitle:
+		_subtitle_layout()
+		return
 	if HudStyle.glass:
 		_glass_layout()
 		return
@@ -53,6 +57,26 @@ func _glass_layout() -> void:
 	_layout(112, 28)
 
 
+## Groove HUD: the coach speaks in subtitles, body type with a soft shadow, shown whole.
+func _subtitle_layout() -> void:
+	material = null
+	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	custom_minimum_size = Vector2(900, 0)
+	label = Label.new()
+	label.add_theme_font_override("font", GrooveHud.font(GrooveHud.BODY))
+	label.add_theme_font_size_override("font_size", int(GrooveHud.BODY.size))
+	label.add_theme_color_override("font_color", HudStyle.TEXT)
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	label.add_theme_constant_override("shadow_offset_x", 0)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	label.add_theme_constant_override("shadow_outline_size", 10)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(label)
+	modulate.a = 0.0
+	visible = false
+
+
 func _layout(portrait: int, text_size: int) -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 20)
@@ -84,10 +108,10 @@ func _layout(portrait: int, text_size: int) -> void:
 func say(text: String, hold_seconds: float = HOLD_SECONDS) -> void:
 	_full_text = text
 	label.text = text
-	label.visible_characters = 0
+	label.visible_characters = -1 if subtitle else 0
 	_time = 0.0
 	_hold_forever = hold_seconds <= 0.0
-	_hold_until = text.length() / CHARS_PER_SECOND + hold_seconds
+	_hold_until = text.length() / CHARS_PER_SECOND + hold_seconds   # typing time, or reading time for a subtitle
 	visible = true
 	modulate.a = 1.0
 
@@ -101,7 +125,8 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_time += delta
-	label.visible_characters = mini(int(_time * CHARS_PER_SECOND), _full_text.length())
+	if not subtitle:
+		label.visible_characters = mini(int(_time * CHARS_PER_SECOND), _full_text.length())
 	if _hold_forever or _time < _hold_until:
 		return
 	modulate.a = move_toward(modulate.a, 0.0, delta / FADE_SECONDS)

@@ -95,6 +95,24 @@ The workout sheet is 940 px wide: graph, a three-column stat grid, then two colu
 ## Ride summary
 The title over the world (what ended, the workout's name, date and FTP; Home on the right), then two panes side by side filling the rest of the page, the same height. The ride pane (wider, about 2.3 : 1) has the ride trace full bleed across its top, taking the spare height, and under it the numbers in five equal columns, each a small dim caption over its value and unit: the headline row large (time, average, normalized, TSS, distance), a hairline, then the rest smaller (max, intensity, work, energy, pizza; heart, heart max, cadence, on cadence). The other pane is what to do with the ride: Share (a checkbox per connected service), Screenshots (two to a row, filling their column), and the file's reveal button at its foot (the path is its tooltip).
 
+## Ride HUD
+Two to choose from in Settings → Look → Ride HUD: **Groove** (ours, the default) and **Zwift** (the glass panels, laid out the way Zwift riders know). Groove gives the world the screen: no panels, just the numbers that matter over a warm-black gradient falling from the top (330 px, 90 % → 70 % at a third → 32 % at two thirds → clear) and a shorter one rising from the foot under the workout graph. The top row hangs from one line, the tops of its capitals and figures 36 px down, 58 px in from each side.
+- Left: the block's name in its zone colour (deep zones lifted until they read), the time left in it, what comes next (Next, its length, its watts), and the time left in the ride.
+- Centre: your power, the largest thing on screen, its unit small and dim beside it; under it a gauge against the target (target ± 40 %, a green band at ± 5 %, a white dot that eases to your power) and the target as a caption (watts, the block's cadence, the bias when it is not 100 %).
+- Right: cadence (white, green on target, orange off it) on the same baseline as the block's countdown, heart rate in pink under it.
+- The coach speaks in subtitles: body type with a soft shadow, centred low above the controls, shown whole rather than typed.
+- A free ride shows distance to go, the grade ahead and your speed in the left column, and no gauge.
+
+Four type styles, DM Sans, all sentence case:
+| Style | Size | Weight | Used for |
+|---|---|---|---|
+| Hero | 157 | 820 | your power |
+| Stat | 59 | 720 | the block's countdown, cadence, heart rate |
+| Caption | 17 | 650 | the block's name, the target |
+| Body | 21 | 520 | next, time left, units, the coach |
+
+Lines in the left column are one rhythm: 19 px from a baseline to the next line's cap top, 17 px between the two body lines (they read as a pair). Text is placed by its cap top and baseline, not its line box.
+
 ## Retro vs smooth
 Two tuning sliders set how much banding the world shows: **Colour steps** (posterize levels per channel, 6 to 64, default 32) and **Shading bands** (light steps in the cel shader, 2 to 12, default 6). Lower is chunkier and more 8-bit; higher is smoother. They live in Settings → Look with the live preview, and in the T overlay during a ride. Defaults are Bob's tuned values (2026-09-04): both at their maximum, i.e. the smooth end.
 
