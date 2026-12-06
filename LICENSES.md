@@ -2,6 +2,7 @@
 
 Groove is released under the MIT License (see LICENSE). The code is copyright Bobby Marko.
 The pixel art (wordmark, coach portrait, icon sprite sheet, menu background) is Bobby Marko's and is covered by the same licence.
+The splash picture (assets/images/splash.png: a night ride toward the mountains, shown while the game opens and while a ride loads) was made by TheRealFrog with Google Gemini, an AI image generator, and is offered under the same licence.
 
 ## Third-party
 
