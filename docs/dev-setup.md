@@ -141,7 +141,7 @@ A release needs the universal Mac library, the Linux and Windows ones and the th
 notices: start "Phonon libraries" (`.github/workflows/phonon.yml`) from the Actions tab, then
 `tools/fetch-phonon-ci.sh`. Both pin the same phonon-godot commit. `Groove --headless --
 voicecheck` (an exported build, through `open -W -n … --args` on the Mac) loads the model,
-makes one line in the chosen voice and prints how it went.
+makes one line in the chosen voice, opens Settings' voice menu and prints how it went; `release.sh` runs it on the Mac build.
 
 Without it the game runs as before and Settings says the voice is not available.
 `tools/voice_bench.gd` downloads the model as Settings does, then times loading, a few coach

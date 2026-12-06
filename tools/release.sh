@@ -48,6 +48,18 @@ if [ "$LINUX" = 1 ]; then
 fi
 mv build/Groove-macos.zip "build/Groove-$VERSION-macos.zip"
 "$ROOT/tools/make-dmg.sh" "$VERSION"
+# The exported Mac app must load the coach's voice, speak and open Settings' voice menu: a script
+# error that only prints in the editor closes an exported game (0.0.13's voice menu).
+CHECK="$(mktemp -d)"
+ditto -x -k "build/Groove-$VERSION-macos.zip" "$CHECK"
+VC="$(perl -e 'alarm 180; exec @ARGV' "$CHECK/Groove.app/Contents/MacOS/Groove" --headless -- voicecheck 2>&1 | grep "\[voicecheck\]" || true)"
+rm -rf "$CHECK"
+echo "${VC:-[voicecheck] no answer: the app crashed or hung}"
+case "$VC" in
+  *"ok:"*) ;;
+  *"not downloaded"*) echo "  (download the voice in Settings to check it)" ;;
+  *) echo "the exported Mac app failed its voice check"; exit 1 ;;
+esac
 rm -f "build/Groove-$VERSION-windows-x86_64.zip"
 (cd build/Groove-windows && zip -qr "../Groove-$VERSION-windows-x86_64.zip" .)
 # The large files go into the installer in small pieces, so its progress bar moves as the bytes do.

@@ -160,8 +160,8 @@ static func _remove_dir(dir: String) -> void:
 
 
 ## `Groove --headless -- voicecheck`: loads the model and speaks one line in the chosen voice
-## (no sound, the samples only), prints what happened and quits, 0 on success. For checking
-## a release on each platform.
+## (no sound, the samples only), opens Settings' voice menu, prints what happened and quits,
+## 0 on success. release.sh runs it on the Mac build; for the others, run it on each platform.
 func _check() -> void:
 	var fail := func(m: String) -> void:
 		print("[voicecheck] failed: " + m)
@@ -189,5 +189,30 @@ func _check() -> void:
 	if audio == null or audio.get_length() <= 0.0:
 		fail.call("no audio")
 		return
-	print("[voicecheck] ok: %s, model loaded in %d ms, %.1f s of speech in %d ms" % [App.coach_voice, loaded_ms, audio.get_length(), Time.get_ticks_msec() - t])
+	var spoke := "%s, model loaded in %d ms, %.1f s of speech in %d ms" % [App.coach_voice, loaded_ms, audio.get_length(), Time.get_ticks_msec() - t]
+	# Settings' voice menu, as a rider opens it: an error there is only a message in the
+	# editor but closes an exported game (0.0.13). Opened, never picked from, so nothing is saved.
+	var panel: Control = load("res://ui/panels/settings_panel.gd").new()
+	get_tree().root.add_child(panel)
+	var sample = panel.get("_voice_sample")
+	if sample == null:
+		fail.call("Settings made no voice sample")
+		return
+	if not sample.is_loaded():
+		await sample.loaded
+	var pick: Button = null
+	for b in panel.find_children("*", "Button", true, false):
+		if (b as Button).text.ends_with("▾") and (b as Button).text.begins_with(App.coach_voice):
+			pick = b
+	if pick == null:
+		fail.call("no Voice button in Settings")
+		return
+	pick.pressed.emit()
+	await get_tree().process_frame
+	var menus := get_tree().root.find_children("*", "GlassMenu", true, false)
+	var items: int = (menus[0].get("_items") as Array).size() if menus else 0
+	if items == 0 or items != sample.voices().size():
+		fail.call("Settings' voice menu did not open")
+		return
+	print("[voicecheck] ok: %s; Settings' voice menu lists %d voices" % [spoke, items])
 	get_tree().quit(0)
