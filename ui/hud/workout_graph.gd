@@ -45,23 +45,42 @@ func add_power(t: float, fraction: float) -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
+	# Glass mode draws it smooth: soft-edged lines with rounded joins, a fill
+	# that fades toward the floor, and a rounded backing instead of a hard box.
+	var smooth := HudStyle.glass
+	var inset := 0.0
+	var pad := 4.0
 	if show_background:
-		draw_rect(r, Color(HudStyle.INK, 0.45))
+		if smooth:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(HudStyle.INK, 0.32)
+			sb.set_corner_radius_all(12)
+			sb.corner_detail = 8
+			sb.anti_aliasing = true
+			draw_style_box(sb, r)
+			inset = 10.0
+			pad = 10.0
+		else:
+			draw_rect(r, Color(HudStyle.INK, 0.45))
 	if workout == null or workout.total_duration() <= 0.0:
 		return
 	var total := workout.total_duration()
 	var peak := maxf(workout.peak_fraction(), 1.0) * 1.12
-	var pad := 4.0
 	var h := r.size.y - pad * 2.0
+	var w := r.size.x - inset * 2.0
 	var y_of := func(frac: float) -> float: return pad + h - clampf(frac / peak, 0.0, 1.0) * h
-	var x_of := func(t: float) -> float: return t / total * r.size.x
+	var x_of := func(t: float) -> float: return inset + t / total * w
 	var line_w := clampf(r.size.y * 0.06, 2.0, 6.0)
+	if smooth and not show_marker:
+		line_w = clampf(r.size.y * 0.028, 2.0, 3.5)   # cards and sheets: a finer line
 	# FTP guide.
 	var ftp_y: float = y_of.call(1.0)
-	draw_dashed_line(Vector2(0, ftp_y), Vector2(r.size.x, ftp_y), Color(HudStyle.ICE, 0.18), 1.0, 6.0)
+	draw_dashed_line(Vector2(inset, ftp_y), Vector2(inset + w, ftp_y), Color(HudStyle.ICE, 0.18), 1.0, 6.0, true, smooth)
 	# Soft fill under the groove, then the path itself, segment by segment.
 	var riding := show_marker and elapsed > 0.0
 	var prev_end := Vector2(-1, -1)
+	var floor_y := pad + h
+	var strokes: Array = []       # [from, to, colour], drawn after every fill so no fill covers a line
 	for i in workout.segments.size():
 		var s := workout.segments[i]
 		var t0 := workout.segment_start(i)
@@ -74,16 +93,27 @@ func _draw() -> void:
 		var done := riding and t1 <= elapsed
 		var ahead := riding and t0 > elapsed
 		var alpha := 1.0 if not riding else (0.55 if ahead else 1.0)
-		var fill := Color(col, 0.16 * alpha)
-		draw_colored_polygon(PackedVector2Array([Vector2(a.x, pad + h), a, b, Vector2(b.x, pad + h)]), fill)
+		var quad := PackedVector2Array([Vector2(a.x, floor_y), a, b, Vector2(b.x, floor_y)])
+		if smooth:
+			var top := Color(col, 0.34 * alpha)
+			var low := Color(col, 0.03 * alpha)
+			if b.x - a.x > 0.01:
+				draw_polygon(quad, PackedColorArray([low, top, top, low]))
+		else:
+			draw_colored_polygon(quad, Color(col, 0.16 * alpha))
 		var stroke := Color(col, alpha)
 		if done:
 			stroke = col.lightened(0.15)
 		# Vertical riser from the previous block to this one, in this block's colour.
 		if prev_end.x >= 0.0 and absf(prev_end.y - a.y) > 0.5:
-			draw_line(Vector2(a.x, prev_end.y), a, stroke, line_w)
-		draw_line(a, b, stroke, line_w)
+			strokes.append([Vector2(a.x, prev_end.y), a, stroke])
+		strokes.append([a, b, stroke])
 		prev_end = b
+	for st in strokes:
+		draw_line(st[0], st[1], st[2], line_w, smooth)
+		if smooth:                # round the ends, so corners join cleanly
+			draw_circle(st[0], line_w * 0.5, st[2], true, -1.0, true)
+			draw_circle(st[1], line_w * 0.5, st[2], true, -1.0, true)
 	# Rider's power, then heart rate, as thin lines.
 	if _pw_times.size() > 1:
 		var pts := PackedVector2Array()

@@ -78,10 +78,16 @@ const RADIUS := 6   # the size of the corner step
 
 static var _fonts: Dictionary = {}
 
-## Glass mode (the ride HUD on the graphics branch): DM Sans at real weights,
-## "liquid glass" panels, pill buttons, line icons, sentence case. The ride
-## screen turns it on while it builds and keeps it until it leaves.
-static var glass := false
+## Glass mode: DM Sans at real weights, "liquid glass" panels, pill buttons,
+## line icons, sentence case. The whole game uses it, so the menus and the ride
+## look like one thing; false brings back the pixel type and stepped panels.
+static var glass := true
+## True while the ride screen is up: its HUD asks for the exact sizes it wants.
+## The menus were laid out around the pixel faces' TV floor (22 px and up), so
+## outside a ride glass text is scaled up by MENU_SCALE and never below MENU_FLOOR.
+static var ride := false
+const MENU_SCALE := 1.45
+const MENU_FLOOR := 17
 
 
 ## UI face for everything small; display face (bold at 700+) from DISPLAY_FROM up.
@@ -108,10 +114,16 @@ const DISPLAY_FLOOR := 32
 
 static func snap_size(size: int) -> int:
 	if glass:
-		return size
+		return size if ride else maxi(MENU_FLOOR, int(round(size * MENU_SCALE)))
 	if size < DISPLAY_FROM:
 		return maxi(UI_FLOOR, int(ceil(size / 11.0)) * 11)
 	return maxi(DISPLAY_FLOOR, int(ceil(size / 16.0)) * 16)
+
+
+## For text whose pixel-mode size is used as given (fields, segmented controls):
+## the same size there, the menu scale in glass mode.
+static func ui_size(size: int) -> int:
+	return snap_size(size) if glass else size
 
 
 ## DM Sans (the variable font's wght axis): Medium for all HUD text, Black for
@@ -422,7 +434,7 @@ static func input(parent: Control, text: String, placeholder := "", secret := fa
 	e.placeholder_text = placeholder
 	e.secret = secret
 	e.add_theme_font_override("font", font(500))
-	e.add_theme_font_size_override("font_size", size)
+	e.add_theme_font_size_override("font_size", ui_size(size))
 	e.add_theme_stylebox_override("normal", flat(INPUT, RADIUS, 10, 7, BORDER))
 	e.add_theme_stylebox_override("focus", flat(INPUT, RADIUS, 10, 7, CYAN))
 	e.add_theme_stylebox_override("read_only", flat(INPUT, RADIUS, 10, 7, BORDER))
@@ -452,7 +464,7 @@ static func segmented(parent: Control, options: Array, selected: int, on_change:
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_override("font", font(700))
-		b.add_theme_font_size_override("font_size", size)
+		b.add_theme_font_size_override("font_size", ui_size(size))
 		b.add_theme_color_override("font_pressed_color", INK_TEXT)
 		b.add_theme_color_override("font_hover_pressed_color", INK_TEXT)
 		b.add_theme_color_override("font_hover_color", TEXT)

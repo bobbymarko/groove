@@ -117,7 +117,7 @@ func _build(v: VBoxContainer) -> void:
 	_workout_pick = OptionButton.new()
 	_workout_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_workout_pick.add_theme_font_override("font", HudStyle.font(500, 16))
-	_workout_pick.add_theme_font_size_override("font_size", 16)
+	_workout_pick.add_theme_font_size_override("font_size", HudStyle.ui_size(16))
 	wrow.add_child(_workout_pick)
 	_workout_files.clear()
 	for f in App.list_workout_files():

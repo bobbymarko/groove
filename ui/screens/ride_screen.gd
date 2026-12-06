@@ -88,7 +88,7 @@ const PAUSE_NOTE := "Paused. Pedal to carry on."
 
 
 func _ready() -> void:
-	HudStyle.glass = true   # the ride HUD's own look: glass panels, DM Sans, line icons
+	HudStyle.ride = true   # the HUD's sizes are exact; the menus scale theirs up
 	_build_ui()
 	_runner = WorkoutRunner.new()
 	_runner.name = "WorkoutRunner"
@@ -905,5 +905,5 @@ func _button(parent: Control, text: String, on_pressed: Callable) -> Button:
 
 
 func _exit_tree() -> void:
-	HudStyle.glass = false   # menus and the home screen keep their own look
+	HudStyle.ride = false
 

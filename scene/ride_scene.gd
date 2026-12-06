@@ -51,6 +51,7 @@ var _mist_clock := 0.0
 var _mist_floor := -INF          ## the realistic look's valley mist height (world y)
 var preset_id := "winter"        ## ScenePreset in use (from App unless overridden)
 var preset_override := ""        ## tooling: force a preset regardless of settings
+var ambient := false             ## a backdrop behind the menus: no route, whatever is chosen
 var _preset: Dictionary = {}
 var backdrop: Backdrop
 
@@ -114,7 +115,7 @@ func _ready() -> void:
 	# A route ride (R41) takes its scenery from the route: the realistic look
 	# starts in the biome where the route starts; the others use its main one.
 	var app_r := get_node_or_null("/root/App")
-	if app_r and app_r.route != null and route == null:
+	if app_r and app_r.route != null and route == null and not ambient:
 		route = app_r.route
 	if route != null:
 		preset_id = route.main_biome()
