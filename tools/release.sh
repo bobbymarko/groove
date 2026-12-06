@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Export the macOS and Windows builds and zip them with the version number.
+# Export the macOS and Windows builds, zip them with the version number, and
+# build the Windows installer (tools/windows-installer.nsi).
 #   tools/release.sh 0.0.2
-# Needs the Godot 4.7.2 export templates and the GDBLE libraries for both
-# platforms in addons/gdble (see docs/dev-setup.md). Upload with:
-#   gh release create v<version> build/Groove-<version>-macos.zip build/Groove-<version>-windows-x86_64.zip
+# Needs the Godot 4.7.2 export templates, the GDBLE libraries for both
+# platforms in addons/gdble (see docs/dev-setup.md) and NSIS (brew install
+# makensis). Upload with:
+#   gh release create v<version> build/Groove-<version>-macos.zip build/Groove-<version>-windows-setup.exe build/Groove-<version>-windows-x86_64.zip
 set -euo pipefail
 VERSION="${1:?usage: tools/release.sh <version>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,6 +15,7 @@ grep -q "application/version=\"$VERSION\"" export_presets.cfg || { echo "export_
 grep -q "config/version=\"$VERSION\"" project.godot || { echo "project.godot is not at version $VERSION (the app reports this one to the updater)"; exit 1; }
 ls addons/gdble/*.dylib >/dev/null 2>&1 || { echo "missing macOS GDBLE library"; exit 1; }
 ls addons/gdble/*.dll >/dev/null 2>&1 || { echo "missing Windows GDBLE library"; exit 1; }
+command -v makensis >/dev/null || { echo "missing NSIS: brew install makensis"; exit 1; }
 rm -rf build/Groove-macos.zip build/Groove-windows
 mkdir -p build/Groove-windows
 "$GODOT" --headless --path "$ROOT" --import > build/import.log 2>&1 || true
@@ -22,4 +25,8 @@ grep -iE "error|failed" build/export-macos.log build/export-windows.log && { ech
 mv build/Groove-macos.zip "build/Groove-$VERSION-macos.zip"
 rm -f "build/Groove-$VERSION-windows-x86_64.zip"
 (cd build/Groove-windows && zip -qr "../Groove-$VERSION-windows-x86_64.zip" .)
-ls -la "build/Groove-$VERSION-macos.zip" "build/Groove-$VERSION-windows-x86_64.zip"
+# (makensis crashes without a UTF-8 locale)
+LC_ALL=en_US.UTF-8 makensis -V2 -DVERSION="$VERSION" -DSRC="$ROOT/build/Groove-windows" \
+  -DOUT="$ROOT/build/Groove-$VERSION-windows-setup.exe" tools/windows-installer.nsi > build/installer.log 2>&1 \
+  || { echo "installer build failed, see build/installer.log"; exit 1; }
+ls -la "build/Groove-$VERSION-macos.zip" "build/Groove-$VERSION-windows-setup.exe" "build/Groove-$VERSION-windows-x86_64.zip"

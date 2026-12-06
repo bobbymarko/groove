@@ -1,7 +1,10 @@
 extends Node
 ## Autoload "Updates". Knows the running version, asks GitHub for the latest
-## release (at most once a day), and on macOS can download it, verify it,
-## swap the app bundle and relaunch (R36). Windows gets the release page.
+## release (at most once a day), and can download it, verify it and put it in
+## place (R36): on macOS by swapping the app bundle and relaunching, on Windows
+## by running the release's installer quietly once Groove has quit (it waits
+## for Groove.exe to be free, replaces it and starts the new one; see
+## tools/windows-installer.nsi).
 
 signal checked(available: bool, message: String)
 signal progress(step: String, fraction: float)   ## fraction < 0: indeterminate
@@ -23,7 +26,7 @@ var _http: HTTPRequest
 var _download: HTTPRequest
 var _checking := false
 var _installing := false
-var _zip_path := ""
+var _zip_path := ""              ## the download (a zip on macOS, the installer on Windows)
 
 
 func _ready() -> void:
@@ -133,7 +136,8 @@ func _status_text() -> String:
 
 
 ## The parts of a GitHub release the app needs, with the asset for `platform`
-## ("macOS", "Windows", ...). Sha256 comes from GitHub's asset digest.
+## ("macOS": the zip, "Windows": the installer, ...). Sha256 comes from
+## GitHub's asset digest.
 static func parse_release(json: Dictionary, platform: String) -> Dictionary:
 	var out := {
 		"version": str(json.get("tag_name", "")).trim_prefix("v"),
@@ -142,11 +146,12 @@ static func parse_release(json: Dictionary, platform: String) -> Dictionary:
 		"asset_name": "", "asset_url": "", "asset_size": 0, "sha256": "",
 	}
 	var want := "macos" if platform == "macOS" else ("windows" if platform == "Windows" else "linux")
+	var ending := "-setup.exe" if platform == "Windows" else ".zip"
 	for a in json.get("assets", []):
 		if not (a is Dictionary):
 			continue
 		var name := str(a.get("name", ""))
-		if name.to_lower().contains(want) and name.ends_with(".zip"):
+		if name.to_lower().contains(want) and name.to_lower().ends_with(ending):
 			out.asset_name = name
 			out.asset_url = str(a.get("browser_download_url", ""))
 			out.asset_size = int(a.get("size", 0))
@@ -181,7 +186,7 @@ static func compare_versions(a: String, b: String) -> int:
 	return 0
 
 
-# --- installing (macOS) -----------------------------------------------------------
+# --- installing -------------------------------------------------------------------
 
 ## Path of the running .app bundle, or "" when not running from one.
 func bundle_path() -> String:
@@ -194,8 +199,14 @@ func bundle_path() -> String:
 
 ## Why an in-app install is not possible, or "" when it is.
 func install_blocker() -> String:
+	if OS.get_name() == "Windows":
+		if latest.is_empty() or str(latest.asset_url) == "":
+			return "No Windows installer in this release"
+		if OS.get_executable_path().get_file().to_lower() != "groove.exe":
+			return "Development build: install the release by hand"
+		return ""
 	if OS.get_name() != "macOS":
-		return "In-app updates are macOS only for now"
+		return "In-app updates are macOS and Windows only for now"
 	if latest.is_empty() or str(latest.asset_url) == "":
 		return "No macOS download in this release"
 	var bundle := bundle_path()
@@ -249,6 +260,9 @@ func _on_download_completed(result: int, code: int, _headers: PackedStringArray,
 	if FileAccess.get_sha256(zip_abs) != want:
 		_fail("The download did not match its checksum")
 		return
+	if OS.get_name() == "Windows":
+		_run_installer(zip_abs)
+		return
 	progress.emit("Unpacking", -1.0)
 	await get_tree().process_frame
 	var unpack_abs := ProjectSettings.globalize_path(UPDATES_DIR.path_join("unpacked"))
@@ -281,6 +295,18 @@ func _on_download_completed(result: int, code: int, _headers: PackedStringArray,
 	get_tree().quit()
 
 
+## Windows: start the installer, quiet, and quit so it can replace Groove.exe;
+## it installs where the last install went (its own registry note) and starts
+## the new Groove when done.
+func _run_installer(setup: String) -> void:
+	progress.emit("Restarting", -1.0)
+	await get_tree().create_timer(0.6).timeout
+	if OS.create_process(setup, ["/S", "/RELAUNCH"]) <= 0:
+		_fail("Could not start the installer")
+		return
+	get_tree().quit()
+
+
 func _fail(message: String) -> void:
 	_installing = false
 	last_error = message
@@ -296,8 +322,12 @@ func _cleanup_previous() -> void:
 		if DirAccess.dir_exists_absolute(previous):
 			OS.execute("/bin/rm", ["-rf", previous])
 	var unpacked := ProjectSettings.globalize_path(UPDATES_DIR.path_join("unpacked"))
-	if DirAccess.dir_exists_absolute(unpacked):
+	if DirAccess.dir_exists_absolute(unpacked) and OS.get_name() == "macOS":
 		OS.execute("/bin/rm", ["-rf", unpacked])
+	# The last update's installer (it may still be closing: then next time).
+	for f in DirAccess.get_files_at(UPDATES_DIR):
+		if f.ends_with(".exe"):
+			DirAccess.remove_absolute(UPDATES_DIR.path_join(f))
 
 
 # --- cache ------------------------------------------------------------------------

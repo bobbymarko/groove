@@ -27,9 +27,14 @@ func test_parse_release_picks_platform_asset_and_digest() -> void:
 	assert_eq(mac.asset_size, 7)
 	assert_eq(mac.sha256, "def")
 	assert_eq(mac.notes, "Bold and code\n\nInstall\n- step")
+	# Windows takes the installer, never the zip: a release without one has nothing to install.
+	assert_eq(Updater.parse_release(json, "Windows").asset_url, "")
+	(json.assets as Array).append({"name": "Groove-0.0.3-windows-setup.exe", "browser_download_url": "https://x/setup.exe", "size": 9, "digest": "sha256:ABC"})
 	var win := Updater.parse_release(json, "Windows")
-	assert_eq(win.asset_name, "Groove-0.0.3-windows-x86_64.zip")
+	assert_eq(win.asset_name, "Groove-0.0.3-windows-setup.exe")
+	assert_eq(win.asset_url, "https://x/setup.exe")
 	assert_eq(win.sha256, "abc")
+	assert_eq(Updater.parse_release(json, "macOS").asset_name, "Groove-0.0.3-macos.zip")
 	var linux := Updater.parse_release(json, "Linux")
 	assert_eq(linux.asset_url, "")
 
