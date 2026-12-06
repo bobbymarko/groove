@@ -54,6 +54,12 @@ var _meter: SubViewport
 var _meter_frames := 0
 var _meter_drawn := false          ## the meter drew last frame: read it back now
 var _meter_busy := false           ## a reading is on its way back
+## Where the renderer leaves a reading, for _expose to take on the next frame. It is
+## handed this list's `append`, never a method of this node: a reading comes back a few
+## frames after it was asked for, or as the game shuts down, when this look may be gone
+## (the ride ended, the game quit), and an exported game crashes when the renderer calls
+## a method of a freed object. A lambda is no better: it still runs during shutdown.
+var _meter_inbox: Array[PackedByteArray] = []
 var _meter_at := 1.0               ## the exposure the reading on its way was taken at
 var _exposure := 1.0
 var _exposure_want := 1.0
@@ -398,13 +404,14 @@ func _make_meter(viewport: SubViewport) -> void:
 func _expose(delta: float) -> void:
 	if _meter == null or not auto_exposure:
 		return
+	_take_readings()
 	if _meter_drawn:
 		_meter_drawn = false
 		var rd := RenderingServer.get_rendering_device()
 		var tex := RenderingServer.texture_get_rd_texture(_meter.get_texture().get_rid())
 		if tex.is_valid():
 			_meter_at = _exposure
-			_meter_busy = rd.texture_get_data_async(tex, 0, _on_meter) == OK
+			_meter_busy = rd.texture_get_data_async(tex, 0, _meter_inbox.append) == OK
 	_meter_frames += 1
 	if _meter_frames >= METER_EVERY and not _meter_busy:
 		_meter_frames = 0
@@ -418,6 +425,12 @@ func _expose(delta: float) -> void:
 	_exposure = lerpf(_exposure, _exposure_want, 1.0 - exp(-delta / time))
 	camera_attributes.exposure_multiplier = _exposure
 	sky_mat.set_shader_parameter("screen_exposure", _exposure)
+
+
+## The readings the renderer has left since the last frame (see _meter_inbox).
+func _take_readings() -> void:
+	while not _meter_inbox.is_empty():
+		_on_meter(_meter_inbox.pop_front())
 
 
 func _on_meter(data: PackedByteArray) -> void:
