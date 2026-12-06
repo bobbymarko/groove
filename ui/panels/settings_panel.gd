@@ -338,8 +338,11 @@ func _build_voice(page: Control) -> void:
 		App.coach_voice_on = i == 0
 		App.save_settings())
 	var voice_row := HudStyle.row(cv, "Voice")
-	var pick: Button
-	pick = HudStyle.button(voice_row, App.coach_voice + "  ▾", 13, func() -> void:
+	# The button first, its press after: a lambda keeps a local as it is when the
+	# lambda is made, so one handed to button() would hold `pick` still null, and
+	# opening the menu under null crashes an exported game.
+	var pick := HudStyle.button(voice_row, App.coach_voice + "  ▾", 13, func() -> void: pass)
+	pick.pressed.connect(func() -> void:
 		var names := _voice_sample.voices() if _voice_sample else PackedStringArray()
 		if names.is_empty():
 			return
