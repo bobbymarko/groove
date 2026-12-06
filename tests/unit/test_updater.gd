@@ -39,6 +39,15 @@ func test_parse_release_picks_platform_asset_and_digest() -> void:
 	assert_eq(linux.asset_url, "")
 
 
+## The disk image is for people downloading by hand; the updater swaps the app from the zip.
+func test_parse_release_on_macos_takes_the_zip_not_the_disk_image() -> void:
+	var json := {"tag_name": "v0.0.12", "assets": [
+		{"name": "Groove-0.0.12-macos.dmg", "browser_download_url": "https://x/mac.dmg", "size": 5},
+		{"name": "Groove-0.0.12-macos.zip", "browser_download_url": "https://x/mac.zip", "size": 7},
+	]}
+	assert_eq(Updater.parse_release(json, "macOS").asset_url, "https://x/mac.zip")
+
+
 func test_parse_release_without_digest_leaves_sha_empty() -> void:
 	var json := {"tag_name": "v9", "assets": [{"name": "Groove-9-macos.zip", "browser_download_url": "u", "size": 1}]}
 	assert_eq(Updater.parse_release(json, "macOS").sha256, "")

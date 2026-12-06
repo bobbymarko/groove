@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Export the macOS and Windows builds, zip them with the version number, and
-# build the Windows installer (tools/windows-installer.nsi). The Linux build is
+# Export the macOS and Windows builds, zip them with the version number, put
+# the Mac app on a disk image (tools/make-dmg.sh; the zip stays for the in-app
+# updater) and build the Windows installer (tools/windows-installer.nsi). The Linux build is
 # made too when its GDBLE library is in addons/gdble (libgdble.linux.x86_64.so,
 # built on Linux with tools/build-gdble.sh); without it Linux is skipped.
 #   tools/release.sh 0.0.2
 # Needs the Godot 4.7.2 export templates, the GDBLE libraries for both
 # platforms in addons/gdble (see docs/dev-setup.md) and NSIS (brew install
 # makensis). Upload with:
-#   gh release create v<version> build/Groove-<version>-macos.zip build/Groove-<version>-windows-setup.exe build/Groove-<version>-windows-x86_64.zip
+#   gh release create v<version> build/Groove-<version>-macos.dmg build/Groove-<version>-macos.zip build/Groove-<version>-windows-setup.exe build/Groove-<version>-windows-x86_64.zip
 set -euo pipefail
 VERSION="${1:?usage: tools/release.sh <version>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,10 +37,11 @@ if [ "$LINUX" = 1 ]; then
   ls -la "build/Groove-$VERSION-linux-x86_64.zip"
 fi
 mv build/Groove-macos.zip "build/Groove-$VERSION-macos.zip"
+"$ROOT/tools/make-dmg.sh" "$VERSION"
 rm -f "build/Groove-$VERSION-windows-x86_64.zip"
 (cd build/Groove-windows && zip -qr "../Groove-$VERSION-windows-x86_64.zip" .)
 # (makensis crashes without a UTF-8 locale)
 LC_ALL=en_US.UTF-8 makensis -V2 -DVERSION="$VERSION" -DSRC="$ROOT/build/Groove-windows" \
   -DOUT="$ROOT/build/Groove-$VERSION-windows-setup.exe" tools/windows-installer.nsi > build/installer.log 2>&1 \
   || { echo "installer build failed, see build/installer.log"; exit 1; }
-ls -la "build/Groove-$VERSION-macos.zip" "build/Groove-$VERSION-windows-setup.exe" "build/Groove-$VERSION-windows-x86_64.zip"
+ls -la "build/Groove-$VERSION-macos.dmg" "build/Groove-$VERSION-macos.zip" "build/Groove-$VERSION-windows-setup.exe" "build/Groove-$VERSION-windows-x86_64.zip"
