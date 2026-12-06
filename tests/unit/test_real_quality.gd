@@ -17,6 +17,9 @@ func test_tiers_get_cheaper_downwards() -> void:
 	var med: Dictionary = RealQuality.TABLE.medium
 	var hi: Dictionary = RealQuality.TABLE.high
 	assert_true(float(lo.scale_max) < float(med.scale_max) and float(med.scale_max) < float(hi.scale_max))
+	assert_true(float(lo.scale_max_pc) < float(med.scale_max_pc) and float(med.scale_max_pc) <= float(hi.scale_max_pc))
+	assert_true(float(hi.scale_max_pc) <= 1.0 and float(hi.scale_max) <= float(hi.scale_max_pc))
+	assert_true(RealQuality.scale_start() <= RealQuality.scale_max())
 	assert_true(int(lo.shadow_splits) < int(hi.shadow_splits) and float(lo.shadow_dist) < float(med.shadow_dist) and float(med.shadow_dist) < float(hi.shadow_dist))
 	assert_true(float(lo.forest_density) < float(med.forest_density) and float(med.forest_density) < float(hi.forest_density))
 	assert_eq(RealQuality.normalize("bogus"), "high")
