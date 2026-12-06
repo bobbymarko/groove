@@ -15,6 +15,7 @@ on:
         description: phonon-godot commit
         default: 95d2f184e8170351369036fec93179857727a879
   push:
+    branches: [main]   # not tags or other branches: the same build again
     paths:
       - .github/workflows/phonon.yml
       - tools/phonon/**
