@@ -28,6 +28,9 @@ A Linux x86_64 zip is there when a release has one: unzip and run `./Groove.x86_
 - Imports GPX routes and rides them in the realistic look: a free ride where the trainer follows the real grade (hill feel adjustable, 50 % by default), or any workout on the route's hills. The scenery along the way (woods, fields, scrub, desert, snow, lakes and rivers) comes from OpenStreetMap land cover, looked up once at import, and the season of the day you ride. Deer, foxes, rabbits, raccoons and birds live in the realistic look's scenery, each in its own places, hours and seasons, and can be spotted along the way. In the realistic look the route is ridden on its true map: its real turns, real ground from elevation data, and woods, fields, lakes and rivers where the map has them, with bridges where the trail crosses water.
 - Records rides to FIT with power, cadence, heart rate and speed; summary with NP, IF, TSS, kcal and pizza slices; sharing to intervals.icu and Strava with a confirmation step; screenshots saved for manual posting.
 
+## Mods
+Jack (therealfrog) maintains a mod loader for Groove: [groove-modloader](https://github.com/therealfrog/groove-modloader). It adds custom bikes, mounts (a horse, for one) and splash screens, packed as `.zip` mods, with installers for Windows, Mac and Linux.
+
 ## Running it
 Requirements: macOS with Godot 4.7.2, a Rust toolchain for the Bluetooth extension, and a Bluetooth smart trainer for real rides (a simulator is built in).
 
