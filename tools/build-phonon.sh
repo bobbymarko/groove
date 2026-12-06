@@ -3,7 +3,7 @@
 # https://github.com/gradium-ai/phonon-godot) from source for this machine and
 # installs it into addons/phonon, for this Mac only (a release takes the universal
 # library and the other platforms' from CI: tools/fetch-phonon-ci.sh). Pinned to a
-# known commit, with our patches in tools/phonon on top. The model is not
+# known commit, with our patches in tools/phonon on top (none now). The model is not
 # installed: Settings downloads it (core/voice).
 #
 # Requires: cargo (brew install rust), git.
@@ -17,7 +17,7 @@ SRC="$ROOT/build/phonon-godot-src"
 [ -d "$SRC/.git" ] || git clone -q "$REPO" "$SRC"
 git -C "$SRC" fetch -q origin
 git -C "$SRC" checkout -q -f "$COMMIT"   # -f: drops the patches of the last build
-for p in "$ROOT"/tools/phonon/*.patch; do git -C "$SRC" apply "$p"; done   # as CI does
+for p in "$ROOT"/tools/phonon/*.patch; do if [ -f "$p" ]; then git -C "$SRC" apply "$p"; fi; done   # as CI does
 (cd "$SRC" && cargo build --release --locked)
 
 mkdir -p "$ROOT/addons/phonon"

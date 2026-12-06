@@ -1,0 +1,67 @@
+# Counts how often the released Windows build crashes as it quits (issue #9), with
+# both GDExtensions, with only one of them and with neither, so the cause can be
+# narrowed down without a Windows machine. Each run starts the game headless,
+# lets it run a number of frames and quits. Manual only (Actions tab).
+name: Quit crash (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: release to test
+        default: 0.0.14
+      runs:
+        description: quits per setup
+        default: '30'
+      frames:
+        description: frames before quitting
+        default: '300'
+
+permissions:
+  contents: read
+
+jobs:
+  quit:
+    name: ${{ matrix.setup }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        setup: [both, phonon-only, gdble-only, neither]
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: The release
+        run: |
+          set -euo pipefail
+          gh release download "v${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" -p "Groove-${{ inputs.version }}-windows-x86_64.zip"
+          mkdir game && cd game && unzip -q "../Groove-${{ inputs.version }}-windows-x86_64.zip"
+          case "${{ matrix.setup }}" in
+            phonon-only) rm libgdble.windows.x86_64.dll ;;
+            gdble-only) rm phonon_godot.x86_64.dll ;;
+            neither) rm libgdble.windows.x86_64.dll phonon_godot.x86_64.dll ;;
+          esac
+          ls -l
+      - name: Quit ${{ inputs.runs }} times
+        working-directory: game
+        run: |
+          crashed=0; codes=""
+          for i in $(seq 1 ${{ inputs.runs }}); do
+            code=0
+            timeout 180 ./Groove.exe --headless --quit-after ${{ inputs.frames }} > "run$i.log" 2>&1 || code=$?
+            codes="$codes $code"
+            if [ "$code" != 0 ]; then crashed=$((crashed + 1)); echo "run $i: exit $code"; tail -5 "run$i.log"; fi
+          done
+          echo "exit codes:$codes"
+          printf '| Setup | Quits | Crashed |\n|---|---|---|\n| %s | %s | %s |\n' "${{ matrix.setup }}" "${{ inputs.runs }}" "$crashed" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ matrix.setup }}: $crashed of ${{ inputs.runs }} crashed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.setup }}
+          path: game/run*.log
+          retention-days: 7

@@ -63,8 +63,8 @@ jobs:
         run: |
           git clone -q "$PHONON_REPO" phonon
           git -C phonon checkout -q "$PHONON_COMMIT"
-          # Our patches on top (tools/phonon/*.patch), e.g. keeping the library loaded until exit.
-          for p in groove/tools/phonon/*.patch; do echo "$p"; git -C phonon apply "$PWD/$p"; done
+          # Our patches on top (tools/phonon/*.patch), if there are any.
+          for p in groove/tools/phonon/*.patch; do [ -f "$p" ] || continue; echo "$p"; git -C phonon apply "$PWD/$p"; done
       # The image's default Xcode (16) cannot build the SME2 KleidiAI kernels; the newest one can.
       - name: Newest Xcode
         if: matrix.platform == 'macos'
@@ -162,7 +162,7 @@ jobs:
             cp "parts/lib-$p"/* "addon/phonon/bin/$p/"
           done
           cp parts/notices/THIRD_PARTY_NOTICES.md addon/phonon/
-          echo "phonon-godot $(git -C phonon rev-parse HEAD) ($(git -C phonon log -1 --format=%cs)) with $(cd groove/tools/phonon && ls *.patch | tr '\n' ' ')" > addon/phonon/BUILD.txt
+          echo "phonon-godot $(git -C phonon rev-parse HEAD) ($(git -C phonon log -1 --format=%cs))$(ls groove/tools/phonon/*.patch 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/^/ with /' | tr -d '\n')" > addon/phonon/BUILD.txt
           # Every library the .gdextension file names must be there.
           grep -o 'res://addons/phonon/bin/[^"]*' addon/phonon/phonon.gdextension | sort -u |
             while read -r path; do test -f "addon/${path#res://addons/}" || { echo "::error::missing $path"; exit 1; }; done
