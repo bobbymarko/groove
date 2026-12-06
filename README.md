@@ -61,5 +61,6 @@ Manual hardware test procedures are in `tests/manual.md`.
 - Fonts: Departure Mono, Outfit and DM Sans (SIL Open Font License), and Pixel Operator (CC0).
 - Icon sprite sheet, wordmark, coach portrait and menu background are Bob's.
 - Rider: Quaternius Universal Base Characters (Superhero male), CC0, imported with `tools/import_character.py`.
+- City bike (every scene but Winter, which keeps its fat bike): "Bicycle m." by Milionna, CC BY 4.0, attribution required and given here (https://sketchfab.com/3d-models/bicycle-m-f927bdf50ecd4848b89a8f0961270bc1); slimmed for the game with `tools/slim_bike.py`.
 
 Project licence: MIT (see LICENSE). Full third-party notices in LICENSES.md, also shown from the Licence link in the app.
