@@ -17,8 +17,23 @@ var t0 := 0
 
 
 func _initialize() -> void:
+	_start.call_deferred()
+
+
+func _start() -> void:
+	var voice: Node = root.get_node("Voice")
+	if not voice.installed():   # the Settings download: our own, into user://voices
+		var t := Time.get_ticks_msec()
+		voice.download()
+		await voice.changed
+		print("[bench] download %s in %d ms: %s" % ["ok" if voice.installed() else "FAILED", Time.get_ticks_msec() - t, voice.error])
+		if not voice.installed():
+			quit(1)
+			return
 	sp = ClassDB.instantiate("PhononSpeaker")
+	sp.set("model", voice.path())
 	root.add_child(sp)
+	sp.set("voice", "Trevor")
 	sp.connect("loaded", _bench)
 	sp.connect("load_failed", func(m: String) -> void: print("[bench] load failed: ", m); quit(1))
 	t0 = Time.get_ticks_msec()

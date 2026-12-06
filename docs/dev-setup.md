@@ -128,6 +128,20 @@ code in the project and is only referenced from `devices/ble/ble_adapter.gd`. Ev
 else in the device layer talks to the `BlePeripheral` abstraction, which `tests/fakes/`
 implements in memory, so the FTMS handshake and reconnect logic are unit-tested.
 
+## Coach voice
+
+The coach's voice (R48) is Gradium's phonon-godot extension, built from source into
+`addons/phonon` (not in git):
+
+```bash
+tools/build-phonon.sh
+```
+
+Without it the game runs as before and Settings says the voice is not available.
+`tools/voice_bench.gd` downloads the model as Settings does, then times loading, a few coach
+lines and the first audio (run it through the dev runner: `open -W -n build/GrooveDev.app --args
+--path "$PWD" -s tools/voice_bench.gd`).
+
 Device roles are assigned from services: a peripheral with the Fitness Machine service
 becomes the trainer, one with the Heart Rate service becomes the heart-rate sensor.
 Paired devices are remembered in `user://devices.cfg` and auto-connected on launch.

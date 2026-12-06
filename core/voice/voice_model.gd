@@ -1,0 +1,156 @@
+extends Node
+## The coach's voice model (autoload `Voice`): Phonon 31m by Gradium (Apache-2.0),
+## downloaded on request into the app's data folder and never shipped with the
+## app. The files are pinned to one commit of its Hugging Face repo, the one
+## Gradium's Godot extension pins, and the large ones are checked against the
+## checksums Hugging Face lists for them. The catalog voices the extension
+## fetches on first use (about 250 KB each) live beside it and go with it on delete.
+
+signal changed                      ## installed, deleted, failed or cancelled
+signal progress(fraction: float)
+
+const NAME := "Phonon 31m"
+const REPO := "gradium/phonon-31m-en"
+const COMMIT := "8c64b55ec301728e2d1695bfea87a08a267d0c2d"
+const DIR := "user://voices/phonon-31m-en"
+const CACHE := "user://phonon"          ## where the extension keeps catalog voices in an exported game
+const FILES := [   # [name, bytes, sha256 or "" for the small text files]
+	["config.json", 2851, ""],
+	["tokenizer.json", 277967, ""],
+	["default-voice.safetensors", 256136, "f739e8c4c76ee7f92e7c94a82002748c8cd22e99582ac49f7b9b94cd63786e18"],
+	["model.q8.gguf", 64512352, "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"],
+]
+const DEFAULT_VOICE := "Trevor"
+
+var error := ""                     ## why the last download failed, for Settings
+var _http: HTTPRequest
+var _index := -1                    ## the file downloading; -1 when idle
+var _done_bytes := 0
+
+
+func _ready() -> void:
+	# Catalog voices go beside the model in the app's data folder, in the dev runner as in an
+	# exported game, so Delete takes them too and nothing lands in a shared cache.
+	OS.set_environment("HF_HUB_CACHE", ProjectSettings.globalize_path(CACHE.path_join("huggingface")))
+
+
+## The Phonon extension is in this build and this machine can load it.
+static func runtime_available() -> bool:
+	return ClassDB.class_exists("PhononSpeaker")
+
+
+static func total_bytes() -> int:
+	var n := 0
+	for f in FILES:
+		n += int(f[1])
+	return n
+
+
+static func size_text() -> String:
+	return "%d MB" % roundi(total_bytes() / 1_000_000.0)
+
+
+func installed() -> bool:
+	for f in FILES:
+		if not FileAccess.file_exists(DIR.path_join(f[0])):
+			return false
+	return true
+
+
+## The folder to hand PhononSpeaker as its model: an absolute path, as it cannot read user:// itself.
+func path() -> String:
+	return ProjectSettings.globalize_path(DIR)
+
+
+func downloading() -> bool:
+	return _index >= 0
+
+
+func download() -> void:
+	if downloading() or installed():
+		return
+	error = ""
+	DirAccess.make_dir_recursive_absolute(path())
+	if _http == null:
+		_http = HTTPRequest.new()
+		_http.use_threads = true
+		_http.timeout = 600.0
+		_http.request_completed.connect(_on_file)
+		add_child(_http)
+	_done_bytes = 0
+	_index = -1
+	_next()
+
+
+func cancel() -> void:
+	if not downloading():
+		return
+	_http.cancel_request()
+	_index = -1
+	_remove_dir(DIR)
+	changed.emit()
+
+
+func delete() -> void:
+	cancel()
+	_remove_dir(DIR)
+	_remove_dir(CACHE)
+	changed.emit()
+
+
+func _next() -> void:
+	_index += 1
+	if _index >= FILES.size():
+		_index = -1
+		changed.emit()
+		return
+	var name: String = FILES[_index][0]
+	var dest := DIR.path_join(name)
+	if FileAccess.file_exists(dest) and FileAccess.get_file_as_bytes(dest).size() == int(FILES[_index][1]):
+		_done_bytes += int(FILES[_index][1])
+		_next.call_deferred()
+		return
+	_http.download_file = ProjectSettings.globalize_path(dest + ".part")
+	var url := "https://huggingface.co/%s/resolve/%s/%s" % [REPO, COMMIT, name]
+	var err := _http.request(url, PackedStringArray(["User-Agent: Groove/" + str(ProjectSettings.get_setting("application/config/version", ""))]))
+	if err != OK:
+		_fail("Could not start the download")
+
+
+func _on_file(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+	if _index < 0:
+		return   # cancelled
+	var f: Array = FILES[_index]
+	var part := DIR.path_join(f[0]) + ".part"
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		_fail("Download failed (%s)" % (("HTTP %d" % code) if result == HTTPRequest.RESULT_SUCCESS else "no connection"))
+		return
+	if str(f[2]) != "" and FileAccess.get_sha256(part) != str(f[2]):
+		_fail("The download did not match its checksum")
+		return
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(part), ProjectSettings.globalize_path(DIR.path_join(f[0])))
+	_done_bytes += int(f[1])
+	_next()
+
+
+func _process(_delta: float) -> void:
+	if downloading() and _http.get_http_client_status() == HTTPClient.STATUS_BODY:
+		progress.emit(float(_done_bytes + _http.get_downloaded_bytes()) / float(total_bytes()))
+
+
+func _fail(message: String) -> void:
+	error = message
+	_index = -1
+	_remove_dir(DIR)
+	changed.emit()
+
+
+static func _remove_dir(dir: String) -> void:
+	var abs := ProjectSettings.globalize_path(dir)
+	if not DirAccess.dir_exists_absolute(abs):
+		return
+	for sub in DirAccess.get_directories_at(abs):
+		_remove_dir(dir.path_join(sub))
+	for f in DirAccess.get_files_at(abs):
+		DirAccess.remove_absolute(abs.path_join(f))
+	DirAccess.remove_absolute(abs)

@@ -16,6 +16,9 @@ var real_quality := ""        # "low" | "medium" | "high": how much the realisti
 var look_mode := "real"     # "real" (realistic, first person; the default) | "16bit" (pixel look) | "off" (smooth). Pixel and Smooth are on their way out (Bob, 2026-12-05). The 8-bit palette mode was removed 2026-09-03.
 var show_fps := true
 var hud_style := "groove"      # the ride HUD: "groove" (ours: numbers over gradients; the default) | "zwift" (the panels, Zwift-style)
+var coach_voice_on := true     # read the coach's notes aloud once the voice model is downloaded (Settings → Coach voice)
+var coach_voice := "Trevor"      # a Phonon voice by name
+var coach_voice_volume := 0.8
 var scene_preset := "winter"   # ScenePreset id chosen before a ride
 var time_of_day := "live"      # Daylight.MODES key: live (¼-speed real day), morning, noon, sunset, night
 var last_ride_spotted: Dictionary = {}   ## wildlife seen on the last ride (R44): species id -> count
@@ -89,6 +92,9 @@ func _ready() -> void:
 		real_quality = str(_cfg.get_value("scene", "real_quality", ""))
 		show_fps = bool(_cfg.get_value("scene", "show_fps", show_fps))
 		hud_style = str(_cfg.get_value("scene", "hud_style", hud_style))
+		coach_voice_on = bool(_cfg.get_value("voice", "on", coach_voice_on))
+		coach_voice = str(_cfg.get_value("voice", "voice", coach_voice))
+		coach_voice_volume = float(_cfg.get_value("voice", "volume", coach_voice_volume))
 		scene_preset = str(_cfg.get_value("scene", "preset", scene_preset))
 		ride_route_path = str(_cfg.get_value("scene", "route", ride_route_path))
 		time_of_day = str(_cfg.get_value("scene", "time_of_day", time_of_day))
@@ -186,6 +192,9 @@ func save_settings() -> void:
 	_cfg.set_value("scene", "real_quality", real_quality)
 	_cfg.set_value("scene", "show_fps", show_fps)
 	_cfg.set_value("scene", "hud_style", hud_style)
+	_cfg.set_value("voice", "on", coach_voice_on)
+	_cfg.set_value("voice", "voice", coach_voice)
+	_cfg.set_value("voice", "volume", coach_voice_volume)
 	_cfg.set_value("scene", "preset", scene_preset)
 	_cfg.set_value("scene", "route", ride_route_path)
 	_cfg.set_value("scene", "time_of_day", time_of_day)

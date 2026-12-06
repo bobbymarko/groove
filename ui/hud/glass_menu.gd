@@ -14,6 +14,7 @@ signal id_pressed(id: int)
 const FONT_SIZE := 13                   ## as the menus' other text (HudStyle scales it)
 const ROW_PAD := Vector2i(12, 7)
 
+var columns := 1                        ## more than 1 lays a long list out in columns (no separators then)
 var _items: Array[Dictionary] = []      ## {text, id, radio, checked} or {sep: true}
 var _panel: GlassPanel
 var _closing := false
@@ -44,8 +45,13 @@ func popup_below(anchor: Control, align_right := false) -> void:
 	_panel.surface = true
 	_panel.set_padding(6, 6)
 	add_child(_panel)
-	var list := VBoxContainer.new()
+	var list: Container = VBoxContainer.new()
 	list.add_theme_constant_override("separation", 0)
+	if columns > 1:
+		list = GridContainer.new()
+		(list as GridContainer).columns = columns
+		list.add_theme_constant_override("h_separation", 2)
+		list.add_theme_constant_override("v_separation", 0)
 	_panel.add_child(list)
 	var any_radio := _items.any(func(it: Dictionary) -> bool: return bool(it.get("radio", false)))
 	for it in _items:

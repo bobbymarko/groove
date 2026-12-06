@@ -188,6 +188,8 @@ func _build_ui() -> void:
 			App.auto_pause = i == 0
 			App.save_settings())
 
+	_build_voice(rider)
+
 	var icu := HudStyle.section(rider, "intervals.icu",
 		"Personal API key from intervals.icu → Settings → Developer Settings. Planned workouts appear on the home screen and finished rides can be shared.")
 	var key_row := HudStyle.row(icu, "API key")
@@ -310,3 +312,91 @@ func _status_line(parent: Control, text: String, ok: bool) -> Label:
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return l
+
+
+# --- Coach voice ---------------------------------------------------------------
+
+var _voice_sample: CoachVoice      ## plays samples here; loaded once the model is downloaded
+const VOICE_SAMPLE := "Three minutes at 263 watts. Hold 95 rpm and breathe."
+
+
+## Coach voice: download the model (it is never shipped with the app), then on or off, which voice, how loud.
+func _build_voice(page: Control) -> void:
+	var cv := HudStyle.section(page, "Coach voice", "Reads the coach's notes aloud, on this computer.")
+	if not Voice.runtime_available():
+		HudStyle.label(cv, "Not available on this computer", 13, 500, HudStyle.TEXT_DIM)
+		return
+	var model_row := HudStyle.row(cv, "Model")
+	var model_l := HudStyle.label(model_row, "%s      %s" % [Voice.NAME, Voice.size_text()], 13, 500, HudStyle.TEXT_DIM)
+	model_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	model_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var get_btn := HudStyle.button(model_row, "Download", 13, Voice.download, "primary")
+	var cancel_btn := HudStyle.button(model_row, "Cancel", 13, Voice.cancel)
+	var delete_btn := HudStyle.button(model_row, "Delete", 13, Voice.delete)
+	var on_row := HudStyle.row(cv, "Read aloud")
+	HudStyle.segmented(on_row, ["On", "Off"], 0 if App.coach_voice_on else 1, func(i: int) -> void:
+		App.coach_voice_on = i == 0
+		App.save_settings())
+	var voice_row := HudStyle.row(cv, "Voice")
+	var pick: Button
+	pick = HudStyle.button(voice_row, App.coach_voice + "  ▾", 13, func() -> void:
+		var names := _voice_sample.voices() if _voice_sample else PackedStringArray()
+		if names.is_empty():
+			return
+		var menu := GlassMenu.new()
+		menu.columns = 3
+		for i in names.size():
+			menu.add_radio_check_item(names[i], i, names[i] == App.coach_voice)
+		menu.id_pressed.connect(func(id: int) -> void:
+			App.coach_voice = names[id]
+			App.save_settings()
+			pick.text = App.coach_voice + "  ▾"
+			_voice_sample.apply_settings()
+			_voice_sample.say(VOICE_SAMPLE))
+		menu.popup_below(pick))
+	HudStyle.button(voice_row, "Play", 13, func() -> void:
+		if _voice_sample:
+			_voice_sample.say(VOICE_SAMPLE))
+	var vol_row := HudStyle.row(cv, "Volume")
+	var vol := HudStyle.slider(vol_row)
+	vol.min_value = 0.0
+	vol.max_value = 1.0
+	vol.step = 0.05
+	vol.value = App.coach_voice_volume
+	vol.value_changed.connect(func(v: float) -> void:
+		App.coach_voice_volume = v
+		if _voice_sample:
+			_voice_sample.apply_settings())
+	vol.drag_ended.connect(func(_changed: bool) -> void:
+		App.save_settings()
+		if _voice_sample:
+			_voice_sample.say(VOICE_SAMPLE))
+	var status := _status_line(cv, "", false)
+
+	var refresh := func() -> void:
+		var have := Voice.installed()
+		var busy := Voice.downloading()
+		get_btn.visible = not have and not busy
+		cancel_btn.visible = busy
+		delete_btn.visible = have
+		on_row.visible = have
+		voice_row.visible = have
+		vol_row.visible = have
+		status.visible = Voice.error != "" and not have and not busy
+		status.text = Voice.error
+		model_l.text = "%s      %s" % [Voice.NAME, Voice.size_text()]
+		if have and _voice_sample == null:     # a player for samples, and the voice list
+			_voice_sample = CoachVoice.new()
+			_voice_sample.preview = true
+			add_child(_voice_sample)
+		elif not have and _voice_sample:
+			_voice_sample.queue_free()
+			_voice_sample = null
+	refresh.call()
+	Voice.changed.connect(refresh)
+	var on_progress := func(f: float) -> void:
+		model_l.text = "%s      Downloading %d%%" % [Voice.NAME, roundi(f * 100.0)]
+	Voice.progress.connect(on_progress)
+	tree_exiting.connect(func() -> void:
+		Voice.changed.disconnect(refresh)
+		Voice.progress.disconnect(on_progress))

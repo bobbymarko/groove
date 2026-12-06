@@ -22,6 +22,7 @@ App="*res://app/app.gd"
 Devices="*res://devices/device_manager.gd"
 Sync="*res://connectors/upload_queue.gd"
 Updates="*res://core/update/updater.gd"
+Voice="*res://core/voice/voice_model.gd"
 
 [display]
 
