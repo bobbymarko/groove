@@ -21,6 +21,11 @@ render_mode cull_disabled;
 // A tuft comes and goes at its full height, by a dither the TAA smooths, never
 // by shrinking (Bob, 2026-12-05: tufts that rose as he rode up to them read as
 // grass growing out of the ground).
+// The far ring draws its tufts as cards (`card`): one upright quad a tuft,
+// turned to the eye, showing a stretch of a strip of many fine blades
+// (card_tex), rooted, coloured, lit and blown like the blades. Round the
+// middle ring's end the middle ring's blades and the cards overlap over
+// card_band metres either side and cross-fade by dither.
 
 global uniform float rain_wet;
 global uniform vec3 eye_pos;
@@ -53,6 +58,12 @@ uniform float flower_count[8];
 uniform vec4 root_ground[8];
 uniform float meadow_end = 56.0;       // the ground takes the meadow's colour past here (ground_tone)
 uniform vec2 meadow_thin = vec2(5.0, 9.0);   // and part of it where the finest ring thins out
+uniform bool card = false;             // this ring's tufts are cards
+uniform sampler2D card_tex : filter_linear_mipmap_anisotropic, repeat_enable;   // r up the blade, g its shade, b dead, a cover
+uniform float card_width = 1.5;        // metres
+uniform float card_sharp = -1.5;       // read the strip this many size steps sharper than the screen asks: blades stay strokes, as thin geometry does, and the TAA smooths them
+uniform float card_hold = 0.35;        // how much a card's cover is raised a size step down its texture
+uniform float card_band = 0.0;         // blades and cards overlap this far either side of ring_out[1] (0: no cards)
 
 #include "res://scene/real/ground_tone.gdshaderinc"
 #include "res://scene/real/dither.gdshaderinc"
@@ -71,6 +82,7 @@ varying vec4 v_shade;      // the ground's Shade at the tuft: rgb ambient, a sun
 varying float v_gust;      // the wind gust over the tuft, 0..1: blades bent by it show paler
 varying float v_dead;      // 1 on a dead, straw-coloured blade
 varying float v_fade;      // how much of the tuft is there (1 all of it; the rest dithered away)
+varying vec2 v_card;       // a card's place on card_tex (x < -50: a blade, not a card)
 
 uint hash_u(uvec2 q) {
 	q = q * uvec2(1597334677u, 3812015801u);
@@ -137,14 +149,28 @@ void vertex() {
 	// it, and is drawn by the one ring whose stretch it is in.
 	float d = distance(root, eye_pos.xz);
 	float ring = 1.0 - smoothstep(ring_out[reach] - ring_fade[reach], ring_out[reach], d);
-	if (d >= ring_out[level] || (level > 0 && d < ring_out[level - 1])) {
+	float ring_lo = level > 0 ? ring_out[level - 1] : -1.0;
+	float ring_hi = ring_out[level];
+	float handover = 1.0;
+	if (card_band > 0.0) {
+		// Blades give way to cards round the middle ring's end.
+		float t = smoothstep(ring_out[1] - card_band, ring_out[1] + card_band, d);
+		if (level == 1) {
+			ring_hi += reach == 2 ? card_band : 0.0;
+			handover = reach == 2 ? 1.0 - t : 1.0;
+		} else if (level == 2) {
+			ring_lo -= card_band;
+			handover = t;
+		}
+	}
+	if (d >= ring_hi || d < ring_lo) {
 		ring = 0.0;
 	}
 	// Each tuft dissolves in over three quarters of its ring's fade, its rank
 	// setting where: one that came in over two fifths (1.6 m of road for the
 	// near ring, a quarter of a second at speed) still read as popping in
 	// (Bob, 2026-12-05).
-	float stand = smoothstep(0.0, 1.0, clamp((ring - r4 * 0.25) / 0.75, 0.0, 1.0));
+	float stand = smoothstep(0.0, 1.0, clamp((ring - r4 * 0.25) / 0.75, 0.0, 1.0)) * handover;
 	int biome = int(texelFetch(field, ivec2(mod(floor(root + 0.5), field_size)), 0).a + 0.5);
 	// A flower's stalk and head are only on the tufts chosen for one.
 	if (COLOR.b > 0.25 && (flower_count[biome] < 0.5 || hf(hash_u(uvec2(h0, 5u))) >= flower_share[biome])) {
@@ -164,6 +190,7 @@ void vertex() {
 	v_gust = 0.0;
 	v_dead = 0.0;
 	v_fade = stand;
+	v_card = vec2(-100.0);
 	if (stand <= 0.0) {
 		VERTEX = vec3(0.0);
 	} else {
@@ -215,7 +242,7 @@ void vertex() {
 		gust = smoothstep(0.3, 0.8, gust);
 		vec2 push = wind_dir * (0.06 + 0.42 * gust) + lean * 0.05 * sin(TIME * (2.0 + 3.0 * r1) + r2 * TAU) * (0.4 + gust);
 		vec3 p = vec3(root.x + base.x, f.r + groove(lat) - 0.03, root.y + base.y);
-		bool flower = COLOR.b > 0.75;
+		bool flower = COLOR.b > 0.75 && !card;
 		v_flower = vec3(-1.0);
 		float fc = flower_count[biome];
 		if (COLOR.b > 0.25) {
@@ -238,6 +265,19 @@ void vertex() {
 			vec2 pet = rot * corner * (H > 0.0 ? 0.038 * flower_size : 0.0);
 			p += vec3(pet.x, dot(pet, lean) * 0.4 + length(pet) * 0.3, pet.y);
 			k = 1.0 + length(corner);          // past 1: how far out from the head's middle (the fragment's eye and petal)
+		} else if (card) {
+			// A card: upright, turned to the eye, its top blown with the gusts;
+			// each shows its own stretch of the strip (which repeats side to side).
+			vec2 to_eye = normalize(eye_pos.xz - root + vec2(1e-4));
+			vec2 across = vec2(-to_eye.y, to_eye.x);
+			// Narrower by the trail, so a card never reaches over the gravel.
+			float w = min(card_width * mix(0.85, 1.15, r2), 2.0 * max(lat - edge + 0.2, 0.15));
+			H *= 1.1;                      // the strip's tallest blades: a little over the tallest tuft's
+			p.y += H * k;
+			p.xz += push * H * k * k + across * UV.x * w * 0.5;
+			// The strip is 4 wide for 1 high; a card w wide and H high shows as
+			// much of it as keeps its blades their shape.
+			v_card = vec2(r1 * 7.0 + (UV.x * 0.5 + 0.5) * w / max(H, 0.05) * 0.25, 1.0 - k);
 		} else {
 			p.y += H * k * (1.0 - 0.3 * bend * k);
 			p.xz += (lean * bend + push) * H * k * k;
@@ -267,7 +307,26 @@ void vertex() {
 }
 
 void fragment() {
-	if (v_fade < 1.0 && dither_moving(FRAGCOORD.xy, TIME, false) >= v_fade) {
+	float k = v_k;
+	float var = v_var;
+	float dead = v_dead;
+	float cover = 1.0;
+	if (v_card.x > -50.0) {
+		vec4 t = texture(card_tex, v_card, card_sharp);
+		// The strip's smaller copies average its thin blades with the air
+		// between, and the blades would thin away with distance: cover is
+		// raised with the copy's size step, so the field holds its density.
+		vec2 px = v_card * vec2(textureSize(card_tex, 0));
+		vec2 dx = dFdx(px);
+		vec2 dy = dFdy(px);
+		float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + card_sharp);
+		cover = min(t.a * (1.0 + card_hold * lod), 1.0);
+		k = t.r;
+		var = t.g;
+		dead = step(0.5, t.b);
+	}
+	float keep = v_fade * cover;
+	if (keep < 1.0 && dither_moving(FRAGCOORD.xy, TIME, false) >= keep) {
 		discard;
 	}
 	vec2 p = wpos.xz;
@@ -287,21 +346,21 @@ void fragment() {
 		ground = mix(ground, meadow_tone(v_blades, n3), meadow_share(length(VERTEX), v_ground.a, meadow_end, meadow_thin));
 	}
 	vec3 tip = v_tip * mix(vec3(1.0), vec3(1.3, 1.08, 0.75), dryness * 0.6) * (0.8 + 0.4 * n3);
-	tip = mix(tip, vec3(0.27, 0.23, 0.12) * (0.85 + 0.3 * n3), v_dead);     // (darker than straw looks: lit from behind it glows)
+	tip = mix(tip, vec3(0.27, 0.23, 0.12) * (0.85 + 0.3 * n3), dead);     // (darker than straw looks: lit from behind it glows)
 	// Root to tip: the foot in the meadow's own shade (the ground's colour, a
 	// little deeper), the blade lightening up its length, the tip palest.
 	vec3 root = mix(tip * 0.45, ground * 0.8, v_matched);
-	vec3 col = mix(root, tip, smoothstep(0.0, 0.85, v_k));
-	col *= mix(0.92, 1.08, v_var) * mix(1.0, 1.1, smoothstep(0.6, 1.0, v_k));
+	vec3 col = mix(root, tip, smoothstep(0.0, 0.85, k));
+	col *= mix(0.92, 1.08, var) * mix(1.0, 1.1, smoothstep(0.6, 1.0, k));
 	// A gust bends the blades over and their paler sides catch the light: waves run across the field.
-	col *= 1.0 + 0.16 * v_gust * smoothstep(0.2, 0.8, v_k);
-	float back = 0.35 * min(v_k, 1.0);
+	col *= 1.0 + 0.16 * v_gust * smoothstep(0.2, 0.8, k);
+	float back = 0.35 * min(k, 1.0);
 	if (v_flower.r >= 0.0) {
 		// Petals: the flower's colour as a matt surface (pale petals reflect
 		// about two thirds of the light, not all of it: at full strength they
 		// stood out of a dark meadow as if lit from inside), a little darker
 		// toward the middle, round a yellow eye.
-		float r = v_k - 1.0;
+		float r = k - 1.0;
 		col = v_flower * 0.62 * mix(0.8, 1.0, smoothstep(0.3, 0.9, r));
 		col = mix(vec3(0.5, 0.36, 0.05), col, smoothstep(0.24, 0.36, r));
 		back = 0.2;
@@ -309,8 +368,8 @@ void fragment() {
 	NORMAL = normalize(NORMAL) * (FRONT_FACING ? 1.0 : -1.0);     // the ground's normal, whichever face shows
 	ALBEDO = col * mix(1.0, 0.8, rain_wet);
 	// A soft sheen toward the tips (blades are waxy), more when wet.
-	ROUGHNESS = mix(mix(0.8, 0.55, smoothstep(0.4, 1.0, v_k)), 0.4, rain_wet);
-	SPECULAR = mix(0.25, 0.4, smoothstep(0.4, 1.0, v_k));
+	ROUGHNESS = mix(mix(0.8, 0.55, smoothstep(0.4, 1.0, k)), 0.4, rain_wet);
+	SPECULAR = mix(0.25, 0.4, smoothstep(0.4, 1.0, k));
 	BACKLIGHT = col * back;
 	Shade sh;
 	sh.amb = v_shade.rgb;

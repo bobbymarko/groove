@@ -25,6 +25,16 @@ const BUDGET_USEC := 1200          ## time a frame may spend filling the field
 ## (they shrink away one by one over the `fade` metres before), flower size.
 const OUTER_FADE := 0.36           ## the last ring's tufts thin away over this share of its reach
 const BLADES := 5                  ## blades a tuft, the same in every ring
+## The far ring (24-56 m) draws each tuft as an upright card showing a stretch
+## of many fine blades (assets/textures/grass_card.png, tools/bake_grass_card.gd):
+## past about 30 m a blade is under a pixel, so a few broad blades a tuft read
+## as separate spiky clumps where the near meadow is a continuous field; the
+## card's smaller copies average its fine blades instead. Blades and cards
+## overlap over CARD_BAND metres either side of the middle ring's end and
+## cross-fade there by dither, as the trees' versions do.
+const CARD_WIDTH := 1.5            ## metres (the far ring's tufts are a metre apart: the cards overlap)
+const CARD_BAND := 3.0
+const CARD_TEX := "res://assets/textures/grass_card.png"
 const RINGS := [
 	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 3, "width": 0.011, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
 	{"tile": 10.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.028, "radius": 0.34, "out": 24.0, "fade": 13.0, "flower": 1.3},
@@ -111,6 +121,7 @@ func _init(t: TerrainStreamer, noise: Texture2D, biomes: Array[String]) -> void:
 		widths.append(float(ring.width))
 		radii.append(float(ring.radius))
 		flower_sizes.append(float(ring.flower))
+	var cards := _rings.size() == 3
 	for r in _rings.size():
 		var ring: Dictionary = _rings[r]
 		var mat := ShaderMaterial.new()
@@ -138,8 +149,14 @@ func _init(t: TerrainStreamer, noise: Texture2D, biomes: Array[String]) -> void:
 		mat.set_shader_parameter("root_ground", roots)
 		mat.set_shader_parameter("meadow_end", meadow_end)
 		mat.set_shader_parameter("meadow_thin", meadow_thin)
+		mat.set_shader_parameter("card_band", CARD_BAND if cards else 0.0)
+		var card := cards and r == 2
+		if card:
+			mat.set_shader_parameter("card", true)
+			mat.set_shader_parameter("card_tex", load(CARD_TEX))
+			mat.set_shader_parameter("card_width", CARD_WIDTH)
 		_materials.append(mat)
-		var mm := _slots(float(ring.tile), float(ring.pitch), _tuft(ring, mat, r == 0))
+		var mm := _slots(float(ring.tile), float(ring.pitch), _card(mat) if card else _tuft(ring, mat, r == 0))
 		var ring_tiles: Array[MultiMeshInstance3D] = []
 		for i in int(ring.side) * int(ring.side):
 			var mmi := MultiMeshInstance3D.new()
@@ -242,6 +259,22 @@ static func _tuft(ring: Dictionary, mat: Material, fine: bool) -> ArrayMesh:
 	return m
 
 
+## The far ring's tuft: one upright card (the shader turns it to face the eye
+## and sizes it). UV x across (-1, 1), y up (0 root, 1 top); COLOR as a blade's.
+static func _card(mat: Material) -> ArrayMesh:
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+	arr[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(-1, 0), Vector2(1, 0), Vector2(1, 1), Vector2(-1, 1)])
+	arr[Mesh.ARRAY_TEX_UV2] = PackedVector2Array([Vector2(0, 1), Vector2(0, 1), Vector2(0, 1), Vector2(0, 1)])
+	arr[Mesh.ARRAY_COLOR] = PackedColorArray([Color(0, 1, 0, 0.5), Color(0, 1, 0, 0.5), Color(0, 1, 0, 0.5), Color(0, 1, 0, 0.5)])
+	arr[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(0, mat)
+	return m
+
+
 ## A tile's worth of tuft slots on the grid.
 static func _slots(tile: float, pitch: float, mesh: Mesh) -> MultiMesh:
 	var n := int(round(tile / pitch))
@@ -287,13 +320,19 @@ func _place_tiles(eye: Vector3) -> void:
 				# flashes for a frame at every step (one ring-0 tile, 4 m).
 				RenderingServer.instance_teleport(mmi.get_instance())
 		var inner := float(_rings[r - 1].out) if r > 0 else 0.0
+		var outer := float(ring.out)
+		if _rings.size() == 3:              # blades and cards overlap round the middle ring's end
+			if r == 1:
+				outer += CARD_BAND
+			elif r == 2:
+				inner -= CARD_BAND
 		for i in ring_tiles.size():
 			var node := ring_tiles[i] as Node3D
 			var lo := Vector2(node.global_position.x, node.global_position.z)
 			var e := Vector2(eye.x, eye.z)
 			var near := e.clamp(lo, lo + Vector2(tile, tile)).distance_to(e)
 			var far := maxf(maxf(e.distance_to(lo), e.distance_to(lo + Vector2(tile, tile))), maxf(e.distance_to(lo + Vector2(tile, 0.0)), e.distance_to(lo + Vector2(0.0, tile))))
-			node.visible = near < float(ring.out) and far > inner
+			node.visible = near < outer and far > inner
 
 
 ## Move the field with the eye; rows and columns that come into range are
