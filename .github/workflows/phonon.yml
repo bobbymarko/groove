@@ -55,6 +55,13 @@ jobs:
         run: |
           git clone -q "$PHONON_REPO" phonon
           git -C phonon checkout -q "$PHONON_COMMIT"
+      # The image's default Xcode (16) cannot build the SME2 KleidiAI kernels; the newest one can.
+      - name: Newest Xcode
+        if: matrix.platform == 'macos'
+        run: |
+          x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$x/Contents/Developer"
+          echo "$x"; clang --version | head -1
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.targets }}
@@ -67,7 +74,9 @@ jobs:
           done
       - name: Check that the KleidiAI kernels are in the build
         if: matrix.platform == 'macos'
-        run: grep -qs "cargo:rustc-cfg=xn_kai" phonon/target/aarch64-apple-darwin/release/build/xn-*/output
+        run: |
+          out="phonon/target/aarch64-apple-darwin/release/build/xn-*/output"
+          grep -qs "cargo:rustc-cfg=xn_kai" $out || { grep -hs "kai:" $out; echo "::error::the KleidiAI kernels did not build"; exit 1; }
       - name: Name it for addons/phonon
         run: |
           set -euo pipefail
