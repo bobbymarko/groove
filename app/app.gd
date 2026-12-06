@@ -70,6 +70,7 @@ var scene_tuning: Dictionary = {}
 var _cfg := ConfigFile.new()
 var _loading: LoadingScreen
 var _secrets := ConfigFile.new()
+var _windowed_mode := Window.MODE_MAXIMIZED   ## what the window was before full screen
 
 
 func _ready() -> void:
@@ -289,6 +290,28 @@ func _notification(what: int) -> void:
 		var screen := get_tree().current_scene
 		if screen and screen.has_method("open_about"):
 			screen.call("open_about")
+
+
+## F11 switches full screen on and off, on any screen; so does Alt+Enter on
+## Windows and Linux. (A Mac has its own way, the green button, and that works
+## without this; Windows and Linux have none unless the game gives one.)
+func _input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo:
+		return
+	var alt_enter := k.alt_pressed and k.keycode in [KEY_ENTER, KEY_KP_ENTER] and OS.get_name() != "macOS"
+	if k.keycode == KEY_F11 or alt_enter:
+		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+
+
+func toggle_fullscreen() -> void:
+	var w := get_window()
+	if w.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		w.mode = _windowed_mode
+	else:
+		_windowed_mode = w.mode   # maximized or a plain window: back to that afterwards
+		w.mode = Window.MODE_FULLSCREEN
 
 
 ## Changes screen behind the loading screen: building a screen holds every frame
