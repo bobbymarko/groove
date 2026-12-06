@@ -17,7 +17,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scrim = ColorRect.new()
-	_scrim.color = Color(0, 0, 0, 0.45)
+	_scrim.color = Color(HudStyle.SCRIM, 0.45)
 	_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_scrim.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed:
@@ -30,7 +30,10 @@ func _ready() -> void:
 	add_child(copy)
 	_panel = HudStyle.panel(self, Color(0.004, 0.09, 0.2, 0.98), 0, 22, false)
 	if _panel is GlassPanel:
-		(_panel as GlassPanel).surface = true   # a sheet is a pane of its own; what is on it is items
+		var g := _panel as GlassPanel
+		g.surface = true              # a sheet is a pane of its own; what is on it is items
+		g.set_radius(0.0)             # flush with the screen on three sides: square, and
+		g.set_edges(true, false, false, false)   # an edge only on the side it opens onto
 	var sb := _panel.get_theme_stylebox("panel")
 	if sb is StyleBoxFlat:          # glass panels (the ride HUD) draw their own rim
 		sb.border_width_left = 1

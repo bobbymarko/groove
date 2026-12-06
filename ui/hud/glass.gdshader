@@ -12,6 +12,7 @@ uniform float lens = 18.0;          // pixels of bending at the rim
 uniform float rim_strength = 0.4;   // the rim's highlight line (HudStyle.GLASS_RIM; 1 was the first, harsh one)
 uniform float tint_boost = 0.0;     // hover: a little lighter
 uniform float picked = 0.0;         // selected: a cyan cast and a cyan rim
+uniform vec4 edges = vec4(1.0);     // which sides have a rim (left, top, right, bottom): a sheet against the screen's edges shows only its open one
 
 varying vec2 local;
 
@@ -36,7 +37,8 @@ void fragment() {
 	}
 	vec2 n = normalize(vec2(sd_box(p + vec2(1.0, 0.0), half_size, r) - sd_box(p - vec2(1.0, 0.0), half_size, r),
 			sd_box(p + vec2(0.0, 1.0), half_size, r) - sd_box(p - vec2(0.0, 1.0), half_size, r)) + 1e-5);
-	float rim = smoothstep(-lens * 1.8, 0.0, d);          // 0 well inside .. 1 at the edge
+	float side = edges.x * max(-n.x, 0.0) + edges.y * max(-n.y, 0.0) + edges.z * max(n.x, 0.0) + edges.w * max(n.y, 0.0);
+	float rim = smoothstep(-lens * 1.8, 0.0, d) * clamp(side, 0.0, 1.0);   // 0 well inside .. 1 at the edge
 	vec2 bend = -n * rim * rim * lens * SCREEN_PIXEL_SIZE;
 	vec3 bg = vec3(textureLod(screen, SCREEN_UV + bend * 1.06, frost).r,
 			textureLod(screen, SCREEN_UV + bend, frost).g,
@@ -46,7 +48,7 @@ void fragment() {
 	col = mix(col, vec3(0.0, 0.72, 0.96), picked * 0.16);
 	col += vec3(0.07) * rim * rim * rim_strength * 1.5;                         // glass catches more light toward its edge
 	col += vec3(0.04) * smoothstep(half_size.y, -half_size.y, p.y);   // a little brighter at the top
-	float line = 1.0 - smoothstep(0.0, 1.4, abs(d + 0.9));
+	float line = (1.0 - smoothstep(0.0, 1.4, abs(d + 0.9))) * clamp(side, 0.0, 1.0);
 	float lit = clamp(dot(n, normalize(vec2(-0.55, -1.0))), 0.0, 1.0);
 	float back = clamp(dot(n, normalize(vec2(0.55, 1.0))), 0.0, 1.0);
 	col += line * (0.12 + 0.55 * lit + 0.2 * back) * rim_strength * mix(vec3(1.0), vec3(0.0, 0.72, 0.96) * 2.0, picked);

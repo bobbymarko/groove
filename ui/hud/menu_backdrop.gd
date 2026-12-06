@@ -51,7 +51,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_to_group("menu_backdrop")
 	var bg := ColorRect.new()
-	bg.color = HudStyle.INK
+	bg.color = HudStyle.SCRIM
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
@@ -70,13 +70,13 @@ func _ready() -> void:
 	if scene.wildlife:
 		scene.wildlife.force_lat = NEAR          # at the verge, where the grass is short: in plain view
 	_ink = ColorRect.new()                 # the wash under the menus
-	_ink.color = Color(HudStyle.INK, wash)
+	_ink.color = Color(HudStyle.SCRIM, wash)
 	_ink.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_ink.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ink.modulate.a = 0.0 if intro else 1.0
 	add_child(_ink)
 	_cover = ColorRect.new()               # the dark the picture comes up out of
-	_cover.color = HudStyle.INK
+	_cover.color = HudStyle.SCRIM
 	_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_cover)

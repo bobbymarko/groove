@@ -49,6 +49,7 @@ const SPRITES := {
 static var _sheet: Texture2D
 # Groove tokens (Design.md). Change colours here, never per screen.
 const INK := Color("000c18")
+const SCRIM := Color("0c0a09")   ## the dark behind and over the menus: black, a breath warm (not the blue ink)
 const NAVY := Color("012041")
 const ICE := Color("f4f5f5")
 const CYAN := Color("00b7f5")
@@ -135,10 +136,10 @@ static func ui_size(size: int) -> int:
 
 
 ## DM Sans (the variable font's wght axis): Medium for all HUD text, Black for
-## the numbers asked for at 1000 (target and current watts). Bob, 2026-11-21:
-## Regular read too light over the scene.
+## the numbers asked for at 1000 (target and current watts), Bold for headings
+## asked for at 800. Bob, 2026-11-21: Regular read too light over the scene.
 static func _sans(weight: int) -> Font:
-	weight = 1000 if weight >= 1000 else 500
+	weight = 1000 if weight >= 1000 else (760 if weight >= 800 else 500)
 	var key := "sans:%d" % weight
 	if not _fonts.has(key):
 		var fv := FontVariation.new()
@@ -394,8 +395,8 @@ static func file_manager_label() -> String:
 
 
 ## Small uppercase section label in cyan.
-static func section_label(parent: Control, text: String, size := 12, color := CYAN) -> Label:
-	return label(parent, text.to_upper(), size, 700, color)
+static func section_label(parent: Control, text: String, size := 12, color := CYAN, weight := 700) -> Label:
+	return label(parent, text.to_upper(), size, weight, color)
 
 
 ## Corners are a single 45° step (corner_detail 1), not a curve: blocky like the type.

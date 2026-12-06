@@ -3,6 +3,7 @@ extends Control
 ## detail view; device status, recent rides and settings live around it.
 
 var _files: Array[String] = []
+var _fade: EdgeFade
 var _list: VBoxContainer            # sections: planned days, then the library
 var _grids: Array[GridContainer] = []
 var _cal_status: Label
@@ -60,6 +61,11 @@ func _refresh_cards() -> void:
 	_add_import_route_card(routes)
 	for rp in RouteLibrary.list():
 		_add_route_card(routes, rp)
+	# Room past the last row, so it can scroll clear of the fade at the bottom.
+	var tail := Control.new()
+	tail.custom_minimum_size.y = _fade.fade
+	tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_list.add_child(tail)
 	_cal_status.text = Sync.calendar.status if linked else ""
 	_cal_status.visible = _cal_status.text != ""
 	_relayout()
@@ -105,11 +111,13 @@ func _cascade_in() -> void:
 
 const PLAN_DAYS := 5
 const CARD_HEIGHT := 196.0
+const HEAD_SIZE := 17          ## section titles: bold, a step under the old 20
+const CARD_PAD := 16           ## the text's margin on a card (its graph runs to the edges)
 
 ## "Training plan": one row of the next five days, each a column with a day
 ## subhead and that day's planned rides, or an equally sized "Nothing planned" box.
 func _add_training_plan() -> void:
-	HudStyle.section_label(_list, "Training plan", 20)
+	HudStyle.section_label(_list, "Training plan", HEAD_SIZE, HudStyle.CYAN, 800)
 	var today := IntervalsCalendar.today()
 	var by_date: Dictionary = {}
 	for day in Sync.calendar.by_day():
@@ -143,7 +151,7 @@ func _add_training_plan() -> void:
 
 ## No intervals.icu yet: say what linking gets you and point at Settings.
 func _add_onboarding() -> void:
-	HudStyle.section_label(_list, "Training plan", 20)
+	HudStyle.section_label(_list, "Training plan", HEAD_SIZE, HudStyle.CYAN, 800)
 	var card := HudStyle.panel(_list, HudStyle.CARD, HudStyle.RADIUS, 16)
 	card.add_theme_stylebox_override("panel", HudStyle.flat(HudStyle.CARD, HudStyle.RADIUS, 20, 18, HudStyle.BORDER))
 	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -203,10 +211,10 @@ func _corner_menu_button(card: PanelContainer, fill: Callable) -> void:
 		fill.call(menu)
 		menu.popup_below(btn, true))
 	btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	btn.offset_left = -36.0
-	btn.offset_right = 0.0
-	btn.offset_top = -6.0
-	btn.offset_bottom = 22.0
+	btn.offset_left = -46.0
+	btn.offset_right = -10.0
+	btn.offset_top = 8.0
+	btn.offset_bottom = 36.0
 
 
 func _confirm_delete(w: Workout, path: String) -> void:
@@ -280,7 +288,7 @@ func _section(title: String, highlight: bool, with_filter := false) -> GridConta
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	_list.add_child(head)
-	HudStyle.section_label(head, title, 20, HudStyle.ORANGE if highlight else HudStyle.CYAN)
+	HudStyle.section_label(head, title, HEAD_SIZE, HudStyle.ORANGE if highlight else HudStyle.CYAN, 800)
 	if with_filter:
 		_filter_menu(head)   # sits right after the word
 	var spacer := Control.new()
@@ -303,37 +311,71 @@ func _relayout() -> void:
 
 ## flexible: fill the parent's width (plan columns) instead of a fixed card width.
 func _add_card(parent: Control, w: Workout, path: String, highlight: bool, flexible := false) -> void:
-	var card := HudStyle.panel(parent, HudStyle.CARD, HudStyle.RADIUS, 16)
-	card.add_theme_stylebox_override("panel", HudStyle.flat(HudStyle.CARD, HudStyle.RADIUS, 16, 16, HudStyle.BORDER))   # equal padding all round
+	var card := _bleed_card(parent, HudStyle.CARD)
 	# Today's card looks like every other card; the orange subhead marks the day.
 	card.custom_minimum_size = Vector2(0.0 if flexible else 300.0, CARD_HEIGHT)
 	if flexible:
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cards.append(card)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
-	card.add_child(v)
 	var graph := WorkoutGraph.new()
-	graph.custom_minimum_size = Vector2(0.0 if flexible else 268.0, 96)
-	graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL   # spare height goes into the graph, not under the text
+	graph.custom_minimum_size = Vector2(0.0 if flexible else 300.0, 96)
+	graph.show_background = false        # the card is its ground; the groove runs edge to edge
 	graph.show_marker = false
 	graph.set_workout(w)
-	graph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(graph)
-	var name_l := HudStyle.label(v, w.name, 16, 700, HudStyle.CYAN)
+	var text := _card_body(card, graph)
+	var name_l := HudStyle.label(text, w.name, 16, 700, HudStyle.CYAN)
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	if App.is_user_workout(path):
 		_add_card_menu(card, w, path)
 	var est := WorkoutSummary.estimates(w, App.ftp)
-	var meta_l := HudStyle.label(v, "%s   %s   %d TSS" % [WorkoutSummary.duration(w.total_duration()), WorkoutSummary.headline(w, App.ftp), int(round(est.tss))], 13, 500, HudStyle.TEXT_DIM)
+	var meta_l := HudStyle.label(text, "%s   %s   %d TSS" % [WorkoutSummary.duration(w.total_duration()), WorkoutSummary.headline(w, App.ftp), int(round(est.tss))], 13, 500, HudStyle.TEXT_DIM)
 	meta_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # text never widens the column
 	card.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_sheet.open(WorkoutLoader.load_file(path, App.ftp)))
 	card.mouse_entered.connect(func() -> void: card.modulate = Color(1.15, 1.15, 1.2))
 	card.mouse_exited.connect(func() -> void: card.modulate = Color.WHITE)
+
+
+## A card with no padding of its own: what is in it decides its margins.
+func _bleed_card(parent: Control, fill: Color) -> PanelContainer:
+	var card := HudStyle.panel(parent, fill, HudStyle.RADIUS, 0)
+	card.add_theme_stylebox_override("panel", HudStyle.flat(fill, HudStyle.RADIUS, 0, 0, HudStyle.BORDER))
+	if card is GlassPanel:
+		(card as GlassPanel).set_padding(0, 0)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_cards.append(card)
+	return card
+
+
+## A card's picture (graph or profile) full bleed: edge to edge, starting
+## just under the curve of the card's top corners so nothing pokes past them
+## (a clip mask can't be used: the list is already masked by its EdgeFade,
+## and Godot doesn't nest those). Under it, a padded box for the text, which
+## is returned.
+func _card_body(card: PanelContainer, picture: Control) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
+	var top := MarginContainer.new()
+	top.add_theme_constant_override("margin_top", int(RoundClip.card_radius() * 0.75))
+	top.size_flags_vertical = Control.SIZE_EXPAND_FILL   # spare height goes into the picture, not under the text
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top)
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(picture)
+	var m := MarginContainer.new()
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_theme_constant_override("margin_left", CARD_PAD)
+	m.add_theme_constant_override("margin_right", CARD_PAD)
+	m.add_theme_constant_override("margin_top", 6)
+	m.add_theme_constant_override("margin_bottom", CARD_PAD - 2)
+	v.add_child(m)
+	var text := VBoxContainer.new()
+	text.add_theme_constant_override("separation", 2)
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(text)
+	return text
 
 
 func _add_open_card(grid: GridContainer) -> void:
@@ -418,21 +460,13 @@ func _add_route_card(grid: GridContainer, path: String) -> void:
 	var r := RouteLibrary.load_route(path)
 	if r == null:
 		return
-	var card := HudStyle.panel(grid, HudStyle.CARD, HudStyle.RADIUS, 16)
-	card.add_theme_stylebox_override("panel", HudStyle.flat(HudStyle.CARD, HudStyle.RADIUS, 16, 16, HudStyle.BORDER))
+	var card := _bleed_card(grid, HudStyle.CARD)
 	card.custom_minimum_size = Vector2(0.0, CARD_HEIGHT)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cards.append(card)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
-	card.add_child(v)
 	var prof := RouteProfile.new()
 	prof.custom_minimum_size = Vector2(0.0, 96)
-	prof.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	prof.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prof.set_route(r)
-	v.add_child(prof)
+	var v := _card_body(card, prof)
 	var name_l := HudStyle.label(v, r.name, 16, 700, HudStyle.CYAN)
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var meta := "%s %s   %d m climb" % [App.distance_text(r.length), App.distance_unit().to_lower(), int(round(r.climb))]
@@ -528,6 +562,7 @@ func _build_ui() -> void:
 	_cal_status.visible = false
 	# The list melts away toward the bottom of the page instead of ending on a line.
 	var fade := EdgeFade.new()
+	_fade = fade
 	fade.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(fade)
 	var scroll := ScrollContainer.new()

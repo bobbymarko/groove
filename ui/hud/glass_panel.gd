@@ -91,6 +91,19 @@ func _restyle() -> void:
 	add_theme_stylebox_override("panel", sb)
 
 
+## Square corners (a pane flush with the screen's edges).
+func set_radius(r: float) -> void:
+	_radius = r
+	_mat.set_shader_parameter("radius", r)
+	_restyle()
+
+
+## Which sides catch the light at the rim (left, top, right, bottom): a sheet
+## against the screen's edges has an edge only where it opens onto the screen.
+func set_edges(left: bool, top: bool, right: bool, bottom: bool) -> void:
+	_mat.set_shader_parameter("edges", Vector4(float(left), float(top), float(right), float(bottom)))
+
+
 ## Margins as the caller asks (a tighter or roomier box), kept through restyles.
 func set_padding(x: int, y: int) -> void:
 	_pad = x

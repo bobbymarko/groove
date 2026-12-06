@@ -9,6 +9,7 @@ const HR_MAX := 190.0
 
 var ftp := 200
 var show_hr := true
+var show_background := true       ## false: drawn straight on its pane (the summary)
 var _power: PackedFloat32Array = []
 var _hr: PackedFloat32Array = []
 
@@ -26,7 +27,8 @@ func set_samples(samples: Array, ftp_w: int) -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
-	draw_rect(r, Color(0, 0, 0, 0.35))
+	if show_background:
+		draw_rect(r, Color(0, 0, 0, 0.35))
 	var n := _power.size()
 	if n == 0:
 		return

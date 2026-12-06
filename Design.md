@@ -18,7 +18,8 @@ As few words as the screen needs, and no more (Bob, 2026-12-05). Before adding a
 ## Colour tokens
 | Token | Hex | Use |
 |---|---|---|
-| Ink 950 | `#000c18` | page background, text on cyan |
+| Ink 950 | `#000c18` | text on cyan |
+| Scrim | `#0c0a09` | the dark behind and over the menus (backdrop wash, sheet and lightbox scrims): black, a breath warm, never the blue ink |
 | Navy 900 | `#012041` | header bands, sheet background |
 | Ice 100 | `#f4f5f5` | text, icons |
 | Cyan 400 | `#00b7f5` | primary buttons, selected tab, links, section labels, focus |
@@ -82,16 +83,22 @@ The UI is "liquid glass" (`HudStyle.glass`, `GlassPanel`, `ui/hud/glass.gdshader
 - **Quiet edges.** A pane reads by its frost, not its outline: the rim highlight is soft (`GLASS_RIM`), button edges (`GLASS_PILL_RIM`) and input edges and dividers (`GLASS_LINE`) are faint white hairlines. Change these tokens, never per screen.
 - **Items:** at rest a faint fill, lighter under the pointer, cyan fill and a cyan hairline when picked.
 - **Menus** (`GlassMenu`): a dropdown is a small pane hung off its button; rows have no box until hovered; a cyan check and cyan text mark the current choice.
+- **Edges against the screen.** A pane flush with the screen's edges (a side sheet) has square corners and a rim only on the side that opens onto the screen (`GlassPanel.set_radius`, `set_edges`).
+- **Pictures run full bleed.** A card's graph or route profile runs edge to edge across its top with no backing of its own; only the text under it is padded (16 px). On Home the picture starts just below the curve of the card's corners; a pane outside a masked list clips it to its corners (`RoundClip`).
+- **Section titles** on Home are bold (DM Sans at weight 760, asked for as 800) and 17 px before scaling.
 - **Menu text** is laid out at the pixel sizes and scaled 1.45× (never under 17 px); the ride HUD uses its sizes as given.
 
 ## Sheets
 The workout sheet is 940 px wide: graph, a three-column stat grid, then two columns with the coach's description at two thirds and the block list at one third, so nothing needs scrolling on a TV.
 
+## Ride summary
+The title over the world (what ended, the workout's name, date and FTP; Home on the right), then two panes side by side filling the rest of the page, the same height. The ride pane (wider, about 2.3 : 1) has the ride trace full bleed across its top, taking the spare height, and under it the numbers in five equal columns, each a small dim caption over its value and unit: the headline row large (time, average, normalized, TSS, distance), a hairline, then the rest smaller (max, intensity, work, energy, pizza; heart, heart max, cadence, on cadence). The other pane is what to do with the ride: Share (a checkbox per connected service), Screenshots (two to a row, filling their column), and the file's reveal button at its foot (the path is its tooltip).
+
 ## Retro vs smooth
 Two tuning sliders set how much banding the world shows: **Colour steps** (posterize levels per channel, 6 to 64, default 32) and **Shading bands** (light steps in the cel shader, 2 to 12, default 6). Lower is chunkier and more 8-bit; higher is smoother. They live in Settings → Look with the live preview, and in the T overlay during a ride. Defaults are Bob's tuned values (2026-09-04): both at their maximum, i.e. the smooth end.
 
 ## Backgrounds
-Home and the ride summary stand over a still moment in the realistic world (`MenuBackdrop`), not gameplay: one of a few hand-picked shots, each a scene at an hour of soft light with an animal at ease on the trail's verge, seen from the trail a few metres off. On Home the picture comes up out of the dark while the camera pivots gently into its view (about 6 s, settling softly); as it settles the page drifts up into place and the tiles cascade in, and an ink wash (50 %) comes over the world so the glass stays legible. The summary shows the same kind of shot already settled, under a heavier wash. The ride HUD floats over the live world.
+Home and the ride summary stand over a still moment in the realistic world (`MenuBackdrop`), not gameplay: one of a few hand-picked shots, each a scene at an hour of soft light with an animal at ease on the trail's verge, seen from the trail a few metres off. On Home the picture comes up out of the dark while the camera pivots gently into its view (about 6 s, settling softly); as it settles the page drifts up into place and the tiles cascade in, and a wash of the warm-black scrim (50 %) comes over the world so the glass stays legible. The summary shows the same kind of shot already settled, under the same wash. A scrolling list leaves room past its last row, so it can scroll clear of its bottom fade. The ride HUD floats over the live world.
 
 ## Not yet
 Bitmap font; motion language for panel transitions beyond the sheet slide; sound.
