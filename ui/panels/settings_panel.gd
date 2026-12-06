@@ -120,6 +120,7 @@ func _build_preview() -> void:
 	if _preview != null or _preview_slot == null or _preview_building:
 		return
 	_preview_building = true
+	get_tree().call_group("menu_backdrop", "hold")   # one realistic world at a time (MenuBackdrop.hold)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_instance_valid(_preview_slot):
@@ -238,7 +239,7 @@ func _build_ui() -> void:
 	# --- Look ---
 	var look := _page()
 	var l := HudStyle.section(look, "Look")
-	var looks := ["16bit", "off", "real"]
+	var looks := ["real", "off", "16bit"]       # Realistic first: the default; Pixel and Smooth are on their way out
 	var look_note := HudStyle.label(l, "", 12, 500, HudStyle.TEXT_DIM)
 	look_note.visible = false
 	var qualities := ["low", "medium", "high"]
@@ -251,7 +252,7 @@ func _build_ui() -> void:
 			look_note.text = "Quality applies from the next ride."
 			look_note.visible = true)
 	quality_row.visible = App.look_mode == "real"
-	HudStyle.segmented(HudStyle.row(l, "Look"), ["Pixel", "Smooth", "Realistic"], maxi(looks.find(App.look_mode), 0),
+	HudStyle.segmented(HudStyle.row(l, "Look"), ["Realistic", "Smooth", "Pixel"], maxi(looks.find(App.look_mode), 0),
 		func(i: int) -> void:
 			var was_real: bool = App.look_mode == "real"
 			App.look_mode = looks[i]

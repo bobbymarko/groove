@@ -9,6 +9,9 @@ uniform float radius = 22.0;
 uniform vec4 tint : source_color = vec4(0.06, 0.09, 0.15, 0.38);
 uniform float frost = 3.2;          // blur, as a mip level of the screen
 uniform float lens = 18.0;          // pixels of bending at the rim
+uniform float rim_strength = 0.4;   // the rim's highlight line (HudStyle.GLASS_RIM; 1 was the first, harsh one)
+uniform float tint_boost = 0.0;     // hover: a little lighter
+uniform float picked = 0.0;         // selected: a cyan cast and a cyan rim
 
 varying vec2 local;
 
@@ -39,11 +42,13 @@ void fragment() {
 			textureLod(screen, SCREEN_UV + bend, frost).g,
 			textureLod(screen, SCREEN_UV + bend * 0.94, frost).b);
 	vec3 col = mix(bg, tint.rgb, tint.a);
-	col += vec3(0.07) * rim * rim;                         // glass catches more light toward its edge
+	col += vec3(tint_boost);
+	col = mix(col, vec3(0.0, 0.72, 0.96), picked * 0.16);
+	col += vec3(0.07) * rim * rim * rim_strength * 1.5;                         // glass catches more light toward its edge
 	col += vec3(0.04) * smoothstep(half_size.y, -half_size.y, p.y);   // a little brighter at the top
 	float line = 1.0 - smoothstep(0.0, 1.4, abs(d + 0.9));
 	float lit = clamp(dot(n, normalize(vec2(-0.55, -1.0))), 0.0, 1.0);
 	float back = clamp(dot(n, normalize(vec2(0.55, 1.0))), 0.0, 1.0);
-	col += line * (0.12 + 0.55 * lit + 0.2 * back);
+	col += line * (0.12 + 0.55 * lit + 0.2 * back) * rim_strength * mix(vec3(1.0), vec3(0.0, 0.72, 0.96) * 2.0, picked);
 	COLOR = vec4(col, mask);
 }

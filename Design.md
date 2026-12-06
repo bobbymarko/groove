@@ -3,7 +3,9 @@
 Working name: **Groove**. Source: Bob's "Groove UI System" board (design/reference/ui-inspo.png, 2026-09-03). Inspiration, not a component spec: we take the tokens, the tone and the shapes and keep our own layouts. The board's pixel font does not exist; we use Pixel Operator and Departure Mono (see Type). Code lives in `ui/hud/hud_style.gd` (tokens, controls) and `ui/hud/workout_colors.gd` (effort colours); change them there, not per screen.
 
 ## Tone
-Night-sky navy over ink, one cyan for anything interactive, orange only for "active / focus", the workout zone ramp for effort. Dark, quiet panels with a hairline border; big numbers, small uppercase labels. Pixel-art world behind, crisp vector UI in front.
+Night-sky navy over ink, one cyan for anything interactive, orange only for "active / focus", the workout zone ramp for effort. Big numbers, small labels. The realistic world behind, glass UI in front (see Glass).
+
+The realistic look is the default everywhere, rides and menus alike (Bob, 2026-12-05); Pixel and Smooth remain in Settings but are on their way out. The pixel-era rules below (pixel faces, stepped corners, hairline borders on every panel) still describe those two looks; Glass overrides them wherever they disagree.
 
 ## Copy
 As few words as the screen needs, and no more (Bob, 2026-12-05). Before adding any text, ask whether the control already says it; if it does, leave the text out.
@@ -73,6 +75,15 @@ The pixel faces carry generous built-in line height, so labels pull wrapped line
 ## Icons
 Primary set: Bob's pixel sprite sheet `assets/images/groove-icon-sprite-sheet-8x4-transparent.png`, 8×4 cells of 256 px, each region trimmed to the glyph's bounds, full colour (never tinted): bluetooth, heart, signal, gear, pause, camera, sound, lock / check, warning, play, trash, bolt, rider, gauge, stopwatch / home, bike, history (bars), flag (route), mountain (badge), user, trophy, star / pizza, bottle, snowflake, thermometer, wrench, music, refresh, chevron-right. Fallback: single-colour SVGs in `assets/icons/` for glyphs the sheet lacks (chevron-left, close, share), tinted at runtime. `HudStyle.icon_texture(name)` picks.
 
+## Glass
+The UI is "liquid glass" (`HudStyle.glass`, `GlassPanel`, `ui/hud/glass.gdshader`): DM Sans, frosted panes that bend what is behind them at the rim, pill buttons, sentence case.
+- **One pane deep.** A pane is a surface, placed on purpose: a home tile over the world, a side sheet, a ride HUD panel, a menu. What sits on a pane is items, not more panes: a settings group is its title and rows with a hairline between groups; a row in a list, a speech bubble, a segmented control's track are flat fills (`GLASS_ITEM`), never frosted glass. `GlassPanel` enforces this: a panel inside another becomes an item.
+- **The exception is a layer on top**: a sheet over the home tiles, a dropdown or a modal over a sheet. Those are surfaces of their own (`surface = true`) and frost what is really under them (a `BackBufferCopy` before them).
+- **Quiet edges.** A pane reads by its frost, not its outline: the rim highlight is soft (`GLASS_RIM`), button edges (`GLASS_PILL_RIM`) and input edges and dividers (`GLASS_LINE`) are faint white hairlines. Change these tokens, never per screen.
+- **Items:** at rest a faint fill, lighter under the pointer, cyan fill and a cyan hairline when picked.
+- **Menus** (`GlassMenu`): a dropdown is a small pane hung off its button; rows have no box until hovered; a cyan check and cyan text mark the current choice.
+- **Menu text** is laid out at the pixel sizes and scaled 1.45× (never under 17 px); the ride HUD uses its sizes as given.
+
 ## Sheets
 The workout sheet is 940 px wide: graph, a three-column stat grid, then two columns with the coach's description at two thirds and the block list at one third, so nothing needs scrolling on a TV.
 
@@ -80,7 +91,7 @@ The workout sheet is 940 px wide: graph, a three-column stat grid, then two colu
 Two tuning sliders set how much banding the world shows: **Colour steps** (posterize levels per channel, 6 to 64, default 32) and **Shading bands** (light steps in the cel shader, 2 to 12, default 6). Lower is chunkier and more 8-bit; higher is smoother. They live in Settings → Look with the live preview, and in the T overlay during a ride. Defaults are Bob's tuned values (2026-09-04): both at their maximum, i.e. the smooth end.
 
 ## Backgrounds
-Home uses `assets/images/menu-bg.png` (pixel night mountains) under a 45 % ink wash so cards stay legible. The ride HUD floats over the live world; panels stay translucent.
+Home and the ride summary stand over a still moment in the realistic world (`MenuBackdrop`), not gameplay: one of a few hand-picked shots, each a scene at an hour of soft light with an animal at ease on the trail's verge, seen from the trail a few metres off. On Home the picture comes up out of the dark while the camera pivots gently into its view (about 6 s, settling softly); as it settles the page drifts up into place and the tiles cascade in, and an ink wash (50 %) comes over the world so the glass stays legible. The summary shows the same kind of shot already settled, under a heavier wash. The ride HUD floats over the live world.
 
 ## Not yet
 Bitmap font; motion language for panel transitions beyond the sheet slide; sound.

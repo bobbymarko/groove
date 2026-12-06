@@ -75,6 +75,14 @@ const BUTTON_PRESSED := Color(0.024, 0.125, 0.25, 1.0)
 const OK_GREEN := GREEN
 const WARN_RED := RED
 const RADIUS := 6   # the size of the corner step
+# Glass (Design.md, Glass). Edges are quiet: a pane reads by its frost, not its outline.
+const GLASS_RIM := 0.4                                   ## strength of a pane's rim highlight (glass.gdshader)
+const GLASS_LINE := Color(1, 1, 1, 0.1)                  ## hairlines: input edges, dividers between groups
+const GLASS_PILL_RIM := Color(1, 1, 1, 0.12)             ## a glass button's edge
+const GLASS_ITEM := Color(1, 1, 1, 0.045)                ## an item on a pane (a row, a bubble): a flat fill, never glass
+const GLASS_ITEM_HOVER := Color(1, 1, 1, 0.08)
+const GLASS_ITEM_PICKED := Color(0.0, 0.718, 0.961, 0.16)
+const GLASS_ITEM_PICKED_LINE := Color(0.0, 0.718, 0.961, 0.45)
 
 static var _fonts: Dictionary = {}
 
@@ -296,15 +304,16 @@ static func style_button(b: Button, kind := "ghost", pad_x := 14, pad_y := 7) ->
 ## Frosted pill buttons: white glass, a brighter rim, cyan glass for primary.
 static func _glass_button(b: Button, kind: String, pad_x: int, pad_y: int) -> void:
 	var base := Color(CYAN, 0.8) if kind == "primary" else Color(1, 1, 1, 0.14)
-	var rim := Color(1, 1, 1, 0.45) if kind == "primary" else Color(1, 1, 1, 0.3)
+	var rim := Color(1, 1, 1, 0.2) if kind == "primary" else GLASS_PILL_RIM
 	b.add_theme_stylebox_override("normal", _pill(base, rim, pad_x, pad_y))
 	b.add_theme_stylebox_override("hover", _pill(Color(base, base.a + 0.1).lightened(0.1), rim, pad_x, pad_y))
-	b.add_theme_stylebox_override("pressed", _pill(Color(base, base.a + 0.18), Color(1, 1, 1, 0.6), pad_x, pad_y))
-	b.add_theme_stylebox_override("disabled", _pill(Color(base, base.a * 0.4), Color(rim, rim.a * 0.4), pad_x, pad_y))
+	b.add_theme_stylebox_override("pressed", _pill(Color(base, base.a + 0.18), Color(rim, rim.a + 0.12), pad_x, pad_y))
+	# Disabled: a clear pill with dim ice text, whatever its kind (dark text on faded cyan read poorly).
+	b.add_theme_stylebox_override("disabled", _pill(Color(1, 1, 1, 0.06), GLASS_PILL_RIM, pad_x, pad_y))
 	var text := INK_TEXT if kind == "primary" else TEXT
 	for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(st, text)
-	b.add_theme_color_override("font_disabled_color", Color(text, 0.45))
+	b.add_theme_color_override("font_disabled_color", Color(TEXT, 0.5))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
@@ -376,18 +385,6 @@ static func link(parent: Control, text: String, on_pressed: Callable, size := 13
 	return l
 
 
-## Open a popup menu hanging off a control's bottom edge, in screen pixels
-## (the canvas is scaled, so control positions must go through the viewport).
-static func popup_below(menu: PopupMenu, anchor: Control, align_right := false) -> void:
-	var xf := anchor.get_global_transform_with_canvas()
-	var size_px := xf.get_scale() * anchor.size
-	var pos := anchor.get_screen_position() + Vector2(0.0, size_px.y + 2.0)
-	if align_right:
-		pos.x += size_px.x - float(menu.size.x)
-	menu.position = Vector2i(pos)
-	menu.popup()
-
-
 ## "Show in Finder" on macOS, Explorer on Windows, Files elsewhere.
 static func file_manager_label() -> String:
 	match OS.get_name():
@@ -435,9 +432,11 @@ static func input(parent: Control, text: String, placeholder := "", secret := fa
 	e.secret = secret
 	e.add_theme_font_override("font", font(500))
 	e.add_theme_font_size_override("font_size", ui_size(size))
-	e.add_theme_stylebox_override("normal", flat(INPUT, RADIUS, 10, 7, BORDER))
-	e.add_theme_stylebox_override("focus", flat(INPUT, RADIUS, 10, 7, CYAN))
-	e.add_theme_stylebox_override("read_only", flat(INPUT, RADIUS, 10, 7, BORDER))
+	var edge := GLASS_LINE if glass else BORDER
+	var fill := Color(0, 0, 0, 0.28) if glass else INPUT
+	e.add_theme_stylebox_override("normal", flat(fill, RADIUS, 10, 7, edge))
+	e.add_theme_stylebox_override("focus", flat(fill, RADIUS, 10, 7, Color(CYAN, 0.6) if glass else CYAN))
+	e.add_theme_stylebox_override("read_only", flat(fill, RADIUS, 10, 7, edge))
 	e.add_theme_color_override("font_color", TEXT)
 	e.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.35))
 	e.add_theme_color_override("caret_color", TEXT)
@@ -576,11 +575,17 @@ static func style_block_row(row: PanelContainer, bg: Color) -> void:
 
 ## Settings card: title, optional one-line help, optional action button on the
 ## title row. Returns the box to fill.
+## In glass mode a section is a group on its pane, not a card: its title and
+## rows, with a hairline above it when another group comes before.
 static func section(parent: Control, title: String, help := "", action_text := "", action := Callable()) -> VBoxContainer:
-	var card := panel(parent, CARD, RADIUS, 16)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
-	card.add_child(v)
+	if glass:
+		if parent.get_child_count() > 0:
+			divider(parent)
+		parent.add_child(v)
+	else:
+		panel(parent, CARD, RADIUS, 16).add_child(v)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	v.add_child(head)
@@ -591,6 +596,39 @@ static func section(parent: Control, title: String, help := "", action_text := "
 		var h := label(v, help, 12, 500, Color(1, 1, 1, 0.5))
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return v
+
+
+## A hairline across a pane, between groups.
+static func divider(parent: Control) -> Control:
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_top", 8)
+	m.add_theme_constant_override("margin_bottom", 8)
+	var line := ColorRect.new()
+	line.color = GLASS_LINE if glass else BORDER
+	line.custom_minimum_size.y = 1
+	m.add_child(line)
+	parent.add_child(m)
+	return m
+
+
+## A picked item in a list (a scene, a route): cyan fill on a pane, or the
+## cyan outline of the pixel look.
+static func mark_item(row: PanelContainer, picked: bool) -> void:
+	if row is GlassPanel:
+		(row as GlassPanel).selected = picked
+	else:
+		row.add_theme_stylebox_override("panel", flat(CARD, RADIUS, 10, 8, CYAN if picked else BORDER))
+
+
+## Rows that open or pick something light up under the pointer.
+static func hover_item(row: Control) -> void:
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if row is GlassPanel:
+		row.mouse_entered.connect(func() -> void: (row as GlassPanel).hovered = true)
+		row.mouse_exited.connect(func() -> void: (row as GlassPanel).hovered = false)
+	else:
+		row.mouse_entered.connect(func() -> void: row.modulate = Color(1.15, 1.15, 1.2))
+		row.mouse_exited.connect(func() -> void: row.modulate = Color.WHITE)
 
 
 ## Labelled form row: a fixed-width caption, then whatever the caller adds.

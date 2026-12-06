@@ -52,8 +52,7 @@ static func _row(list: Control, r: Dictionary, sheet: SideSheet) -> void:
 	row.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			open_ride(sheet, r))
-	row.mouse_entered.connect(func() -> void: row.modulate = Color(1.15, 1.15, 1.2))
-	row.mouse_exited.connect(func() -> void: row.modulate = Color.WHITE)
+	HudStyle.hover_item(row)
 
 
 static func _when(r: Dictionary) -> String:

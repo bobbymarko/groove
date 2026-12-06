@@ -381,7 +381,7 @@ func _apply_daylight() -> void:
 		rain.set_intensity(_rain)
 	rider.set_headlight(1.0 - float(st.daylight))
 	if _lamp:
-		var k := clampf((1.0 - float(st.daylight)) * 1.4, 0.0, 1.0)
+		var k := 0.0 if ambient else clampf((1.0 - float(st.daylight)) * 1.4, 0.0, 1.0)   # (no bike behind the menus)
 		_lamp.light_energy = 6.0 * k
 		_lamp.visible = k > 0.01
 	_sun.rotation_degrees = Vector3(-float(st.elev), float(st.az), 0.0)

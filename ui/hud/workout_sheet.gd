@@ -168,7 +168,7 @@ func _list_page(v: Control, pages: Array[Control]) -> VBoxContainer:
 func _pick_row(list: Control, picture: Control, title: String, about: String, on_pick: Callable) -> PanelContainer:
 	var row := HudStyle.panel(list, HudStyle.CARD, 10, 10)
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
-	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	HudStyle.hover_item(row)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 18)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -191,16 +191,13 @@ func _pick_row(list: Control, picture: Control, title: String, about: String, on
 	row.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			on_pick.call())
-	row.mouse_entered.connect(func() -> void: row.modulate = Color(1.15, 1.15, 1.2))
-	row.mouse_exited.connect(func() -> void: row.modulate = Color.WHITE)
 	return row
 
 
 func _mark_rows(rows: Array) -> void:
 	for k in 2:
 		for key: String in rows[k]:
-			(rows[k][key] as PanelContainer).add_theme_stylebox_override("panel", HudStyle.flat(HudStyle.CARD, HudStyle.RADIUS, 10, 8,
-				HudStyle.CYAN if key == (_pick_scene if k == 0 else _pick_route) else HudStyle.BORDER))
+			HudStyle.mark_item(rows[k][key] as PanelContainer, key == (_pick_scene if k == 0 else _pick_route))
 
 
 ## "~38 km at your pace; the route is 101 km (it carries on round)."
@@ -301,7 +298,7 @@ func _coach_note(parent: Control, text: String) -> void:
 	h.add_child(face)
 	var bubble := HudStyle.panel(h, HudStyle.CARD, 10, 14)
 	bubble.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var desc := HudStyle.label(bubble, text, 26, 500)
+	var desc := HudStyle.label(bubble, text, 15, 500)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 

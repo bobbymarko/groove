@@ -22,8 +22,9 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var backdrop := MenuBackdrop.new()   # a ride through a random scene at a random hour
+	var backdrop := MenuBackdrop.new()   # a still moment in the realistic world
 	backdrop.wash = 0.68                # the numbers sit straight on it, with no panel behind
+	backdrop.intro = false              # just after a ride: no slow opening, the numbers come first
 	add_child(backdrop)
 
 	var margin := MarginContainer.new()

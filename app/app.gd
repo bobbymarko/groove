@@ -13,7 +13,7 @@ var units := "metric"          # "metric" (kg, km/h) | "imperial" (lbs, mph)
 var auto_pause := true         # the workout pauses on zero watts and resumes when pedalling (R33)
 const BIKE_KG := 14.0          # fat bike, added to the rider for the speed model
 var real_quality := ""        # "low" | "medium" | "high": how much the realistic look draws (RealQuality); chosen from the GPU on first run
-var look_mode := "16bit"    # "16bit" (pixel look) | "off" (smooth) | "real" (realistic, first person). The 8-bit palette mode was removed 2026-09-03.
+var look_mode := "real"     # "real" (realistic, first person; the default) | "16bit" (pixel look) | "off" (smooth). Pixel and Smooth are on their way out (Bob, 2026-12-05). The 8-bit palette mode was removed 2026-09-03.
 var show_fps := true
 var scene_preset := "winter"   # ScenePreset id chosen before a ride
 var time_of_day := "live"      # Daylight.MODES key: live (¼-speed real day), morning, noon, sunset, night
@@ -80,6 +80,10 @@ func _ready() -> void:
 		look_mode = str(_cfg.get_value("scene", "look_mode", look_mode))
 		if look_mode == "8bit":
 			look_mode = "16bit"
+		# Realistic became the default (2026-12-05): everyone moves to it once;
+		# Pixel or Smooth can still be picked again in Settings.
+		if not bool(_cfg.get_value("scene", "real_default", false)):
+			look_mode = "real"
 		real_quality = str(_cfg.get_value("scene", "real_quality", ""))
 		show_fps = bool(_cfg.get_value("scene", "show_fps", show_fps))
 		scene_preset = str(_cfg.get_value("scene", "preset", scene_preset))
@@ -175,6 +179,7 @@ func save_settings() -> void:
 	_cfg.set_value("rider", "auto_pause", auto_pause)
 	_cfg.set_value("rider", "route_difficulty", route_difficulty)
 	_cfg.set_value("scene", "look_mode", look_mode)
+	_cfg.set_value("scene", "real_default", true)
 	_cfg.set_value("scene", "real_quality", real_quality)
 	_cfg.set_value("scene", "show_fps", show_fps)
 	_cfg.set_value("scene", "preset", scene_preset)

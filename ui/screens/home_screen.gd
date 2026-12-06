@@ -10,6 +10,9 @@ var _cards: Array[Control] = []      # tiles in build order, for the entrance ca
 var _filter_duration := 0            # 0 any, 1 under 30 min, 2 30-60, 3 over 60
 var _filter_source := 0              # 0 all, 1 uploaded, 2 bundled
 const FILTER_LABELS := ["Any duration", "Under 30 min", "30 to 60 min", "Over 60 min", "", "All workouts", "Uploaded", "Bundled"]
+var _backdrop: MenuBackdrop
+var _page: Control                    # everything but the backdrop and the footer
+var _foot: Control
 var _cascaded := false               # animate once per visit, not on every calendar refresh
 var _devices_l: Label
 var _error: Label
@@ -65,18 +68,30 @@ func _refresh_cards() -> void:
 		_cascade_in()
 
 
-## Tiles fade and grow in one after another, quickly.
+## The page comes in once the backdrop's camera has nearly settled: the header
+## and section titles drift up into place, then the tiles fade and grow in one
+## after another, quickly.
 func _cascade_in() -> void:
 	for c in _cards:
 		c.modulate.a = 0.0
+	_page.modulate.a = 0.0
+	_foot.modulate.a = 0.0
 	await get_tree().process_frame   # sizes are known now, so scaling can pivot on the centre
 	if not is_inside_tree():
 		return                      # the screen was replaced while we waited (dev launch options do this)
-	# The window and background take a moment to appear; hold so the cascade is seen.
-	await get_tree().create_timer(0.35).timeout
+	if not _backdrop.is_revealed():
+		await _backdrop.reveal
 	if not is_inside_tree():
 		return
-	var delay := 0.0
+	var rise := 18.0
+	_page.offset_top += rise
+	_page.offset_bottom += rise
+	var page := create_tween().set_parallel(true).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	page.tween_property(_page, "modulate:a", 1.0, 0.6)
+	page.tween_property(_page, "offset_top", _page.offset_top - rise, 0.8)
+	page.tween_property(_page, "offset_bottom", _page.offset_bottom - rise, 0.8)
+	page.tween_property(_foot, "modulate:a", 1.0, 0.6).set_delay(0.8)
+	var delay := 0.25
 	for c in _cards:
 		if not is_instance_valid(c):
 			continue
@@ -164,29 +179,29 @@ func _add_empty_card(parent: Control) -> void:
 ## Three-dot menu in a card's top-right corner: Ride (straight to the scene
 ## picker) or Delete (confirmed; the file moves to workouts/deleted, never destroyed).
 func _add_card_menu(card: PanelContainer, w: Workout, path: String) -> void:
-	var menu := PopupMenu.new()
-	menu.add_item("Ride", 0)
-	menu.add_item("Delete", 1)
-	menu.add_theme_font_override("font", HudStyle.font(500, 22))
-	menu.add_theme_font_size_override("font_size", 22)
-	card.add_child(menu)
-	_corner_menu_button(card, menu)
-	menu.id_pressed.connect(func(id: int) -> void:
-		if id == 0:
-			_sheet.open(w)
-			_sheet.choose_scene(false)
-		else:
-			_confirm_delete(w, path))
+	_corner_menu_button(card, func(menu: GlassMenu) -> void:
+		menu.add_item("Ride", 0)
+		menu.add_item("Delete", 1)
+		menu.id_pressed.connect(func(id: int) -> void:
+			if id == 0:
+				_sheet.open(w)
+				_sheet.choose_scene(false)
+			else:
+				_confirm_delete(w, path)))
 
 
 ## The "…" button in a card's top-right corner. A PanelContainer stretches
 ## every child over the whole card, so the button sits in a pass-through layer.
-func _corner_menu_button(card: PanelContainer, menu: PopupMenu) -> void:
+## `fill` puts the items in a fresh GlassMenu each time it opens.
+func _corner_menu_button(card: PanelContainer, fill: Callable) -> void:
 	var layer := Control.new()
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(layer)
 	var btn := HudStyle.icon_button(layer, "more", func() -> void: pass, 18)
-	btn.pressed.connect(func() -> void: HudStyle.popup_below(menu, btn, true))
+	btn.pressed.connect(func() -> void:
+		var menu := GlassMenu.new()
+		fill.call(menu)
+		menu.popup_below(btn, true))
 	btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	btn.offset_left = -36.0
 	btn.offset_right = 0.0
@@ -236,28 +251,24 @@ func _passes_filter(w: Workout, path: String) -> bool:
 
 ## Filter menu on the Library header: one duration choice, one source choice.
 func _filter_menu(parent: Control) -> void:
-	var menu := PopupMenu.new()
-	menu.add_theme_font_override("font", HudStyle.font(500, 22))
-	menu.add_theme_font_size_override("font_size", 22)
-	for i in FILTER_LABELS.size():
-		if FILTER_LABELS[i] == "":
-			menu.add_separator()
-		else:
-			menu.add_radio_check_item(FILTER_LABELS[i], i)
-	menu.set_item_checked(_filter_duration, true)
-	menu.set_item_checked(5 + _filter_source, true)
-	parent.add_child(menu)
 	var active := _filter_duration != 0 or _filter_source != 0
 	var btn := HudStyle.icon_button(parent, "filter", func() -> void: pass, 18, "secondary" if active else "ghost")
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# The menu hangs directly off the button's bottom-left corner.
-	btn.pressed.connect(func() -> void: HudStyle.popup_below(menu, btn))
-	menu.id_pressed.connect(func(id: int) -> void:
-		if id <= 3:
-			_filter_duration = id
-		else:
-			_filter_source = id - 5
-		_refresh_cards())
+	btn.pressed.connect(func() -> void:
+		var menu := GlassMenu.new()
+		for i in FILTER_LABELS.size():
+			if FILTER_LABELS[i] == "":
+				menu.add_separator()
+			else:
+				menu.add_radio_check_item(FILTER_LABELS[i], i, i == _filter_duration or i == 5 + _filter_source)
+		menu.id_pressed.connect(func(id: int) -> void:
+			if id <= 3:
+				_filter_duration = id
+			else:
+				_filter_source = id - 5
+			_refresh_cards())
+		menu.popup_below(btn))
 
 
 ## Section title in display type (the day labels below it stay small UI type).
@@ -436,27 +447,23 @@ func _add_route_card(grid: GridContainer, path: String) -> void:
 					App.lookup_status().to_lower() if App.lookup_status() != "" else "waiting to look up the scenery…"]
 		App.lookup_progress.connect(cb)
 		meta_l.tree_exiting.connect(func() -> void: App.lookup_progress.disconnect(cb))   # cards are rebuilt often
-	var menu := PopupMenu.new()
-	menu.add_item("Ride", 0)
-	menu.add_item("Delete", 1)
-	menu.add_theme_font_override("font", HudStyle.font(500, 22))
-	menu.add_theme_font_size_override("font_size", 22)
-	card.add_child(menu)
-	_corner_menu_button(card, menu)
-	menu.id_pressed.connect(func(id: int) -> void:
-		if id == 0:
-			_route_sheet.open(path)
-		else:
-			var dlg := ConfirmationDialog.new()
-			dlg.title = "Delete route?"
-			dlg.dialog_text = "%s will move to the deleted folder. Nothing is erased." % r.name
-			dlg.ok_button_text = "Delete"
-			dlg.cancel_button_text = "Keep"
-			dlg.confirmed.connect(func() -> void:
-				RouteLibrary.delete(path)
-				_refresh_cards())
-			add_child(dlg)
-			dlg.popup_centered())
+	_corner_menu_button(card, func(menu: GlassMenu) -> void:
+		menu.add_item("Ride", 0)
+		menu.add_item("Delete", 1)
+		menu.id_pressed.connect(func(id: int) -> void:
+			if id == 0:
+				_route_sheet.open(path)
+			else:
+				var dlg := ConfirmationDialog.new()
+				dlg.title = "Delete route?"
+				dlg.dialog_text = "%s will move to the deleted folder. Nothing is erased." % r.name
+				dlg.ok_button_text = "Delete"
+				dlg.cancel_button_text = "Keep"
+				dlg.confirmed.connect(func() -> void:
+					RouteLibrary.delete(path)
+					_refresh_cards())
+				add_child(dlg)
+				dlg.popup_centered()))
 	card.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_route_sheet.open(path))
@@ -488,8 +495,10 @@ func _on_file_chosen(path: String) -> void:
 
 
 func _build_ui() -> void:
-	add_child(MenuBackdrop.new())   # a ride through a random scene at a random hour
+	_backdrop = MenuBackdrop.new()   # a still moment in the realistic world; the page comes in as it settles
+	add_child(_backdrop)
 	var margin := MarginContainer.new()
+	_page = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 28)
@@ -536,6 +545,7 @@ func _build_ui() -> void:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 18)
 	add_child(foot)
+	_foot = foot
 	foot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	foot.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	foot.grow_vertical = Control.GROW_DIRECTION_BEGIN

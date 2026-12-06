@@ -23,7 +23,14 @@ func _ready() -> void:
 		if e is InputEventMouseButton and e.pressed:
 			close())
 	add_child(_scrim)
+	# Glass frosts the screen as it was drawn before it: copy it here, so the
+	# sheet frosts the cards under it, not only the world behind them.
+	var copy := BackBufferCopy.new()
+	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	add_child(copy)
 	_panel = HudStyle.panel(self, Color(0.004, 0.09, 0.2, 0.98), 0, 22, false)
+	if _panel is GlassPanel:
+		(_panel as GlassPanel).surface = true   # a sheet is a pane of its own; what is on it is items
 	var sb := _panel.get_theme_stylebox("panel")
 	if sb is StyleBoxFlat:          # glass panels (the ride HUD) draw their own rim
 		sb.border_width_left = 1

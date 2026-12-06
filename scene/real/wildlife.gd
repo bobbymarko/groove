@@ -22,6 +22,7 @@ var hour := 12.0
 var rain := 0.0
 var spotted := {}                ## species id -> how many seen
 var force: Array[String] = []    ## tooling: these species ahead of the rider at once
+var force_lat := Vector2(9.0, 16.0)   ## how far off the trail a forced animal stands (m); the menus' backdrop wants it near
 var _groups: Array[Dictionary] = []   ## {id, members: Array[Node3D], seen, cross_to, cross_at}
 var _rng := RandomNumberGenerator.new()
 var _since := 0.0
@@ -166,7 +167,7 @@ func _in_sight(a: Vector3, b: Vector3) -> bool:
 func _forced_spot(id: String, distance: float) -> Dictionary:
 	var spot := {}
 	for i in 20:
-		var lat := _rng.randf_range(0.0, 1.5) if id in ["songbird", "crow"] else _rng.randf_range(9.0, 16.0)
+		var lat := _rng.randf_range(0.0, 1.5) if id in ["songbird", "crow"] else _rng.randf_range(force_lat.x, force_lat.y)
 		spot = _spot(id, distance, _rng.randf_range(40.0, 55.0), lat)
 		if not spot.is_empty():
 			break
