@@ -156,7 +156,7 @@ static func _fill_sharing(body: VBoxContainer, r: Dictionary) -> void:
 		cb.text = "Post to %s" % c.display_name() + (("   ·   last try failed: %s" % str(job.get("last_error", ""))) if status == "failed" else "")
 		cb.button_pressed = true
 		cb.add_theme_font_override("font", HudStyle.font(500))
-		cb.add_theme_font_size_override("font_size", 13)
+		cb.add_theme_font_size_override("font_size", HudStyle.ui_size(13))
 		cb.set_meta("connector", c.id())
 		cb.set_meta("job", str(job.get("id", "")))
 		body.add_child(cb)

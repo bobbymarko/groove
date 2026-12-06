@@ -22,21 +22,9 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.color = HudStyle.INK
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-	var art := TextureRect.new()
-	art.texture = load("res://assets/images/menu-bg.png")
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	add_child(art)
-	var wash := ColorRect.new()
-	wash.color = Color(HudStyle.INK, 0.6)
-	wash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(wash)
+	var backdrop := MenuBackdrop.new()   # a ride through a random scene at a random hour
+	backdrop.wash = 0.68                # the numbers sit straight on it, with no panel behind
+	add_child(backdrop)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

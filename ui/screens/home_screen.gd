@@ -488,24 +488,7 @@ func _on_file_chosen(path: String) -> void:
 
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.color = HudStyle.INK
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-	# Pixel night mountains behind everything, under an ink wash so cards stay legible.
-	var art := TextureRect.new()
-	art.texture = load("res://assets/images/menu-bg.png")
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(art)
-	var wash := ColorRect.new()
-	wash.color = Color(HudStyle.INK, 0.45)
-	wash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(wash)
+	add_child(MenuBackdrop.new())   # a ride through a random scene at a random hour
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
@@ -534,10 +517,14 @@ func _build_ui() -> void:
 
 	_cal_status = HudStyle.label(v, "", 13, 500, HudStyle.TEXT_DIM)
 	_cal_status.visible = false
+	# The list melts away toward the bottom of the page instead of ending on a line.
+	var fade := EdgeFade.new()
+	fade.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(fade)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 10)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -611,10 +598,14 @@ func open_licenses() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_side.header(v, "Licence")
+	# The list melts away toward the bottom of the page instead of ending on a line.
+	var fade := EdgeFade.new()
+	fade.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(fade)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade.add_child(scroll)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 12)
