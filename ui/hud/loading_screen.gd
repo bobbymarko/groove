@@ -1,21 +1,32 @@
 class_name LoadingScreen
 extends CanvasLayer
 ## The loading screen: shown while the game builds a ride or goes back to the
-## menu, so it does not look frozen. The splash picture, the word "Loading" and
-## a ring chasing its tail.
+## menu, so it does not look frozen. A picture of a ride (a different one each
+## time, out of PICTURES), the word "Loading" and a ring chasing its tail.
 ##
 ## A screen is built in one go on the main thread, so App.go_to shows this and
 ## lets a frame draw before that work starts; the ring turns again as soon as
 ## frames flow, and the screen stays a moment so it is seen moving rather than
 ## flashing by.
 
-const PICTURE := "res://assets/images/splash.png"
+## The same trail in other seasons and at other hours. The first is also the
+## picture the game opens on (project.godot, boot_splash).
+const PICTURES := [
+	"res://assets/images/splash.png",
+	"res://assets/images/loading/autumn.jpg",
+	"res://assets/images/loading/summer.jpg",
+	"res://assets/images/loading/winter.jpg",
+	"res://assets/images/loading/northern-lights.jpg",
+]
 const MIN_TIME := 0.9            ## never shorter than this, seconds
 const CALM_TIME := 0.35          ## frames must have run smoothly for this long before it goes
 const SMOOTH := 0.06             ## a frame under this many seconds counts as smooth
 const FADE := 0.3
 
+static var _last := -1           ## the picture shown last time, so the next one differs
+
 var _root: Control
+var _pic: TextureRect
 var _ring: _Ring
 var _shown := 0.0
 var _calm := 0.0
@@ -31,11 +42,21 @@ func _ready() -> void:
 func show_now() -> void:
 	if _root == null:
 		_build()
+	_pic.texture = load(PICTURES[_next_picture()])
 	_shown = 0.0
 	_calm = 0.0
 	_fading = false
 	_root.modulate.a = 1.0
 	visible = true
+
+
+## Any picture but the one shown last time.
+static func _next_picture() -> int:
+	var i := randi() % PICTURES.size()
+	if i == _last:
+		i = (i + 1 + randi() % (PICTURES.size() - 1)) % PICTURES.size()
+	_last = i
+	return i
 
 
 func _build() -> void:
@@ -47,12 +68,11 @@ func _build() -> void:
 	bg.color = HudStyle.SCRIM
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
-	var pic := TextureRect.new()
-	pic.texture = load(PICTURE)
-	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_root.add_child(pic)
+	_pic = TextureRect.new()
+	_pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_root.add_child(_pic)
 	# A shade rising from the bottom, so the word and the ring read on the picture.
 	var shade := TextureRect.new()
 	var grad := GradientTexture2D.new()
