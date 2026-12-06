@@ -114,6 +114,10 @@ brew install rust        # once
 tools/build-gdble.sh     # clones, builds, installs addons/gdble/libgdble.macos.arm64.dylib
 ```
 
+On Linux the same script installs `addons/gdble/libgdble.linux.x86_64.so` (it needs
+`libdbus-1-dev` and `pkg-config` beside Rust). With that file in place, `tools/release.sh`
+also exports the "Linux" preset to `build/Groove-<version>-linux-x86_64.zip`.
+
 The Windows, Linux, and Android binaries in `addons/gdble/` are still the 0.5.5 release
 and must be rebuilt the same way when those platforms are tackled. It is the only native
 code in the project and is only referenced from `devices/ble/ble_adapter.gd`. Everything
