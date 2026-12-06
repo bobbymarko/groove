@@ -12,7 +12,7 @@ func test_auth_header_is_basic_api_key() -> void:
 
 
 func test_upload_url_encodes_query() -> void:
-	var url := IntervalsConnector.upload_url("Cadence: Corner Exit", "Ride · 200 W")
+	var url := IntervalsConnector.upload_url("Cadence: Corner Exit", "Ride: 200 W")
 	assert_true(url.begins_with("https://intervals.icu/api/v1/athlete/0/activities?name="))
 	assert_true(not (" " in url))
 	assert_true("Corner" in url)

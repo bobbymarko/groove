@@ -62,7 +62,7 @@ func _on_bpm(b: int) -> void:
 
 func _refresh() -> void:
 	if Devices.adapter_ready():
-		_adapter_l.text = "Bluetooth ready" + ("  ·  scanning…" if Devices.is_scanning() else "")
+		_adapter_l.text = "Bluetooth ready" + ("      scanning…" if Devices.is_scanning() else "")
 	else:
 		_adapter_l.text = "Bluetooth: " + (Devices.adapter_error() if Devices.adapter_error() != "" else "starting…")
 	_scan_btn.text = "Stop scan" if Devices.is_scanning() else "Scan"
@@ -100,7 +100,7 @@ func _on_device_found(info: Dictionary) -> void:
 	if (name == "" or name == "<null>") and role == "":
 		return
 	var label := "%s   %d dBm%s" % [name if name != "" and name != "<null>" else "(unnamed)", info.rssi,
-		("   · remembered " + role.replace("_", " ")) if role != "" else ""]
+		("      remembered " + role.replace("_", " ")) if role != "" else ""]
 	var i := _addresses.find(addr)
 	if i >= 0:
 		_list.set_item_text(i, label)

@@ -125,7 +125,7 @@ func _build(v: VBoxContainer) -> void:
 		if w == null:
 			continue
 		_workout_files.append(f)
-		_workout_pick.add_item("%s  ·  %s" % [w.name, WorkoutSummary.duration(w.total_duration())])
+		_workout_pick.add_item("%s      %s" % [w.name, WorkoutSummary.duration(w.total_duration())])
 	wrow.visible = not _free
 	time_of_day_row(v)
 

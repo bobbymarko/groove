@@ -46,7 +46,7 @@ static func rows(w: Workout, ftp: int) -> Array[Dictionary]:
 				else:
 					text = "%s @ %dw" % [duration(s.duration), int(round(s.power_low * ftp))]
 		if s.cadence > 0:
-			text += " · %drpm" % s.cadence
+			text += "   %drpm" % s.cadence
 		out.append({"kind": "single", "first": i, "last": i, "text": text, "peak": s.peak(), "has_target": s.has_target(), "rpm": s.cadence})
 		i += 1
 	return out

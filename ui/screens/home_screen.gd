@@ -411,7 +411,7 @@ func _refresh_devices() -> void:
 	var h := Devices.heart_rate
 	if h != null and not (h is SimulatedHeartRate):
 		parts.append("%s %s" % [h.display_name(), "connected" if h.is_device_connected() else "reconnecting…"])
-	_devices_l.text = "  ·  ".join(parts)
+	_devices_l.text = "      ".join(parts)
 
 
 ## A journal without an end line means the app died mid-ride. Finalize it so
@@ -660,18 +660,14 @@ func open_licenses() -> void:
 		var text := FileAccess.get_file_as_string(f) if FileAccess.file_exists(f) else "(%s missing)" % f.get_file()
 		var card := HudStyle.section(body, "Groove" if f.ends_with("LICENSE") else "Third-party")
 		text = text.replace("# Licences\n\n", "").replace("## Third-party\n", "")
-		# Hard-wrapped lines join into paragraphs; "- " lines become bulleted rows with a hanging indent.
+		# Hard-wrapped lines join into paragraphs; "- " lines become lines of their own (no bullets).
 		for para in text.split("\n\n"):
 			para = para.strip_edges()
 			if para == "":
 				continue
 			if para.begins_with("- "):
-				for item in para.split("\n"):
-					var row := HBoxContainer.new()
-					row.add_theme_constant_override("separation", 8)
-					card.add_child(row)
-					HudStyle.label(row, "•", 13, 700, HudStyle.CYAN).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-					var il := HudStyle.label(row, item.trim_prefix("- ").strip_edges(), 13, 500, HudStyle.TEXT_DIM)
+				for item in para.split("\n"):        # list items: no bullet glyph, each its own line with room around it
+					var il := HudStyle.label(card, item.trim_prefix("- ").strip_edges(), 13, 500, HudStyle.TEXT_DIM)
 					il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 					il.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			else:

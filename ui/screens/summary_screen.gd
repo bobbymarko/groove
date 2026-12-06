@@ -51,7 +51,7 @@ func _build_ui() -> void:
 	HudStyle.section_label(title_box, "Ride complete" if _ride.completed else "Ride ended", 12, HudStyle.CYAN if _ride.completed else HudStyle.ORANGE, 800)
 	HudStyle.label(title_box, str(meta.get("workout", "Ride")), 34, 900)
 	var when := Time.get_datetime_string_from_unix_time(int(meta.get("started_at", 0)), true).left(16)
-	HudStyle.label(title_box, "%s   ·   FTP %d W" % [when, ftp], 13, 500, HudStyle.TEXT_DIM)
+	HudStyle.label(title_box, "%s      FTP %d W" % [when, ftp], 13, 500, HudStyle.TEXT_DIM)
 	var spotted := WildSpecies.spotted_line(App.last_ride_spotted)
 	if spotted != "":
 		HudStyle.label(title_box, spotted, 13, 500, HudStyle.TEXT_DIM)

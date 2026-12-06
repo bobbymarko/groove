@@ -177,7 +177,7 @@ func _process(delta: float) -> void:
 	if _fps_l.visible:      # live while paused too, so a view can be compared standing still
 		_fps_l.text = "%d fps  %.1f ms" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0]
 		if _scene.real:   # what the frame time is buying: the render scale (the automatic render scale moves it)
-			_fps_l.text += "  ·  %d%%" % roundi(_scene.real.render_scale() * 100.0)
+			_fps_l.text += "    %d%%" % roundi(_scene.real.render_scale() * 100.0)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -273,7 +273,7 @@ func _refresh_connection() -> void:
 		problems.append("%s disconnected, reconnecting…" % _trainer.display_name())
 	if _hr != null and not _hr.is_device_connected():
 		problems.append("%s disconnected, reconnecting…" % _hr.display_name())
-	_conn_l.text = "  ·  ".join(problems) + ("   Open Devices" if not problems.is_empty() else "")
+	_conn_l.text = "      ".join(problems) + ("   Open Devices" if not problems.is_empty() else "")
 	_conn_l.visible = not problems.is_empty()
 
 
@@ -326,7 +326,7 @@ func _on_segment(i: int, s: WorkoutSegment) -> void:
 	_prev_segment_kind = s.kind
 	_block_name_l.text = HudStyle.caps(_block_title(s))
 	_block_dur_l.text = HudStyle.caps("FOR %s" % HudStyle.duration(s.duration))
-	_segment.text = s.label() + ("  ·  %d rpm" % s.cadence if s.cadence > 0 else "")
+	_segment.text = s.label() + ("    %d rpm" % s.cadence if s.cadence > 0 else "")
 	_cadence_target = s.cadence
 	_block_rpm_l.text = HudStyle.caps("AT %d RPM" % s.cadence) if s.cadence > 0 else ""
 	_block_rpm_l.visible = s.cadence > 0
@@ -423,7 +423,7 @@ func _on_finished(completed: bool) -> void:
 		for p in _power_samples:
 			sum += p
 		avg = int(float(sum) / _power_samples.size())
-	_coach.say("%s  ·  avg %d W  ·  %d kJ" % [
+	_coach.say("%s    avg %d W    %d kJ" % [
 		"Workout complete" if completed else "Ended early", avg, int(_total_kj)], 0.0)
 	_start_btn.disabled = true
 	_block_name_l.text = HudStyle.caps("DONE")

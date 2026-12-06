@@ -46,7 +46,7 @@ static func _row(list: Control, r: Dictionary, sheet: SideSheet) -> void:
 	h.add_child(left)
 	var name_l := HudStyle.label(left, str(r.meta.get("workout", "Ride")), 16, 700)
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	HudStyle.label(left, _when(r) + ("" if r.finished else "   ·   unfinished"), 12, 500, HudStyle.TEXT_DIM)
+	HudStyle.label(left, _when(r) + ("" if r.finished else "      unfinished"), 12, 500, HudStyle.TEXT_DIM)
 	var mins := HudStyle.label(h, "%d min" % (int(r.samples) / 60), 18, 900)
 	mins.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.gui_input.connect(func(e: InputEvent) -> void:
@@ -67,7 +67,7 @@ static func open_ride(sheet: SideSheet, r: Dictionary) -> void:
 	var ftp := int(r.meta.get("ftp", App.ftp))
 	var m := RideMetrics.compute(r.trace, ftp)
 	var state := "Completed" if r.completed else ("Ended early" if r.finished else "Unfinished")
-	HudStyle.label(v, "%s   ·   %s   ·   FTP %d W" % [_when(r), state, ftp], 13, 500, HudStyle.TEXT_DIM)
+	HudStyle.label(v, "%s      %s      FTP %d W" % [_when(r), state, ftp], 13, 500, HudStyle.TEXT_DIM)
 
 	var trace := RideTrace.new()
 	trace.custom_minimum_size.y = 140
@@ -108,7 +108,7 @@ static func open_ride(sheet: SideSheet, r: Dictionary) -> void:
 
 	var shots := _screenshots(fit)
 	if not shots.is_empty():
-		HudStyle.label(v, "Screenshots  ·  add these to the activity in the Strava app", 12, 500, HudStyle.TEXT_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		HudStyle.label(v, "Add these to the activity in the Strava app", 12, 500, HudStyle.TEXT_DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var strip := HBoxContainer.new()
 		strip.add_theme_constant_override("separation", 8)
 		v.add_child(strip)
@@ -148,11 +148,11 @@ static func _fill_sharing(body: VBoxContainer, r: Dictionary) -> void:
 		var status := str(job.get("status", ""))
 		if status == "done" or status == "uploading" or status == "pending":
 			var text: String = {"done": "uploaded", "uploading": "uploading…", "pending": "waiting to upload"}[status]
-			var l := HudStyle.label(body, "%s   ·   %s" % [c.display_name(), text], 13, 500, HudStyle.OK_GREEN if status == "done" else HudStyle.TEXT_DIM)
+			var l := HudStyle.label(body, "%s      %s" % [c.display_name(), text], 13, 500, HudStyle.OK_GREEN if status == "done" else HudStyle.TEXT_DIM)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			continue
 		var cb := CheckBox.new()
-		cb.text = "Post to %s" % c.display_name() + (("   ·   last try failed: %s" % str(job.get("last_error", ""))) if status == "failed" else "")
+		cb.text = "Post to %s" % c.display_name() + (("      last try failed: %s" % str(job.get("last_error", ""))) if status == "failed" else "")
 		cb.button_pressed = true
 		cb.add_theme_font_override("font", HudStyle.font(500))
 		cb.add_theme_font_size_override("font_size", HudStyle.ui_size(13))
@@ -177,7 +177,7 @@ static func _fill_sharing(body: VBoxContainer, r: Dictionary) -> void:
 
 static func _description(r: Dictionary) -> String:
 	var m := RideMetrics.compute(r.trace, int(r.meta.get("ftp", App.ftp)))
-	return "Ride · %d W avg · NP %d W · %d kJ · TSS %d" % [int(m.avg_power), int(m.normalized_power), int(m.kj), int(round(float(m.tss)))]
+	return "Ride: %d W avg, NP %d W, %d kJ, TSS %d" % [int(m.avg_power), int(m.normalized_power), int(m.kj), int(round(float(m.tss)))]
 
 
 static func _screenshots(fit: String) -> Array[String]:

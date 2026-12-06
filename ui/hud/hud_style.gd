@@ -550,7 +550,7 @@ static func block_row(parent: Control, g: Dictionary, big := 26, small := 16, bg
 
 
 static func rpm_suffix(rpm: int) -> String:
-	return " · %drpm" % rpm if rpm > 0 else ""
+	return "   %drpm" % rpm if rpm > 0 else ""
 
 
 ## How far off a cadence target still counts as on it (rpm either side).

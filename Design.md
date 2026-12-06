@@ -9,11 +9,12 @@ The realistic look is the default everywhere, rides and menus alike (Bob, 2026-1
 
 ## Copy
 As few words as the screen needs, and no more (Bob, 2026-12-05). Before adding any text, ask whether the control already says it; if it does, leave the text out.
-- No caption on a control whose options name themselves (Live · Morning · Noon · Sunset · Night needs no "Time of day").
+- No caption on a control whose options name themselves (Live, Morning, Noon, Sunset, Night needs no "Time of day").
 - No helper or explanatory lines under or beside controls. If something truly needs explaining, prefer a clearer option name over a sentence.
 - Labels are a word or two; buttons are a verb or a noun; titles are short.
 - Status and empty states: one short line, only when the user would otherwise be stuck.
 - Cut adjectives, repetition and anything a user learns after one use.
+- Never separator dots or bullets (`·`, `•`) between bits of text or in lists (Bob, 2026-12-05). Set the bits apart with space: a wider gap in a line, their own line in a list. No filler in their place either.
 
 ## Colour tokens
 | Token | Hex | Use |

@@ -75,7 +75,7 @@ func _show() -> void:
 	var img := Image.load_from_file(ProjectSettings.globalize_path(_paths[_index]))
 	if img:
 		_image.texture = ImageTexture.create_from_image(img)
-	_caption.text = "%s   ·   %d / %d" % [_paths[_index].get_file(), _index + 1, _paths.size()]
+	_caption.text = "%s      %d / %d" % [_paths[_index].get_file(), _index + 1, _paths.size()]
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

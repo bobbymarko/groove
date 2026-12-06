@@ -158,7 +158,7 @@ func test_cadence_targets_and_ranges() -> void:
 	assert_eq(w.segments[4].cadence, 90)
 	assert_eq(w.segments[5].cadence, 0)
 	var rows := WorkoutSummary.rows(w, 200)
-	assert_true(str(rows[0].text).ends_with("· 95rpm"), "row text: %s" % rows[0].text)
+	assert_true(str(rows[0].text).ends_with("   95rpm"), "row text: %s" % rows[0].text)
 	assert_eq(int(rows[2].on_rpm), 110)
 	assert_eq(int(rows[2].off_rpm), 85)
 	assert_false(str(rows[4].text).contains("rpm"))
