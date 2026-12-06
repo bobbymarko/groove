@@ -15,6 +15,9 @@ var _speaker: Node
 var _asked_at := 0
 var _loading_since := 0
 var _pending := ""          ## a note that arrived before the model was ready
+var _frames: Array[float] = []   ## spike: recent frame times, ms
+var _during: Array[float] = []   ## spike: frame times while speaking
+var _speaking := false
 
 
 static func available() -> bool:
@@ -30,6 +33,7 @@ func _ready() -> void:
 	_speaker.connect("loaded", _on_loaded)
 	_speaker.connect("load_failed", func(m: String) -> void: print("[voice] load failed: %s" % m))
 	_speaker.connect("started", func() -> void: print("[voice] first audio %d ms after the note" % (Time.get_ticks_msec() - _asked_at)))
+	_speaker.connect("finished", _report_frames)
 	_speaker.connect("error", func(m: String) -> void: print("[voice] error: %s" % m))
 	_loading_since = Time.get_ticks_msec()
 	_speaker.call("load_model")
@@ -51,8 +55,32 @@ func say(text: String) -> void:
 		return
 	_asked_at = Time.get_ticks_msec()
 	_speaker.call("speak", text)
+	_during.clear()
+	_speaking = true
 
 
 func stop() -> void:
 	if _speaker:
 		_speaker.call("stop")
+
+
+func _process(delta: float) -> void:
+	(_during if _speaking else _frames).append(delta * 1000.0)
+	if _frames.size() > 240:
+		_frames.pop_front()
+
+
+func _report_frames() -> void:
+	_speaking = false
+	print("[voice] frames before: %s   while speaking: %s" % [_stats(_frames), _stats(_during)])
+
+
+static func _stats(a: Array[float]) -> String:
+	if a.is_empty():
+		return "none"
+	var s := a.duplicate()
+	s.sort()
+	var sum := 0.0
+	for v in s:
+		sum += v
+	return "avg %.1f ms  p95 %.1f ms  max %.1f ms (%d frames)" % [sum / s.size(), s[int(s.size() * 0.95)], s[-1], s.size()]

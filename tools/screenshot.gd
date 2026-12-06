@@ -255,6 +255,26 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 		runner.time_scale = 60.0
 		var rs: RideScene = scene.get_node("RideScene")
 		rs.time_scale = 60.0
+		if OS.get_cmdline_user_args().has("voicetest"):
+			# Coach voice spike: real time; after a warm-up, 5 s silent then 5 s speaking, four times.
+			runner.time_scale = 1.0
+			rs.time_scale = 1.0
+			runner.toggle_pause()
+			var voice: CoachVoice = scene.get_node("CoachVoice")
+			for f in 600:
+				await process_frame
+			var lines := ["Rep 2 — strong and smooth, full recovery earns the next one.", "Three minutes at 263 watts. Hold 95 rpm and breathe.", "Wednesday = Zwift intensity. Easy build to open the legs.", "Last rep. Empty the tank, then spin it out."]
+			for line in lines:
+				var quiet: Array[float] = []
+				for f in 300:
+					await process_frame
+					quiet.append(get_root().get_process_delta_time() * 1000.0)
+				voice.say(line)
+				var talk: Array[float] = []
+				for f in 300:
+					await process_frame
+					talk.append(get_root().get_process_delta_time() * 1000.0)
+				print("[voicetest] silent %s   speaking %s" % [CoachVoice._stats(quiet), CoachVoice._stats(talk)])
 		if OS.get_cmdline_user_args().has("simstart"):
 			# Bob's flow: the simulator has reported before Start is pressed; real time.
 			runner.time_scale = 1.0
