@@ -75,8 +75,11 @@ jobs:
       - name: Check that the KleidiAI kernels are in the build
         if: matrix.platform == 'macos'
         run: |
-          out="phonon/target/aarch64-apple-darwin/release/build/xn-*/output"
-          grep -qs "cargo:rustc-cfg=xn_kai" $out || { grep -hs "kai:" $out; echo "::error::the KleidiAI kernels did not build"; exit 1; }
+          # In the library itself: where cargo keeps build-script output changes between versions.
+          nm phonon/target/aarch64-apple-darwin/release/libphonon_godot.dylib > syms.txt
+          grep -q "_kai_.*_sme2_mopa" syms.txt && exit 0
+          find phonon/target -path '*xn-*' -name output -exec grep -H "kai" {} + || true
+          echo "::error::the KleidiAI kernels did not build"; exit 1
       - name: Name it for addons/phonon
         run: |
           set -euo pipefail
