@@ -2,10 +2,10 @@
 # Apache-2.0) for the coach's voice at the commit tools/build-phonon.sh pins:
 # one universal macOS library (Apple silicon and Intel), Linux x86_64 and
 # Windows x86_64, with the same settings as Gradium's own CI, plus the
-# third-party notices for every crate compiled in. The assembled addons/phonon
-# comes back as the `phonon-addon` artifact; tools/fetch-phonon-ci.sh puts it in
-# place. Manual only: it runs when started from the Actions tab (or when this
-# file changes), never on ordinary pushes.
+# third-party notices for every crate compiled in. Our patches in tools/phonon go
+# on top. The assembled addons/phonon comes back as the `phonon-addon` artifact;
+# tools/fetch-phonon-ci.sh puts it in place. Manual only: it runs when started
+# from the Actions tab (or when this file or a patch changes), never on ordinary pushes.
 name: Phonon libraries
 
 on:
@@ -17,6 +17,7 @@ on:
   push:
     paths:
       - .github/workflows/phonon.yml
+      - tools/phonon/**
 
 permissions:
   contents: read
@@ -51,10 +52,16 @@ jobs:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: groove
+          sparse-checkout: tools/phonon
       - name: Source
         run: |
           git clone -q "$PHONON_REPO" phonon
           git -C phonon checkout -q "$PHONON_COMMIT"
+          # Our patches on top (tools/phonon/*.patch), e.g. keeping the library loaded until exit.
+          for p in groove/tools/phonon/*.patch; do echo "$p"; git -C phonon apply "$PWD/$p"; done
       # The image's default Xcode (16) cannot build the SME2 KleidiAI kernels; the newest one can.
       - name: Newest Xcode
         if: matrix.platform == 'macos'
@@ -131,6 +138,10 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: groove
+          sparse-checkout: tools/phonon
       - name: Source
         run: |
           git clone -q "$PHONON_REPO" phonon
@@ -148,7 +159,7 @@ jobs:
             cp "parts/lib-$p"/* "addon/phonon/bin/$p/"
           done
           cp parts/notices/THIRD_PARTY_NOTICES.md addon/phonon/
-          echo "phonon-godot $(git -C phonon rev-parse HEAD) ($(git -C phonon log -1 --format=%cs))" > addon/phonon/BUILD.txt
+          echo "phonon-godot $(git -C phonon rev-parse HEAD) ($(git -C phonon log -1 --format=%cs)) with $(cd groove/tools/phonon && ls *.patch | tr '\n' ' ')" > addon/phonon/BUILD.txt
           # Every library the .gdextension file names must be there.
           grep -o 'res://addons/phonon/bin/[^"]*' addon/phonon/phonon.gdextension | sort -u |
             while read -r path; do test -f "addon/${path#res://addons/}" || { echo "::error::missing $path"; exit 1; }; done
