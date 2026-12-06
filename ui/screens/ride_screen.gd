@@ -72,6 +72,7 @@ var _elev_gain := 0.0
 var _last_h := NAN
 var _controls: HBoxContainer
 var _coach: CoachDialog
+var _voice: CoachVoice               ## reads the coach's notes aloud (spike: when the Phonon extension is installed)
 var _hud_root: MarginContainer
 var _groove: GrooveHud               ## the Groove HUD (the default); null with the Zwift-style panels
 const GROOVE_HEIGHT := 84.0          # the plan strip along the bottom edge
@@ -433,6 +434,7 @@ func _on_target(w: int) -> void:
 
 func _on_text(msg: String) -> void:
 	_coach.say(msg)
+	_voice.say(msg)
 
 
 func _on_state(s: WorkoutRunner.State) -> void:
@@ -730,6 +732,9 @@ func _build_ui() -> void:
 	_coach.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	centre.add_child(_coach)
 	_message = _coach.label
+	_voice = CoachVoice.new()
+	_voice.name = "CoachVoice"
+	add_child(_voice)
 
 	# ---- controls just above the plan graph: hidden while riding, shown when the mouse moves ----
 	var bar := HBoxContainer.new()
