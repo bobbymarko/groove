@@ -53,6 +53,8 @@ jobs:
       run:
         shell: bash
     steps:
+      # Windows' git turns line endings to CRLF on checkout, and the patches would not apply.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           path: groove
