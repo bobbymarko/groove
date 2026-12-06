@@ -1,7 +1,8 @@
 # Counts how often the released Windows build crashes as it quits (issue #9), with
 # both GDExtensions, with only one of them and with neither, so the cause can be
-# narrowed down without a Windows machine. Each run starts the game headless,
-# lets it run a number of frames and quits. Manual only (Actions tab).
+# narrowed down without a Windows machine. Each run starts the game (headless or
+# in a window drawn on the runner's software renderer), lets it run a number of
+# frames and quits. Manual only (Actions tab).
 name: Quit crash (Windows)
 
 on:
@@ -16,6 +17,9 @@ on:
       frames:
         description: frames before quitting
         default: '300'
+      display:
+        description: "headless, angle (a window drawn by ANGLE on Windows' software renderer) or d3d12"
+        default: angle
 
 permissions:
   contents: read
@@ -52,12 +56,17 @@ jobs:
           crashed=0; codes=""
           for i in $(seq 1 ${{ inputs.runs }}); do
             code=0
-            timeout 180 ./Groove.exe --headless --quit-after ${{ inputs.frames }} > "run$i.log" 2>&1 || code=$?
+            case "${{ inputs.display }}" in
+              headless) args=(--headless) ;;
+              angle) args=(--rendering-driver opengl3_angle --rendering-method gl_compatibility) ;;
+              *) args=(--rendering-driver "${{ inputs.display }}") ;;
+            esac
+            timeout 300 ./Groove.exe "${args[@]}" --quit-after ${{ inputs.frames }} > "run$i.log" 2>&1 || code=$?
             codes="$codes $code"
             if [ "$code" != 0 ]; then crashed=$((crashed + 1)); echo "run $i: exit $code"; tail -5 "run$i.log"; fi
           done
           echo "exit codes:$codes"
-          printf '| Setup | Quits | Crashed |\n|---|---|---|\n| %s | %s | %s |\n' "${{ matrix.setup }}" "${{ inputs.runs }}" "$crashed" >> "$GITHUB_STEP_SUMMARY"
+          printf '| Setup | Display | Quits | Crashed |\n|---|---|---|---|\n| %s | %s | %s | %s |\n' "${{ matrix.setup }}" "${{ inputs.display }}" "${{ inputs.runs }}" "$crashed" >> "$GITHUB_STEP_SUMMARY"
           echo "${{ matrix.setup }}: $crashed of ${{ inputs.runs }} crashed"
       - uses: actions/upload-artifact@v4
         if: always()
