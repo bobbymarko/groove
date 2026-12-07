@@ -325,6 +325,8 @@ func _cleanup_previous() -> void:
 	if DirAccess.dir_exists_absolute(unpacked) and OS.get_name() == "macOS":
 		OS.execute("/bin/rm", ["-rf", unpacked])
 	# The last update's installer (it may still be closing: then next time).
+	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(UPDATES_DIR)):
+		return                       # never updated from inside the game: listing a missing folder is an error
 	for f in DirAccess.get_files_at(UPDATES_DIR):
 		if f.ends_with(".exe"):
 			DirAccess.remove_absolute(UPDATES_DIR.path_join(f))
