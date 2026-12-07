@@ -167,6 +167,8 @@ func _intro() -> void:
 	tw.tween_property(_fade, "color:a", 0.0, 1.4).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
 	tw.tween_callback(func() -> void: _fade.visible = false)
 	tw.tween_property(_hud_root, "modulate:a", 1.0, 0.45).set_ease(Tween.EASE_OUT)
+	if _intro_panels.is_empty():
+		return                       # no top panels in this look: a tween with nothing in it is an error
 	var slide := create_tween().set_parallel(true)
 	for i in _intro_panels.size():
 		slide.tween_property(_intro_panels[i], "position:y", _intro_panels[i].position.y + 28.0, 0.5) \
