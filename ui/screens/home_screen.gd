@@ -32,6 +32,11 @@ func _ready() -> void:
 	Devices.status.connect(func(_s: String) -> void: _refresh_devices())
 	_refresh_devices()
 	_recover_unfinished()
+	# A first start (no guide seen, no rides yet): the guide, once.
+	if not App.guide_seen and App.list_rides().is_empty() and not App.dry_run:
+		App.guide_seen = true
+		App.save_settings()
+		open_guide.call_deferred()
 	Sync.calendar.updated.connect(_refresh_cards)
 	App.route_scenery_ready.connect(func(_p: String) -> void: _refresh_cards())
 	Sync.calendar.refresh_if_stale()
@@ -555,6 +560,7 @@ func _build_ui() -> void:
 	head.add_child(title)
 	_devices_l = HudStyle.label(head, "", 13, 500, HudStyle.TEXT_DIM)
 	_devices_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_nav_button(head, "bike", "How to ride", open_guide)
 	_nav_button(head, "bluetooth", "Devices", open_devices)   # beside the device status text
 	_nav_button(head, "history", "Rides", open_rides)
 	_nav_button(head, "gear", "Settings", open_settings)
@@ -724,6 +730,11 @@ func open_devices() -> void:
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(p)
 	_side.show_content(v)
+
+
+## How to ride: pairing the trainer, then riding a workout (GuidePanel).
+func open_guide() -> void:
+	GuidePanel.open_in(_side, self)
 
 
 func open_rides() -> void:
