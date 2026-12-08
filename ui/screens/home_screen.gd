@@ -732,9 +732,17 @@ func open_devices() -> void:
 	_side.show_content(v)
 
 
-## How to ride: pairing the trainer, then riding a workout (GuidePanel).
+## How to ride: the coach shows pairing the trainer, riding, and Settings (CoachGuide).
 func open_guide() -> void:
-	GuidePanel.open_in(_side, self)
+	CoachGuide.start(self)
+
+
+## The Library's first workout card (else the Library), for the coach's guide to point at.
+func guide_library() -> Control:
+	if _grids.is_empty():
+		return null
+	var lib := _grids[0]
+	return (lib.get_child(1) if lib.get_child_count() > 1 else lib) as Control
 
 
 func open_rides() -> void:

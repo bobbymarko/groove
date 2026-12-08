@@ -130,6 +130,17 @@ func say(text: String, hold_seconds: float = HOLD_SECONDS) -> void:
 	modulate.a = 1.0
 
 
+## Still typing the line out.
+func is_typing() -> bool:
+	return not subtitle and visible and label.visible_characters < _full_text.length() and label.visible_characters != -1
+
+
+## Show the whole line now.
+func finish_typing() -> void:
+	_time = maxf(_time, _full_text.length() / CHARS_PER_SECOND)
+	label.visible_characters = -1
+
+
 func dismiss() -> void:
 	_hold_forever = false
 	_hold_until = 0.0
