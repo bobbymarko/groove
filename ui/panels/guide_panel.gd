@@ -3,6 +3,7 @@ extends RefCounted
 ## "How to ride" in a side sheet: pairing the trainer, then riding a workout,
 ## step by step, with buttons that open the sheet each step talks about.
 ## Opens by itself on a first start (no rides yet), and from Home's How to ride.
+## It ends with a tour of Settings: where each thing is and what it does.
 
 ## Keys during a ride, as RideScreen._unhandled_key_input reads them.
 const KEYS := [
@@ -15,6 +16,27 @@ const KEYS := [
 	["D", "Devices, without leaving the ride"],
 	["Esc", "End the ride early (it is still saved)"],
 	["F11", "Full screen on or off"],
+]
+
+## The Settings tour: each tab, then each thing on it and what it does.
+const SETTINGS := [
+	["Rider & sync", [
+		["FTP", "Your power for about an hour (step 3). Every workout's targets are a share of it."],
+		["Weight", "Your weight, in kg or lbs. It decides how fast you go, and how much hills slow you down."],
+		["Auto-pause", "On: the workout starts when you pedal and pauses when you stop. Off: only the Start and Pause buttons do."],
+		["Coach voice", "Download the voice once, then the coach reads its notes out loud. Pick a voice and how loud it is, or turn Read aloud off."],
+		["intervals.icu", "Paste your API key from intervals.icu, and the workouts planned for the next five days show on the home screen."],
+		["Strava", "Connect your Strava account to post finished rides. It needs a free Strava API app of your own: the text above the boxes says how."],
+		["About", "Which version of Groove you have. Check now looks for a newer one."],
+	]],
+	["Look", [
+		["Look", "How the world is drawn: Realistic, Smooth or Pixel."],
+		["Quality", "Realistic only. Pick Low if rides stutter, High if your computer is fast. It changes from the next ride."],
+		["Time of day", "Live follows your clock, or keep it at morning, noon, sunset or night."],
+		["Ride HUD", "How the numbers are laid out during a ride: Groove's own, or like Zwift's."],
+		["FPS readout", "Shows how many pictures a second the game draws, in the corner, to check it runs smoothly."],
+		["Scene tuning", "Sliders for the sun, shadows and fog, for the Smooth and Pixel looks. Reset puts them back."],
+	]],
 ]
 
 
@@ -35,6 +57,9 @@ static func open_in(sheet: SideSheet, home: Node) -> void:
 	body.add_theme_constant_override("separation", 12)
 	scroll.add_child(body)
 	fill(body, home)
+	var end := Control.new()             # room below the last line, so the fade never covers it
+	end.custom_minimum_size.y = 72
+	body.add_child(end)
 	sheet.show_content(v)
 
 
@@ -61,20 +86,24 @@ static func fill(body: VBoxContainer, home: Node) -> void:
 	_para(s, "The workout starts as soon as you pedal, and pauses by itself when you stop.")
 	_para(s, "With ERG on, the trainer sets the resistance for you: keep your legs turning at a steady speed and it holds the target watts, whatever gear you are in. Turn ERG off to change the resistance with your gears yourself.")
 	_para(s, "The coach tells you what is coming. Move the mouse to show the buttons: Start, Skip, ERG, Devices, End and Home.")
-	var keys := GridContainer.new()
-	keys.columns = 2
-	keys.add_theme_constant_override("h_separation", 18)
-	keys.add_theme_constant_override("v_separation", 4)
-	s.add_child(keys)
-	for k in KEYS:
-		HudStyle.label(keys, str(k[0]), 13, 700, HudStyle.CYAN)
-		var d := HudStyle.label(keys, str(k[1]), 13, 500, HudStyle.TEXT_DIM)
-		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pairs(s, KEYS)
 
 	s = _step(body, "6   After the ride")
 	_para(s, "The summary shows your time, watts, heart rate and how hard it was. Every ride is kept under Rides on the home screen.")
 	_para(s, "To post rides to Strava or intervals.icu, connect them in Settings.", true)
+
+	s = _step(body, "7   A tour of Settings", "Open Settings", func() -> void: home.call("open_settings"))
+	_para(s, "Settings is the button at the top right of the home screen. It has two tabs along the top; this is what is on each, from the top down.")
+	for i in SETTINGS.size():
+		var tab: Array = SETTINGS[i]
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 10)
+		s.add_child(head)
+		var t := HudStyle.label(head, "The %s tab" % tab[0], 15, 700)
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		HudStyle.button(head, "Show me", 12, _open_settings_tab.bind(home, i))
+		_pairs(s, tab[1])
 
 
 static func _step(parent: Control, title: String, action_text := "", action := Callable()) -> VBoxContainer:
@@ -85,3 +114,25 @@ static func _para(parent: Control, text: String, dim := false) -> void:
 	var l := HudStyle.label(parent, text, 14, 500, HudStyle.TEXT_DIM if dim else HudStyle.TEXT)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+## Name on the left in cyan, what it does on the right.
+static func _pairs(parent: Control, rows: Array) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 6)
+	parent.add_child(grid)
+	for r in rows:
+		HudStyle.label(grid, str(r[0]), 13, 700, HudStyle.CYAN).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		var d := HudStyle.label(grid, str(r[1]), 13, 500, HudStyle.TEXT_DIM)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+## Settings, on tab `i` (0 Rider & sync, 1 Look).
+static func _open_settings_tab(home: Node, i: int) -> void:
+	home.call("open_settings")
+	var p := home.find_child("SettingsPanel", true, false) as SettingsPanel
+	if p:
+		p.show_page(i)
