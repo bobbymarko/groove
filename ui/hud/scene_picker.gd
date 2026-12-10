@@ -1,29 +1,29 @@
 class_name ScenePicker
 extends Control
-## Where to ride: the world fills the screen, ridden just as it will be on the
-## ride (the rider's look, the chosen hour), and a bar along the bottom picks the
-## scenery (the scenes, then imported routes) and the time of day. Each change
-## shows at once: a new scenery builds its world behind a quick fade, a new time
-## of day relights the one that is there. Back returns to the workout; Ride goes.
-## Left and Right step through the scenery; Esc goes back.
+## Where to ride: a live preview of the world, ridden just as it will be on the
+## ride (the rider's look, the chosen hour), beside a sidebar that picks it: the
+## endless scenery, then imported routes, then the time of day. Each change shows
+## at once: a new choice builds its world behind a quick fade, a new time of day
+## relights the one that is there. Back returns to the workout; Ride goes.
+## Up and Down (or Left and Right) step through the choices; Esc goes back.
 
 const FADE := 0.18            ## s: the world dims before the next one is built
 const SETTLE := 0.45          ## s: the new world streams in under the cover before it shows
 const UNVEIL := 0.5           ## s: and then comes up
 const POWER := 180.0          ## W: how hard the preview rider pedals
-const SHADE := 0.85           ## the dark at the bottom edge, under the bar
-const SHADE_HEIGHT := 320.0   ## px it rises
+const SIDEBAR := 460.0        ## px: the sidebar's width (Home's sheets are wider; this one only lists)
 
 var sheet: WorkoutSheet       ## the workout's sheet, reopened on Back
 var workout: Workout
 var simulator := false
-var _picks: Array[Dictionary] = []   ## {"scene": id} or {"route": path, "data": Route}, in the bar's order
+var _picks: Array[Dictionary] = []   ## {"scene": id} or {"route": path, "data": Route}, in the sidebar's order
+var _rows: Array[PanelContainer] = []   ## each pick's row, in the same order
 var _pick := 0
+var _stage: Control           ## the preview's place, left of the sidebar
 var _scene: RideScene
 var _cover: ColorRect         ## the dark between one world and the next
 var _fit: Label               ## a route's length against the workout's
-var _scenery: HBoxContainer   ## the scenery choices (HudStyle.segmented)
-var _scroll: ScrollContainer  ## which scrolls sideways when they do not all fit
+var _list: ScrollContainer
 var _token := 0               ## the latest world asked for; older builds give way
 var _shown_at := -1.0         ## s since the latest world was built (-1: none yet)
 
@@ -49,13 +49,19 @@ func _ready() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
+	_stage = Control.new()
+	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_stage.offset_right = -SIDEBAR
+	_stage.clip_contents = true
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stage)
 	_cover = ColorRect.new()
 	_cover.color = HudStyle.SCRIM
 	_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_cover)
+	_stage.add_child(_cover)
 	_gather()
-	_build_bar()
+	_build_sidebar()
 	_show(_pick)
 
 
@@ -80,80 +86,113 @@ static func offered(id: String) -> bool:
 	return ScenePreset.ORDER.has(id) and (App.look_mode == "real" or not bool(ScenePreset.get_preset(id).get("real_only", false)))
 
 
-func _build_bar() -> void:
-	# A soft dark rising from the bottom edge, so the glass bar reads over snow and sand too.
-	var shade := Control.new()
-	shade.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	shade.offset_top = -SHADE_HEIGHT
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shade.draw.connect(func() -> void:
-		var w := shade.size.x
-		var h := shade.size.y
-		var clear := Color(HudStyle.SCRIM, 0.0)
-		var mid := Color(HudStyle.SCRIM, SHADE * 0.7)
-		var dark := Color(HudStyle.SCRIM, SHADE)
-		var k := h * 0.45                  # most of the dark is reached by where the bar starts
-		shade.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, k), Vector2(0, k)]),
-			PackedColorArray([clear, clear, mid, mid]))
-		shade.draw_polygon(PackedVector2Array([Vector2(0, k), Vector2(w, k), Vector2(w, h), Vector2(0, h)]),
-			PackedColorArray([mid, mid, dark, dark])))
-	shade.resized.connect(shade.queue_redraw)
-	add_child(shade)
-	var copy := BackBufferCopy.new()     # the glass frosts the world with the shade on it (as SideSheet does)
+## On the right, as Home's sheets are: the choices in a list that scrolls, the
+## time of day, Back and Ride pinned below it.
+func _build_sidebar() -> void:
+	var copy := BackBufferCopy.new()     # the glass frosts the world beside it (as SideSheet does)
 	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
 	add_child(copy)
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	for side in ["left", "right", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
-	add_child(margin)
-	var bar := HudStyle.panel(margin, HudStyle.PANEL, HudStyle.RADIUS, 12)
+	var panel := HudStyle.panel(self, Color(0.004, 0.09, 0.2, 0.98), 0, 22, false)
+	if panel is GlassPanel:
+		var g := panel as GlassPanel
+		g.surface = true
+		g.set_radius(0.0)
+		g.set_edges(true, false, false, false)
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = -SIDEBAR
+	panel.offset_right = 0.0
+	panel.offset_top = 0.0
+	panel.offset_bottom = 0.0
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN   # anything wider grows in from the screen's edge, never off it
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	bar.add_child(v)
-	# The scenery: scenes, then routes. It scrolls sideways when there are more than fit.
-	var scroll := ScrollContainer.new()
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	v.add_child(scroll)
-	var names: Array[String] = []
-	for p in _picks:
-		names.append(str(ScenePreset.get_preset(p.scene).name) if p.has("scene") else (p.data as Route).name)
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 10)
-	scroll.add_child(line)
-	_scenery = HudStyle.segmented(line, names, _pick, _show, 14)
-	scroll.custom_minimum_size.y = 40
-	_scroll = scroll
-	# The time of day, a route's fit, Back and Ride.
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	v.add_child(row)
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+	HudStyle.label(v, "Where to ride", 22, 800)
+	_list = ScrollContainer.new()
+	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_list)
+	var inset := MarginContainer.new()        # keeps the rows clear of the scrollbar
+	inset.add_theme_constant_override("margin_right", 12)
+	inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_child(inset)
+	var items := VBoxContainer.new()
+	items.add_theme_constant_override("separation", 6)
+	inset.add_child(items)
+	HudStyle.section_label(items, "Endless scenery", 13)
+	var routes_started := false
+	for i in _picks.size():
+		var p := _picks[i]
+		if p.has("route") and not routes_started:
+			routes_started = true
+			_routes_head(items)
+		var title := str(ScenePreset.get_preset(p.scene).name) if p.has("scene") else (p.data as Route).name
+		var length := "%s %s" % [App.distance_text((p.data as Route).length), App.distance_unit().to_lower()] if p.has("route") else ""
+		_rows.append(_row(items, title, length, i))
+	if not routes_started:
+		_routes_head(items)
+	HudStyle.button(items, "Import route", 13, func() -> void:
+		_leave()
+		sheet.import_route_requested.emit()).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_fit = HudStyle.label(items, "", 12, 500, HudStyle.TEXT_DIM)
+	_fit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Pinned below the list.
+	HudStyle.section_label(v, "Time of day", 13)
 	var times := Daylight.MODES.keys()
-	HudStyle.segmented(row, Daylight.MODE_NAMES, maxi(times.find(App.time_of_day), 0), func(i: int) -> void:
+	HudStyle.segmented(v, Daylight.MODE_NAMES, maxi(times.find(App.time_of_day), 0), func(i: int) -> void:
 		App.time_of_day = times[i]
 		App.save_settings()
 		if _scene:
-			_scene.set_time_mode(App.time_of_day), 14)
-	_fit = HudStyle.label(row, "", 13, 500, HudStyle.TEXT_DIM)
-	_fit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_fit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_fit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_fit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	HudStyle.button(row, "Import route", 15, func() -> void:
-		_leave()
-		sheet.import_route_requested.emit())
-	HudStyle.button(row, "Back", 15, back)
-	var go := HudStyle.button(row, "Ride", 16, ride, "primary")
-	go.custom_minimum_size.x = 140
+			_scene.set_time_mode(App.time_of_day), 13)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 10)
+	v.add_child(bar)
+	HudStyle.button(bar, "Back", 15, back)
+	var go := HudStyle.button(bar, "Ride", 16, ride, "primary")
+	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	go.custom_minimum_size.y = 44
 
 
-## Show choice `i`: dim the world that is there, let it go, build the next.
+func _routes_head(items: Control) -> void:
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 10
+	items.add_child(gap)
+	HudStyle.section_label(items, "Imported routes", 13)
+
+
+## One choice: its name, and a route's length on the right.
+func _row(list: Control, title: String, length: String, i: int) -> PanelContainer:
+	var row := HudStyle.panel(list, HudStyle.CARD, 10, 10)
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	HudStyle.hover_item(row)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(h)
+	var name_l := HudStyle.label(h, title, 15, 600)
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if length != "":
+		var len_l := HudStyle.label(h, length, 13, 500, HudStyle.TEXT_DIM)
+		len_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and i != _pick:
+			_show(i))
+	return row
+
+
+## Show choice `i`: mark it, dim the world that is there, let it go, build the next.
 func _show(i: int) -> void:
 	_pick = i
+	for k in _rows.size():
+		HudStyle.mark_item(_rows[k], k == i)
 	var p := _picks[i]
 	_fit.text = route_fit(workout, p.data) if p.has("route") else ""
+	_fit.visible = p.has("route")
 	_reveal_pick.call_deferred()
 	_token += 1
 	var token := _token
@@ -183,16 +222,16 @@ func _show(i: int) -> void:
 	s.cadence = 88.0
 	s.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	s.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(s)
-	move_child(s, 1)                  # over the dark ground, under the cover and the bar
+	_stage.add_child(s)
+	_stage.move_child(s, 0)           # under the cover
 	_scene = s
 	_shown_at = 0.0
 
 
-## Scroll the bar so the picked scenery shows.
+## Scroll the list so the picked row shows.
 func _reveal_pick() -> void:
-	if is_instance_valid(_scroll) and _pick < _scenery.get_child_count():
-		_scroll.ensure_control_visible(_scenery.get_child(_pick) as Control)
+	if is_instance_valid(_list) and _pick < _rows.size():
+		_list.ensure_control_visible(_rows[_pick])
 
 
 func _process(delta: float) -> void:
@@ -208,9 +247,10 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	match (e as InputEventKey).keycode:
 		KEY_ESCAPE:
 			back()
-		KEY_LEFT, KEY_RIGHT:
-			var i := wrapi(_pick + (1 if (e as InputEventKey).keycode == KEY_RIGHT else -1), 0, _picks.size())
-			(_scenery.get_child(i) as Button).pressed.emit()   # the bar shows the pick, then _show
+		KEY_UP, KEY_LEFT:
+			_show(wrapi(_pick - 1, 0, _picks.size()))
+		KEY_DOWN, KEY_RIGHT:
+			_show(wrapi(_pick + 1, 0, _picks.size()))
 		_:
 			return
 	get_viewport().set_input_as_handled()
@@ -243,16 +283,15 @@ func _leave() -> void:
 	queue_free()
 
 
-## "~38 km at your pace; the route is 101 km (it carries on round)."
+## "~38 km at your pace", and what happens past the route's end when that is further.
 static func route_fit(w: Workout, r: Route) -> String:
 	var est := WorkoutSummary.estimates(w, App.ftp)
 	var avg_w := float(est.kj) * 1000.0 / maxf(w.total_duration(), 1.0)
 	var km := RidePhysics.steady_speed(maxf(avg_w, 60.0), 0.0, App.weight_kg + App.BIKE_KG,
 		RidePhysics.GRAVEL_CRR, RidePhysics.GRAVEL_CDA) * w.total_duration()
-	var unit := App.distance_unit().to_lower()
-	var text := "~%s %s at your pace; the route is %s %s" % [App.distance_text(km), unit, App.distance_text(r.length), unit]
+	var text := "~%s %s at your pace" % [App.distance_text(km), App.distance_unit().to_lower()]
 	if km > r.length:
 		var g := Geo.for_route(r)
 		var loop := g.to_local(r.latlon_at(0.0)).distance_to(g.to_local(r.latlon_at(r.length))) < 60.0
-		text += " (it carries on round)" if loop else " (you turn back at the end)"
-	return text + "."
+		text += ", carrying on round" if loop else ", turning back at the end"
+	return text
