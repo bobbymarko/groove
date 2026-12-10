@@ -638,6 +638,7 @@ static func row(parent: Control, caption: String, caption_width := 110) -> HBoxC
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	parent.add_child(h)
+	h.set_meta("caption", caption)   # for the coach's guide (SettingsPanel.guide_target)
 	var l := label(h, caption, 13, 500, TEXT_DIM)
 	l.custom_minimum_size.x = caption_width
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER

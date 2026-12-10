@@ -100,27 +100,11 @@ func show_page(i: int) -> void:
 	_tabs.get_child(i).pressed.emit()
 
 
-## A tab's button (0 Rider & sync, 1 Look), for the coach's guide to point at.
-func tab_button(i: int) -> Control:
-	return _tabs.get_child(i) as Control
-
-
-## A setting, for the coach's guide to point at, scrolled into view: the row
-## captioned `what`, or with `card` the card titled `what`. Null when hidden.
-func guide_target(what: String, card := false) -> Control:
-	for n in find_children("*", "Label", true, false):
-		var l := n as Label
-		if l.text.to_lower() != what.to_lower() or not l.is_visible_in_tree():
-			continue
-		var is_caption := l.custom_minimum_size.x == 110.0    # HudStyle.row's caption
-		if card == is_caption:
-			continue
-		var t := l.get_parent() as Control                     # the row
-		if card:
-			t = t.get_parent() as Control                      # the section's box,
-			if not HudStyle.glass:
-				t = t.get_parent() as Control                  # in its card
-		return t
+## The visible row captioned `what` (HudStyle.row), for the coach's guide to point at.
+func guide_target(what: String) -> Control:
+	for n in find_children("*", "HBoxContainer", true, false):
+		if str(n.get_meta("caption", "")) == what and (n as Control).is_visible_in_tree():
+			return n
 	return null
 
 
