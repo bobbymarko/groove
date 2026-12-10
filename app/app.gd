@@ -24,6 +24,7 @@ var time_of_day := "live"      # Daylight.MODES key: live (¼-speed real day), m
 var last_ride_spotted: Dictionary = {}   ## wildlife seen on the last ride (R44): species id -> count
 var last_ride_journal := ""
 var prompt_upload := false   # the summary screen asks about sharing the ride just finished
+var guide_seen := false      # the How to ride guide opened by itself once, on a first start
 var dry_run := false         # tooling: ride without recording, screenshots or uploads
 ## Route rides (R41): the route being ridden (null for an ordinary workout ride),
 ## whether it is a free ride (the trainer follows the real grade) or a workout on
@@ -82,6 +83,7 @@ func _ready() -> void:
 		weight_kg = float(_cfg.get_value("rider", "weight_kg", weight_kg))
 		units = str(_cfg.get_value("rider", "units", units))
 		auto_pause = bool(_cfg.get_value("rider", "auto_pause", auto_pause))
+		guide_seen = bool(_cfg.get_value("app", "guide_seen", guide_seen))
 		route_difficulty = float(_cfg.get_value("rider", "route_difficulty", route_difficulty))
 		look_mode = str(_cfg.get_value("scene", "look_mode", look_mode))
 		if look_mode == "8bit":
@@ -187,6 +189,7 @@ func save_settings() -> void:
 	_cfg.set_value("rider", "weight_kg", weight_kg)
 	_cfg.set_value("rider", "units", units)
 	_cfg.set_value("rider", "auto_pause", auto_pause)
+	_cfg.set_value("app", "guide_seen", guide_seen)
 	_cfg.set_value("rider", "route_difficulty", route_difficulty)
 	_cfg.set_value("scene", "look_mode", look_mode)
 	_cfg.set_value("scene", "real_default", true)
