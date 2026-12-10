@@ -168,10 +168,11 @@ Home-screen render with fake intervals.icu planned workouts (no network):
 tools/shot.sh res://ui/screens/home_screen.tscn build/home_calendar.png calendar
 ```
 
-Scene preset renders and thumbnails (thumbnails live in `assets/images/scenes/`):
+Scene preset renders, and the scene picker (`chosen=` starts it on that scene):
 
 ```bash
-for p in winter summer autumn spring; do tools/shot.sh res://ui/screens/home_screen.tscn build/scene_$p.png scene look=16bit preset=$p; sips -Z 640 build/scene_$p.png --out assets/images/scenes/$p.png; done
+for p in winter summer autumn spring; do tools/shot.sh res://ui/screens/home_screen.tscn build/scene_$p.png scene look=16bit preset=$p; done
+tools/shot.sh res://ui/screens/home_screen.tscn build/picker.png sheet scenes chosen=autumn
 ```
 
 Ultimate Nature Pack models (OBJ, CC0) for the Desert and Birchwood presets:

@@ -197,8 +197,7 @@ func _add_card_menu(card: PanelContainer, w: Workout, path: String) -> void:
 		menu.add_item("Delete", 1)
 		menu.id_pressed.connect(func(id: int) -> void:
 			if id == 0:
-				_sheet.open(w)
-				_sheet.choose_scene(false)
+				_sheet.choose_scene(false, w)
 			else:
 				_confirm_delete(w, path)))
 

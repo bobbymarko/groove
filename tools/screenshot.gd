@@ -200,14 +200,8 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 						root.get_node("App").scene_preset = a.trim_prefix("chosen=")
 						root.get_node("App").ride_route_path = ""
 				scene.get_node("WorkoutSheet").choose_scene(false)
-				# "tab=1": the Routes list.
-				for a in OS.get_cmdline_user_args():
-					if a.begins_with("tab="):
-						for b in scene.get_node("WorkoutSheet").find_children("*", "Button", true, false):
-							if (b as Button).text.to_lower() == ["scenes", "routes"][int(a.trim_prefix("tab="))]:
-								(b as Button).pressed.emit()
-				for i in 30:
-					await process_frame
+				for i in 150:
+					await process_frame          # the picker's world builds and comes up
 		if OS.get_cmdline_user_args().has("unlinked"):
 			root.get_node("Sync").intervals().api_key = ""   # render only; the saved key is untouched
 			root.get_node("Sync").calendar.preview = true
@@ -301,15 +295,12 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 			for i in 90:
 				await process_frame          # the cards cascade in first
 			(sc[0] as ScrollContainer).scroll_vertical = 100000
-	# "pick": open the first library workout's scene picker (home), scrolled to its end.
+	# "pick": open the scene picker (home) for Endurance 60.
 	if OS.get_cmdline_user_args().has("pick") and scene.has_node("WorkoutSheet"):
 		var ws: Node = scene.get_node("WorkoutSheet")
-		ws.open(WorkoutLoader.load_file("res://workouts/endurance_60.zwo", 250))
-		ws.choose_scene(false)
-		for i in 40:
-			await process_frame
-		for sc2 in ws.find_children("*", "ScrollContainer", true, false):
-			(sc2 as ScrollContainer).scroll_vertical = 100000
+		ws.choose_scene(false, WorkoutLoader.load_file("res://workouts/endurance_60.zwo", 250))
+		for i in 150:
+			await process_frame          # the picker's world builds and comes up
 		for i in 10:
 			await process_frame
 	# "route=<path>": open that route's sheet (home).

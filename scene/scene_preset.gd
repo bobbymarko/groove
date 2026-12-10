@@ -192,7 +192,3 @@ static func prop_path(n: String) -> String:
 
 static func get_preset(id: String) -> Dictionary:
 	return PRESETS.get(id, PRESETS["winter"])
-
-
-static func thumbnail_path(id: String) -> String:
-	return "res://assets/images/scenes/%s.png" % id
