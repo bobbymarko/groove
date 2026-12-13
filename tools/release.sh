@@ -53,7 +53,14 @@ mv build/Groove-macos.zip "build/Groove-$VERSION-macos.zip"
 CHECK="$(mktemp -d)"
 ditto -x -k "build/Groove-$VERSION-macos.zip" "$CHECK"
 VC="$(perl -e 'alarm 180; exec @ARGV' "$CHECK/Groove.app/Contents/MacOS/Groove" --headless -- voicecheck 2>&1 | grep "\[voicecheck\]" || true)"
+# And press Where to ride's tabs and seasons and a course ride's Skip, H and End (app/ride_check.gd).
+RC="$(perl -e 'alarm 240; exec @ARGV' "$CHECK/Groove.app/Contents/MacOS/Groove" --headless -- ridecheck 2>&1 | grep "\[ridecheck\]" || true)"
 rm -rf "$CHECK"
+echo "${RC:-[ridecheck] no answer: the app crashed or hung}"
+case "$RC" in
+  *"ok:"*) ;;
+  *) echo "the exported Mac app failed its ride check"; exit 1 ;;
+esac
 echo "${VC:-[voicecheck] no answer: the app crashed or hung}"
 case "$VC" in
   *"ok:"*) ;;

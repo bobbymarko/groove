@@ -77,6 +77,8 @@ var _windowed_mode := Window.MODE_MAXIMIZED   ## what the window was before full
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(USER_WORKOUTS_DIR))
+	if OS.get_cmdline_user_args().has("ridecheck"):   # loaded by path: App compiles before the screens it drives
+		add_child(load("res://app/ride_check.gd").new())
 	for row in TUNING_SPEC:
 		scene_tuning[row[0]] = float(row[5])
 	if _cfg.load(SETTINGS_PATH) == OK:
@@ -187,6 +189,8 @@ func list_rides() -> Array[Dictionary]:
 
 
 func save_settings() -> void:
+	if dry_run:      # tooling (ridecheck, preview scripts) shares the rider's settings file: leave it be
+		return
 	_cfg.set_value("rider", "ftp", ftp)
 	_cfg.set_value("rider", "weight_kg", weight_kg)
 	_cfg.set_value("rider", "units", units)
