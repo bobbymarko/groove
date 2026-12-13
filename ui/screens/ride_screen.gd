@@ -40,6 +40,7 @@ var _state_l: Label
 var _graph: WorkoutGraph
 var _free := false                 ## a free ride on a route (R41): the trainer follows the real grade
 var _route_profile: RouteProfile   ## replaces the workout groove in a free ride
+var _map: RouteMap                 ## the route from above, top right, on any route
 var _sent_grade := NAN
 var _grade_clock := 0.0
 var _hud_parts: Array[CanvasItem] = []   ## everything H hides: panels, coach, groove, fps
@@ -76,6 +77,7 @@ var _voice: CoachVoice               ## reads the coach's notes aloud (spike: wh
 var _hud_root: MarginContainer
 var _groove: GrooveHud               ## the Groove HUD (the default); null with the Zwift-style panels
 const GROOVE_HEIGHT := 84.0          # the plan strip along the bottom edge
+const MAP_SIZE := 250.0               # the route map, top right
 const COACH_BAND_ABOVE := 72.0       # room for the controls bar between the coach and the groove
 const COACH_BAND := 200.0            # the band the coach dialog is centred in
 var _fade: ColorRect                 # covers the world at start, fades away
@@ -141,6 +143,8 @@ func _ready() -> void:
 	_graph.set_workout(App.workout)
 	if App.route != null and App.route_free:
 		_setup_free_ride()
+	if App.route != null:
+		_setup_map()
 	if _scene.horde:
 		_kills_icon.visible = true
 		_kills_l.visible = true
@@ -182,6 +186,8 @@ func _input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_controls_idle += delta
+	if _map:
+		_map.set_at(clampf(_scene.distance - _scene.route_start, 0.0, App.route.length))
 	var show := _controls_idle < CONTROLS_HIDE_AFTER or _runner.state != WorkoutRunner.State.RUNNING or _tuning.visible or _side.is_open()
 	_controls.modulate.a = move_toward(_controls.modulate.a, 1.0 if show else 0.0, delta * 4.0)
 	_controls.mouse_filter = Control.MOUSE_FILTER_STOP if _controls.modulate.a > 0.05 else Control.MOUSE_FILTER_IGNORE
@@ -491,6 +497,22 @@ func _on_finished(completed: bool) -> void:
 		_groove.next_parts = []
 		_groove.target = 0
 		_groove.refresh()
+
+
+## The route map, top right under cadence and heart rate (R51).
+func _setup_map() -> void:
+	_map = RouteMap.new()
+	_map.name = "RouteMap"
+	_map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_map.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_map.offset_right = -(GrooveHud.MARGIN - RouteMap.PAD)
+	_map.offset_left = _map.offset_right - MAP_SIZE
+	_map.offset_top = (190.0 if _groove else 36.0) - RouteMap.PAD
+	_map.offset_bottom = _map.offset_top + MAP_SIZE
+	add_child(_map)
+	move_child(_map, _hud_root.get_index() + 1)
+	_map.set_route(App.route)
+	_hud_parts.append(_map)
 
 
 ## Free ride on a route: the route's profile replaces the workout groove, the
