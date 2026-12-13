@@ -63,15 +63,27 @@ static func load_route(gpx_path: String) -> Route:
 	return r
 
 
+## Ride a loaded route in a season the rider chose ("" or "live": today's at
+## the route's place). Does nothing for a route whose scenery was never looked up.
+static func set_season(r: Route, chosen: String) -> void:
+	var side := sidecar_path(r.source)
+	if r.source == "" or not FileAccess.file_exists(side):
+		return
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+	if data is Dictionary:
+		apply_sidecar(r, data, 0, "" if chosen == "live" else chosen)
+
+
 static func has_scenery(gpx_path: String) -> bool:
 	return FileAccess.file_exists(sidecar_path(gpx_path))
 
 
-## Turn saved land cover into scenery for the given month (today's by default).
-static func apply_sidecar(r: Route, data: Dictionary, month: int = 0) -> void:
+## Turn saved land cover into scenery for the given month (today's by
+## default), or for a season the rider chose ("spring" … "winter").
+static func apply_sidecar(r: Route, data: Dictionary, month: int = 0, chosen := "") -> void:
 	if month <= 0:
 		month = int(Time.get_date_dict_from_system().month)
-	r.biomes = RouteLandCover.biomes_from_cover(r, data.get("cover", []), month)
+	r.biomes = RouteLandCover.biomes_from_cover(r, data.get("cover", []), month, chosen)
 	r.estimated = bool(data.get("estimated", false))
 
 

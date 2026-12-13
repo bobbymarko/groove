@@ -380,12 +380,14 @@ static func cover_from_samples(samples: Array[Dictionary], length: float) -> Arr
 
 ## Scenery for a season: land cover + latitude + elevation + month → RealFlora
 ## biome ids with a tree-density multiplier. [{from, to, id, trees, water, mix}]
-static func biomes_from_cover(route: Route, cover: Array, month: int) -> Array[Dictionary]:
+## `chosen` ("spring", "summer", "autumn" or "winter") overrides the month's
+## season: the rider picked it, so Winter is snow everywhere.
+static func biomes_from_cover(route: Route, cover: Array, month: int, chosen := "") -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for c in cover:
 		var mid := (float(c.from) + float(c.to)) * 0.5
 		var ll := route.latlon_at(mid)
-		var pick := climate_biome(str(c.kind), ll.x, route.ele_at(mid), month)
+		var pick := climate_biome(str(c.kind), ll.x, route.ele_at(mid), month, chosen)
 		var seg := {"from": float(c.from), "to": float(c.to), "id": pick.id, "trees": pick.trees,
 			"water": bool(c.get("water", false)), "mix": pick.mix}
 		if not out.is_empty() and out[-1].id == seg.id and is_equal_approx(out[-1].trees, seg.trees) and out[-1].water == seg.water and out[-1].mix == seg.mix:
@@ -411,15 +413,15 @@ static func season(lat: float, month: int) -> String:
 
 ## One place's scenery: {id, trees, mix}. mix biases the tree kinds ("conifer",
 ## "broad" or "" for the biome's own mix).
-static func climate_biome(kind: String, lat: float, ele: float, month: int) -> Dictionary:
+static func climate_biome(kind: String, lat: float, ele: float, month: int, chosen := "") -> Dictionary:
 	var alat := absf(lat)
-	var sea := season(lat, month)
+	var sea := chosen if chosen != "" else season(lat, month)
 	var trees: float = {"forest_conifer": 1.6, "forest_broad": 1.6, "forest_mixed": 1.6, "open": 0.15,
 		"scrub": 0.4, "barren": 0.05, "snow": 0.1, "unknown": 0.6}.get(kind, 0.6)
 	var mix := "conifer" if kind == "forest_conifer" else ("broad" if kind == "forest_broad" else "")
 	# Snow: glaciers, ground above the year-round snow line, or winter far enough north (or high).
 	var snow_line := 5200.0 - maxf(alat - 20.0, 0.0) * 95.0
-	var winter_snow := sea == "winter" and ele > 1500.0 - (alat - 35.0) * 60.0
+	var winter_snow := sea == "winter" and (chosen == "winter" or ele > 1500.0 - (alat - 35.0) * 60.0)
 	if kind == "snow" or ele > snow_line or winter_snow:
 		return {"id": "winter", "trees": minf(trees, 1.2), "mix": "conifer"}
 	if (kind == "scrub" or kind == "barren") and alat >= 15.0 and alat <= 40.0:

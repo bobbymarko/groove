@@ -5,6 +5,8 @@ extends Control
 ## dot where the rider is, with the map moving under it. On a made course
 ## (R50) its lakes, rivers and summits show too. A soft dark disc behind it
 ## keeps it readable over the scenery, and everything fades out at its edge.
+## With `whole` set it shows the whole route instead (the scene picker's
+## preview), with rings at its start and finish.
 
 const FAR := Color(1, 1, 1, 0.42)
 const DONE := HudStyle.TEXT
@@ -18,12 +20,16 @@ const PAD := 6.0
 const THIN := 8.0                ## keep a road point every this many metres
 
 var at := 0.0                    ## metres along the route
+var whole := false               ## the whole route, fitted to the box
 var _xz := PackedVector2Array()  ## the road in the route's metre frame, thinned
 var _d := PackedFloat64Array()   ## distance along the route at each of those points
 var _lakes: Array[PackedVector2Array] = []
 var _rivers: Array[PackedVector2Array] = []
 var _peaks := PackedVector2Array()
 var _disc: GradientTexture2D
+var _whole_disc: GradientTexture2D
+var _lo := Vector2.ZERO          ## the road and lakes' bounds, for the whole route
+var _hi := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -38,6 +44,12 @@ func _ready() -> void:
 	_disc.fill_to = Vector2(1.0, 0.5)
 	_disc.width = 128
 	_disc.height = 128
+	# The whole route is a picture of its own: a deeper shade behind it.
+	var gw := Gradient.new()
+	gw.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
+	gw.colors = PackedColorArray([Color(HudStyle.SCRIM, 0.72), Color(HudStyle.SCRIM, 0.6), Color(HudStyle.SCRIM, 0.0)])
+	_whole_disc = _disc.duplicate()
+	_whole_disc.gradient = gw
 	resized.connect(queue_redraw)
 
 
@@ -71,6 +83,15 @@ func set_route(r: Route) -> void:
 			_rivers.append(line)
 		for m in land.mountains:
 			_peaks.append(m.c)
+	_lo = Vector2(INF, INF)
+	_hi = -_lo
+	for p in _xz:
+		_lo = _lo.min(p)
+		_hi = _hi.max(p)
+	for ring in _lakes:
+		for p in ring:
+			_lo = _lo.min(p)
+			_hi = _hi.max(p)
 	queue_redraw()
 
 
@@ -99,11 +120,25 @@ func _draw() -> void:
 		return
 	var c := size * 0.5
 	var radius := minf(size.x, size.y) * 0.5 - PAD
-	var k := radius / SPAN
 	var me := point_at(at)
-	draw_texture_rect(_disc, Rect2(c - Vector2(radius, radius) / 0.9, Vector2(radius, radius) * 2.0 / 0.9), false)
-	var to_px := func(p: Vector2) -> Vector2: return c + (p - me) * k
-	var fade := func(q: Vector2) -> float: return 1.0 - smoothstep(FADE * radius, radius, q.distance_to(c))
+	var to_px: Callable
+	var fade: Callable
+	if whole:
+		var span := (_hi - _lo).max(Vector2(1, 1))
+		var room := size - Vector2(PAD, PAD) * 6.0
+		var kw := minf(room.x / span.x, room.y / span.y)
+		var mid := (_lo + _hi) * 0.5
+		draw_texture_rect(_whole_disc, Rect2(Vector2.ZERO, size), false)
+		to_px = func(p: Vector2) -> Vector2: return c + (p - mid) * kw
+		var box := Rect2(c - span * kw * 0.5, span * kw).grow(PAD * 2.0)
+		fade = func(q: Vector2) -> float:
+			var out := Vector2(maxf(maxf(box.position.x - q.x, q.x - box.end.x), 0.0), maxf(maxf(box.position.y - q.y, q.y - box.end.y), 0.0)).length()
+			return 1.0 - smoothstep(0.0, PAD * 2.0, out)
+	else:
+		var k := radius / SPAN
+		draw_texture_rect(_disc, Rect2(c - Vector2(radius, radius) / 0.9, Vector2(radius, radius) * 2.0 / 0.9), false)
+		to_px = func(p: Vector2) -> Vector2: return c + (p - me) * k
+		fade = func(q: Vector2) -> float: return 1.0 - smoothstep(FADE * radius, radius, q.distance_to(c))
 	for ring in _lakes:
 		var poly := PackedVector2Array()
 		var cols := PackedColorArray()
@@ -131,9 +166,15 @@ func _draw() -> void:
 			continue
 		draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7), q + Vector2(7, 5), q + Vector2(-7, 5)]), Color(EDGE, EDGE.a * a))
 		draw_colored_polygon(PackedVector2Array([q + Vector2(0, -4.5), q + Vector2(4.5, 3.2), q + Vector2(-4.5, 3.2)]), Color(DONE, a))
-	draw_circle(c, 10.0, Color(1, 1, 1, 0.18), true, -1.0, true)
-	draw_circle(c, 6.0, HudStyle.ORANGE, true, -1.0, true)
-	draw_circle(c, 6.0, HudStyle.TEXT, false, 1.5, true)
+	if whole:
+		for end: Vector2 in [_xz[0], _xz[_xz.size() - 1]]:
+			var q: Vector2 = to_px.call(end)
+			draw_circle(q, 6.5, EDGE, false, 4.0, true)
+			draw_circle(q, 6.5, DONE, false, 2.0, true)
+	var dot: Vector2 = to_px.call(me)
+	draw_circle(dot, 10.0, Color(1, 1, 1, 0.18), true, -1.0, true)
+	draw_circle(dot, 6.0, HudStyle.ORANGE, true, -1.0, true)
+	draw_circle(dot, 6.0, HudStyle.TEXT, false, 1.5, true)
 
 
 ## A line in metres drawn in runs that stay on the map, fading at its edge.

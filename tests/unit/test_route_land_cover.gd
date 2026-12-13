@@ -48,6 +48,13 @@ func test_climate_turns_cover_into_scenery() -> void:
 	assert_eq(RouteLandCover.season(5.0, 1), "summer")                                 # tropics
 
 
+func test_a_chosen_season_wins_over_the_month() -> void:
+	assert_eq(RouteLandCover.climate_biome("open", 45.0, 200.0, 7, "winter").id, "winter")       # Winter picked: snow, even low down in July
+	assert_eq(RouteLandCover.climate_biome("forest_broad", 45.0, 100.0, 1, "spring").id, "spring")
+	assert_eq(RouteLandCover.climate_biome("forest_mixed", -40.0, 100.0, 7, "autumn").id, "autumn")
+	assert_eq(RouteLandCover.climate_biome("scrub", 32.2, 750.0, 7, "summer").id, "desert")      # a desert stays one
+
+
 func test_biomes_merge_neighbours_that_look_the_same() -> void:
 	var cover := [{"from": 0.0, "to": 900.0, "kind": "open", "water": false},
 		{"from": 900.0, "to": 1500.0, "kind": "unknown", "water": false},

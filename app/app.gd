@@ -34,7 +34,7 @@ var route: Route = null
 var route_free := false
 var route_difficulty := 0.5
 var ride_route_path := ""     ## a workout ride's world when it is a route (R42); "" for a generic scene
-var course_season := "summer"  ## the season a course made for the workout is ridden in (R50)
+var ride_season := "live"     ## a course's or route's season (R50, R25): "live" (today's) or "spring" … "winter"
 ## One scenery lookup at a time, for routes imported but not yet looked up;
 ## lives here so leaving the home screen (or starting a ride) does not cut it off.
 var route_lookup: RouteLandCover
@@ -101,7 +101,7 @@ func _ready() -> void:
 		coach_voice_volume = float(_cfg.get_value("voice", "volume", coach_voice_volume))
 		scene_preset = str(_cfg.get_value("scene", "preset", scene_preset))
 		ride_route_path = str(_cfg.get_value("scene", "route", ride_route_path))
-		course_season = str(_cfg.get_value("scene", "course_season", course_season))
+		ride_season = str(_cfg.get_value("scene", "season", ride_season))
 		time_of_day = str(_cfg.get_value("scene", "time_of_day", time_of_day))
 		for key in scene_tuning:
 			scene_tuning[key] = float(_cfg.get_value("scene_tuning", key, scene_tuning[key]))
@@ -203,7 +203,7 @@ func save_settings() -> void:
 	_cfg.set_value("voice", "volume", coach_voice_volume)
 	_cfg.set_value("scene", "preset", scene_preset)
 	_cfg.set_value("scene", "route", ride_route_path)
-	_cfg.set_value("scene", "course_season", course_season)
+	_cfg.set_value("scene", "season", ride_season)
 	_cfg.set_value("scene", "time_of_day", time_of_day)
 	for key in scene_tuning:
 		_cfg.set_value("scene_tuning", key, scene_tuning[key])

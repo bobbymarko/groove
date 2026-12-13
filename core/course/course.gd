@@ -45,10 +45,17 @@ var _ridden := 0.0                   ## metres laid since the last bend in the m
 const SEASONS: Array[String] = ["spring", "summer", "autumn", "winter"]
 
 
-## Ride a built course in another season (its road and land stay as they are).
-static func set_season(r: Route, id: String) -> void:
+## Ride a built course in another season (its road and land stay as they
+## are). "live" is today's season (in the northern hemisphere, where the
+## rider most likely is: the course itself sits in the open Pacific).
+static func set_season(r: Route, chosen: String) -> void:
+	var id := season_of(chosen)
 	for b in r.biomes:
 		b.id = id
+
+
+static func season_of(chosen: String) -> String:
+	return chosen if SEASONS.has(chosen) else RouteLandCover.season(45.0, int(Time.get_date_dict_from_system().month))
 
 
 ## The course for a workout at an FTP and a total mass (rider + bike), in a scenery.
