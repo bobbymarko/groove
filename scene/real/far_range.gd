@@ -6,6 +6,7 @@ extends MeshInstance3D
 
 const RINGS := [2400.0, 2700.0, 3000.0, 3350.0, 3750.0, 4200.0, 4700.0, 5250.0, 5900.0, 6600.0, 7400.0, 8300.0, 9300.0]
 const AROUND := 480
+const REACH := 10000.0   ## the camera's far plane when the range is up: past its outer ring
 
 var _mat := ShaderMaterial.new()
 

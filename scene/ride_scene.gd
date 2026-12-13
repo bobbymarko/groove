@@ -235,6 +235,11 @@ func _ready() -> void:
 	camera.ground_height = func(x: float, z: float) -> float: return terrain.surface(x, z)
 	_world.add_child(camera)
 	camera.current = true
+	if far_range:
+		# The range stands 2.4-9.3 km out. The far plane is flat, so at 3 km it cut
+		# the range deepest straight ahead and less toward the screen's sides: the
+		# peaks swelled and shrank as the view turned, and gaps opened dead ahead.
+		camera.far = FarRange.REACH
 	if real:
 		real.attach_camera(camera)
 	snow = Snow.new()
