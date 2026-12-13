@@ -26,6 +26,7 @@ var _cover: ColorRect         ## the dark between one world and the next
 var _fit: Label               ## a route's length against the workout's
 var _list: ScrollContainer
 var _token := 0               ## the latest world asked for; older builds give way
+var _course_l: Label          ## the course row's name, which says its season
 var _shown_at := -1.0         ## s since the latest world was built (-1: none yet)
 
 
@@ -69,7 +70,8 @@ func _ready() -> void:
 ## The choices, and which is picked: the route ridden last if it was one, else the saved scene.
 func _gather() -> void:
 	if App.look_mode == "real" and workout != null:
-		_picks.append({"course": "summer", "data": Course.make(workout, App.ftp, App.weight_kg + App.BIKE_KG)})
+		var season := App.course_season if Course.SEASONS.has(App.course_season) else "summer"
+		_picks.append({"course": season, "data": Course.make(workout, App.ftp, App.weight_kg + App.BIKE_KG, season)})
 	for id: String in ScenePreset.ORDER:
 		if offered(id):
 			_picks.append({"scene": id})
@@ -135,6 +137,11 @@ func _build_sidebar() -> void:
 			var r: Route = p.data
 			_rows.append(_row(items, "%s course" % ScenePreset.get_preset(p.course).name,
 				"%s %s" % [App.distance_text(r.length), App.distance_unit().to_lower()], i))
+			_course_l = _rows[-1].get_child(0).get_child(0)
+			var names: Array = []
+			for id in Course.SEASONS:
+				names.append(ScenePreset.get_preset(id).name)
+			HudStyle.segmented(items, names, Course.SEASONS.find(p.course), _set_season.bind(i), 13)
 			continue
 		if not scenes_started:
 			scenes_started = true
@@ -202,6 +209,15 @@ func _row(list: Control, title: String, length: String, i: int) -> PanelContaine
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and i != _pick:
 			_show(i))
 	return row
+
+
+## The course in another season: the same road, its scenery rebuilt.
+func _set_season(k: int, i: int) -> void:
+	var p := _picks[i]
+	p.course = Course.SEASONS[k]
+	Course.set_season(p.data, p.course)
+	_course_l.text = "%s course" % ScenePreset.get_preset(p.course).name
+	_show(i)
 
 
 ## Show choice `i`: mark it, dim the world that is there, let it go, build the next.
@@ -289,6 +305,7 @@ func ride() -> void:
 	if p.has("course"):
 		App.route = p.data
 		App.ride_route_path = "course"
+		App.course_season = str(p.course)
 	elif p.has("route"):
 		App.route = p.data
 		App.ride_route_path = str(p.route)

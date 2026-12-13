@@ -16,7 +16,8 @@ const BED := 4.0              ## within this of the path the ground is the trail
 const BLEND_OUT := 16.0       ## ...blending back to the real ground by here
 const DETAIL_RANGE := 60.0    ## real trees within this, flat pictures beyond (a full circle of them, not a strip)
 const DECK_IN := 3.0          ## the trail's bed and ribbon run this far under each end of a bridge deck
-const FAR_IN := 640.0
+const FAR_EVERY := 150.0      ## the far ring is rebuilt round the rider every this many metres...
+const FAR_IN := 500.0         ## ...from here out, so it always meets the tiles (REACH) with room to spare
 const FAR_OUT := 7000.0
 
 var rt: RouteTrail
@@ -30,6 +31,7 @@ var _ribbon: MeshInstance3D
 var _ring: MeshInstance3D
 var _ring_water: MeshInstance3D
 var _ring_at := Vector2(INF, INF)
+var _far_due := false             ## a far ring rebuild waits for the worker
 var _rider := Vector2.ZERO
 var _rider_s := 0.0               ## the rider's distance along the trail
 var _first := true
@@ -239,6 +241,12 @@ func _pump_tiles() -> void:
 		var res: Dictionary = _job.wait_to_finish()
 		_job = null
 		_apply_job(res)
+	if _far_due:
+		_far_due = false
+		_ring_at = _rider
+		_job = Thread.new()
+		_job.start(_build_far.bind(_rider))
+		return
 	if _queue.is_empty():
 		return
 	_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.d < b.d)
@@ -641,13 +649,16 @@ func _update_bridges() -> void:
 
 # --- the far ring -----------------------------------------------------------------
 
-## Real hills out to the horizon: a ring of rings around the rider, rebuilt
-## every 600 m. Sits a little low so the near tiles always win where they overlap.
+## Real hills out to the horizon: a ring of rings around the rider. Sits a
+## little low so the near tiles always win where they overlap. Built at once
+## the first time, then rebuilt on the worker every FAR_EVERY metres: its
+## hole must stay inside the tiles, or the sky shows through the gap.
 func _update_far() -> void:
-	if _ring != null and _rider.distance_to(_ring_at) < 600.0:
-		return
-	_ring_at = _rider
-	_finish_far(_build_far(_rider))
+	if _ring == null:
+		_ring_at = _rider
+		_finish_far(_build_far(_rider))
+	elif _rider.distance_to(_ring_at) >= FAR_EVERY:
+		_far_due = true
 
 
 func _build_far(c: Vector2) -> Dictionary:

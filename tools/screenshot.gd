@@ -72,8 +72,12 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 			if a.begins_with("route="):
 				rs.route = RouteLibrary.load_route(a.trim_prefix("route="))
 			if a.begins_with("course="):
-				# A course made for that workout (res:// path) at 250 W FTP; prints its landmarks.
-				var c := Course.build(WorkoutLoader.load_file(a.trim_prefix("course="), 250), 250.0, 85.0)
+				# A course made for that workout (res:// path) at 250 W FTP, in preset='s scenery; prints its landmarks.
+				var biome := "summer"
+				for b in OS.get_cmdline_user_args():
+					if b.begins_with("preset="):
+						biome = b.trim_prefix("preset=")
+				var c := Course.build(WorkoutLoader.load_file(a.trim_prefix("course="), 250), 250.0, 85.0, biome)
 				rs.route = c.route
 				print("[course] %.1f km %s" % [c.route.length / 1000.0, c.marks])
 			if a.begins_with("at="):
@@ -139,6 +143,12 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 				rs.rider.set_weapon(int(a.trim_prefix("weapon=")))
 				if rs.horde:
 					rs.horde.weapon_tier = int(a.trim_prefix("weapon="))
+		var settle := 0   # settle=N: N more frames first (a map ride's far tiles stream in one at a time)
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("settle="):
+				settle = int(a.trim_prefix("settle="))
+		for i in settle:
+			await process_frame
 		for i in 240:
 			await process_frame
 			if i == 228:

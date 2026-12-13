@@ -41,6 +41,16 @@ var _rng := RandomNumberGenerator.new()
 var _ridden := 0.0                   ## metres laid since the last bend in the meander
 
 
+## The seasons a course can be ridden in: the same road, its scenery changed.
+const SEASONS: Array[String] = ["spring", "summer", "autumn", "winter"]
+
+
+## Ride a built course in another season (its road and land stay as they are).
+static func set_season(r: Route, id: String) -> void:
+	for b in r.biomes:
+		b.id = id
+
+
 ## The course for a workout at an FTP and a total mass (rider + bike), in a scenery.
 static func make(w: Workout, ftp: float, mass: float, biome := "summer") -> Route:
 	return build(w, ftp, mass, biome).route
