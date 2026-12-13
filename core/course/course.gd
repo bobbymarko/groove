@@ -22,7 +22,10 @@ const LEG := 340.0              ## a switchback leg is at most this long
 const TURN := 10.0              ## hairpin radius
 const TOP := 40.0               ## the summit loop's radius
 const TAIL := 5000.0            ## valley past the workout's end
-const ORIGIN := Vector2(46.5, 8.2)   ## the flat frame's (made-up) lat/lon; never recorded
+## Where a course is put on Earth for Strava's map, as Zwift does with its
+## worlds: open South Pacific, hundreds of kilometres from any island (and
+## from Zwift's worlds), so the map and its segments are ours alone.
+const ORIGIN := Vector2(-31.5, -142.0)
 
 var land: CourseLand
 var cover := CoverGrid.new()

@@ -116,12 +116,16 @@ func _ready() -> void:
 	_recorder.name = "RideRecorder"
 	add_child(_recorder)
 	_recorder.attach_runner(_runner)
-	if App.route != null and App.route.land == null:    # a made course's map is made up: no position
+	if App.route != null:
 		var r := App.route
+		var made := r.land is CourseLand   # a made course sits in the open Pacific (Course.ORIGIN), as Zwift's worlds do
 		_recorder.position_fn = func() -> Dictionary:
 			var d := clampf(_scene.distance - _scene.route_start, 0.0, r.length)
 			var ll := r.latlon_at(d)
-			return {"lat": snappedf(ll.x, 0.0000001), "lon": snappedf(ll.y, 0.0000001), "alt": snappedf(r.ele_at(d), 0.1), "d": snappedf(d, 0.1)}
+			var pos := {"lat": snappedf(ll.x, 0.0000001), "lon": snappedf(ll.y, 0.0000001), "alt": snappedf(r.ele_at(d), 0.1)}
+			if not made:   # on a course the distance stays the speed's, so a skip is not counted as ridden
+				pos["d"] = snappedf(d, 0.1)
+			return pos
 
 	_bind_trainer(Devices.trainer)
 	_bind_heart_rate(Devices.heart_rate)
