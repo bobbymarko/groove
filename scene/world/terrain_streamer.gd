@@ -20,6 +20,8 @@ const CREEK_CLEAR := 2.6              ## the stream runs this far under the trai
 const CREEK_DEPTH := 0.8
 const BRIDGE_HALF := 9.8              ## the bridge reaches this far either side of the stream's middle
 const DECK_TOP := -0.2                ## the deck's top against the trail's height (the groove is -0.22)
+const VALLEY_FLOOR := 150.0          # m out on the downhill side where the land stops falling (sooner at a river)
+const VALLEY_RISE := 0.06            # and how it climbs again past a river: the far bank, a valley side
 const SHOULDER := 4.0                 # smooth rideable snow either side before the rough field
 
 var trail: Trail
@@ -357,8 +359,13 @@ func river(z: float, t: Trail = trail) -> Vector4:
 	if biome_map != null and biome_map.segments.size() > 1:
 		bend += (1.0 - biome_map.water_at(z)) * 340.0      # no water here: the river swings away out of sight
 	var half := 13.0 + 4.0 * _river_noise.get_noise_1d(z * 3.0 + 400.0) + lake * 60.0
-	var level := t.river_base(z) - 0.18 * minf(bend, 150.0) - 1.2   # never below the valley floor
-	return Vector4(bend + lake * 62.0, half, level, 2.2 + lake * 4.0)
+	# It runs along the valley floor (_land bottoms out at its middle). The datum
+	# keeps it from climbing with the trail up a hard block; the trail keeps it
+	# down in the valley when an easy block runs downhill faster than the datum
+	# may fall (it would stand in the air over the falling land).
+	var x := bend + lake * 62.0
+	var level := minf(t.river_base(z), t.h_at(z)) - 0.18 * (minf(x, VALLEY_FLOOR) - TRAIL_HALF_WIDTH) - 1.2
+	return Vector4(x, half, level, 2.2 + lake * 4.0)
 
 
 ## How far a point is into the river, in half widths (< 1 is water); 99 without water.
@@ -552,10 +559,18 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 	var drifts := _drift.get_noise_2d(x, z) * 0.25 * smoothstep(TRAIL_HALF_WIDTH + BANK_WIDTH, SHOULDER, ad)
 	base += groove + drifts
 	var hillside := 0.0
+	# The downhill side falls to the valley floor: the river's middle where it
+	# runs here, else VALLEY_FLOOR out; past it the land climbs again, gently.
+	var valley := VALLEY_FLOOR
+	var rise := 0.0                   # (no river: the floor runs on flat, as it always has)
+	if d > 0.0 and water and not coast and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
+		valley = minf(river(z, t).x, VALLEY_FLOOR)
+		rise = VALLEY_RISE
+	var down := -(minf(ad, valley) - TRAIL_HALF_WIDTH) * 0.18 + maxf(ad - valley, 0.0) * rise
 	if d < 0.0:
 		hillside = (ad - TRAIL_HALF_WIDTH) * 0.32 + pow(maxf(ad - 25.0, 0.0), 1.3) * 0.18   # uphill side
 	else:
-		hillside = -(ad - TRAIL_HALF_WIDTH) * 0.18                                          # downhill side
+		hillside = down                                                                     # downhill side
 	var hs := hill_scale
 	var relief := far_relief
 	var r_from := relief_from
@@ -575,7 +590,7 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 		if d < 0.0:
 			hillside = minf(hillside, 70.0 + (ad - 70.0) * 0.25)
 		else:
-			hillside = -(minf(ad, 150.0) - TRAIL_HALF_WIDTH) * 0.18
+			hillside = down
 		var fn := _far.get_noise_2d(x, z) * 0.5 + 0.5
 		if ridged > 0.0:
 			fn = lerpf(fn, _far_ridged.get_noise_2d(x, z) * 0.5 + 0.5, ridged)
