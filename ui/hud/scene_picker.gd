@@ -167,6 +167,13 @@ func _build_sidebar() -> void:
 		items.add_theme_constant_override("separation", 6)
 		stack.add_child(items)
 		_tab_lists.append(items)
+		if t == "route":     # first in its list, above the routes
+			HudStyle.button(items, "Import route", 13, func() -> void:
+				_leave()
+				sheet.import_route_requested.emit()).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			var gap := Control.new()
+			gap.custom_minimum_size.y = 4
+			items.add_child(gap)
 	for i in _picks.size():
 		var p := _picks[i]
 		var items := _tab_lists[_tabs.find(_tab_of(p))]
@@ -178,11 +185,7 @@ func _build_sidebar() -> void:
 		var title := str(ScenePreset.get_preset(p.scene).name) if p.has("scene") else (p.data as Route).name
 		var length := "%s %s" % [App.distance_text((p.data as Route).length), App.distance_unit().to_lower()] if p.has("route") else ""
 		_rows.append(_row(items, title, length, i))
-	var routes := _tab_lists[_tabs.find("route")]
-	HudStyle.button(routes, "Import route", 13, func() -> void:
-		_leave()
-		sheet.import_route_requested.emit()).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_fit = HudStyle.label(routes, "", 12, 500, HudStyle.TEXT_DIM)
+	_fit = HudStyle.label(_tab_lists[_tabs.find("route")], "", 12, 500, HudStyle.TEXT_DIM)
 	_fit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for k in _tab_lists.size():
 		_tab_lists[k].visible = k == _tab
