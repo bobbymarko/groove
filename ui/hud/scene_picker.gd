@@ -2,7 +2,8 @@ class_name ScenePicker
 extends Control
 ## Where to ride: a live preview of the world, ridden just as it will be on the
 ## ride (the rider's look, the chosen hour), beside a sidebar that picks it: the
-## endless scenery, then imported routes, then the time of day. Each change shows
+## a course made for the workout (realistic look, prototype), the endless
+## scenery, then imported routes, then the time of day. Each change shows
 ## at once: a new choice builds its world behind a quick fade, a new time of day
 ## relights the one that is there. Back returns to the workout; Ride goes.
 ## Up and Down (or Left and Right) step through the choices; Esc goes back.
@@ -16,7 +17,7 @@ const SIDEBAR := 460.0        ## px: the sidebar's width (Home's sheets are wide
 var sheet: WorkoutSheet       ## the workout's sheet, reopened on Back
 var workout: Workout
 var simulator := false
-var _picks: Array[Dictionary] = []   ## {"scene": id} or {"route": path, "data": Route}, in the sidebar's order
+var _picks: Array[Dictionary] = []   ## {"scene": id}, {"route": path, "data": Route} or {"course": biome, "data": Route}, in the sidebar's order
 var _rows: Array[PanelContainer] = []   ## each pick's row, in the same order
 var _pick := 0
 var _stage: Control           ## the preview's place, left of the sidebar
@@ -67,6 +68,8 @@ func _ready() -> void:
 
 ## The choices, and which is picked: the route ridden last if it was one, else the saved scene.
 func _gather() -> void:
+	if App.look_mode == "real" and workout != null:
+		_picks.append({"course": "summer", "data": Course.make(workout, App.ftp, App.weight_kg + App.BIKE_KG)})
 	for id: String in ScenePreset.ORDER:
 		if offered(id):
 			_picks.append({"scene": id})
@@ -76,7 +79,8 @@ func _gather() -> void:
 			_picks.append({"route": path, "data": r})
 	var scene := App.scene_preset if offered(App.scene_preset) else "summer"   # what such a ride falls back to
 	for i in _picks.size():
-		if str(_picks[i].get("route", "")) == App.ride_route_path and App.ride_route_path != "" \
+		if _picks[i].has("course") and App.ride_route_path == "course" \
+				or str(_picks[i].get("route", "")) == App.ride_route_path and App.ride_route_path != "" \
 				or str(_picks[i].get("scene", "")) == scene and App.ride_route_path == "":
 			_pick = i
 
@@ -122,10 +126,21 @@ func _build_sidebar() -> void:
 	var items := VBoxContainer.new()
 	items.add_theme_constant_override("separation", 6)
 	inset.add_child(items)
-	HudStyle.section_label(items, "Endless scenery", 13)
 	var routes_started := false
+	var scenes_started := false
 	for i in _picks.size():
 		var p := _picks[i]
+		if p.has("course"):
+			HudStyle.section_label(items, "Made for this workout", 13)
+			var r: Route = p.data
+			_rows.append(_row(items, "%s course" % ScenePreset.get_preset(p.course).name,
+				"%s %s" % [App.distance_text(r.length), App.distance_unit().to_lower()], i))
+			continue
+		if not scenes_started:
+			scenes_started = true
+			if i > 0:
+				_gap(items)
+			HudStyle.section_label(items, "Endless scenery", 13)
 		if p.has("route") and not routes_started:
 			routes_started = true
 			_routes_head(items)
@@ -157,10 +172,14 @@ func _build_sidebar() -> void:
 
 
 func _routes_head(items: Control) -> void:
+	_gap(items)
+	HudStyle.section_label(items, "Imported routes", 13)
+
+
+func _gap(items: Control) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 10
 	items.add_child(gap)
-	HudStyle.section_label(items, "Imported routes", 13)
 
 
 ## One choice: its name, and a route's length on the right.
@@ -213,7 +232,7 @@ func _show(i: int) -> void:
 	var s := RideScene.new()
 	s.look_override = App.look_mode
 	s.time_mode = App.time_of_day
-	if p.has("route"):
+	if p.has("route") or p.has("course"):
 		s.route = p.data
 	else:
 		s.preset_override = str(p.scene)
@@ -267,7 +286,10 @@ func ride() -> void:
 	App.route = null
 	App.route_free = false
 	App.ride_route_path = ""
-	if p.has("route"):
+	if p.has("course"):
+		App.route = p.data
+		App.ride_route_path = "course"
+	elif p.has("route"):
 		App.route = p.data
 		App.ride_route_path = str(p.route)
 	else:

@@ -114,7 +114,7 @@ func _ready() -> void:
 	_recorder.name = "RideRecorder"
 	add_child(_recorder)
 	_recorder.attach_runner(_runner)
-	if App.route != null:
+	if App.route != null and App.route.land == null:    # a made course's map is made up: no position
 		var r := App.route
 		_recorder.position_fn = func() -> Dictionary:
 			var d := clampf(_scene.distance - _scene.route_start, 0.0, r.length)

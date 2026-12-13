@@ -22,6 +22,11 @@ var climb := 0.0                     ## metres of ascent on the smoothed profile
 ## RealFlora biome id, `trees` a density multiplier, `water` a river or lake nearby.
 var biomes: Array[Dictionary] = []
 var estimated := false               ## biomes guessed from climate alone (the map lookup failed)
+## A course made for a workout (Course) brings its own ground, land cover and
+## flat frame instead of fetched ones; its made-up position is never recorded.
+var land: RouteDem = null
+var land_cover: CoverGrid = null
+var frame: Geo = null
 var _profile := PackedFloat64Array()
 
 

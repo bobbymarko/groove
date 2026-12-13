@@ -166,11 +166,21 @@ func _ready() -> void:
 		physics.cda = RidePhysics.GRAVEL_CDA
 		if app_r and app_r.route_free:
 			physics.grade_effect = 1.0
+		if route.land != null:
+			physics.grade_effect = 1.0    # a course made for the workout: its climbs are ridden slower (Course.speed)
 	# True map (R42): in the realistic look, a route with its real ground fetched
 	# is ridden on that ground, along its real shape.
 	var dem: RouteDem = null
 	var cover: CoverGrid = null
-	if real and route != null and route.source != "" and RouteElevation.has_dem(route.source):
+	if real and route != null and route.land != null:
+		# A course made for the workout (Course) brings its own ground.
+		cover = route.land_cover
+		var crt := RouteTrail.new(route, route.frame, route.land, cover)
+		crt.start = route_start
+		dem = route.land
+		trail = crt
+		map_mode = true
+	elif real and route != null and route.source != "" and RouteElevation.has_dem(route.source):
 		var geo := Geo.for_route(route)
 		dem = RouteDem.load_for(route.source, geo)
 		if dem.has_data():
@@ -235,10 +245,11 @@ func _ready() -> void:
 	camera.ground_height = func(x: float, z: float) -> float: return terrain.surface(x, z)
 	_world.add_child(camera)
 	camera.current = true
-	if far_range:
-		# The range stands 2.4-9.3 km out. The far plane is flat, so at 3 km it cut
-		# the range deepest straight ahead and less toward the screen's sides: the
-		# peaks swelled and shrank as the view turned, and gaps opened dead ahead.
+	if fpv:
+		# The range stands 2.4-9.3 km out (a map ride's ground reaches 7 km). The
+		# far plane is flat, so at 3 km it cut the horizon deepest straight ahead
+		# and less toward the screen's sides: the peaks swelled and shrank as the
+		# view turned, and gaps opened dead ahead.
 		camera.far = FarRange.REACH
 	if real:
 		real.attach_camera(camera)

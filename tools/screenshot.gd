@@ -71,6 +71,11 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 				rs.look_override = "real"
 			if a.begins_with("route="):
 				rs.route = RouteLibrary.load_route(a.trim_prefix("route="))
+			if a.begins_with("course="):
+				# A course made for that workout (res:// path) at 250 W FTP; prints its landmarks.
+				var c := Course.build(WorkoutLoader.load_file(a.trim_prefix("course="), 250), 250.0, 85.0)
+				rs.route = c.route
+				print("[course] %.1f km %s" % [c.route.length / 1000.0, c.marks])
 			if a.begins_with("at="):
 				rs.distance = float(a.trim_prefix("at="))
 			if a.begins_with("eye=") or a.begins_with("target="):
