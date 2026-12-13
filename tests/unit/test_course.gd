@@ -100,5 +100,11 @@ func test_climbs_meet_the_intervals() -> void:
 			z += ph.step(p, rt.grade_at(z + rt.start), 0.5) * 0.5
 			t += 0.5
 		print("[course] %s: climb at %.0f m, reached %.0f; summit at %.0f m, reached %.0f" % [file, climb, at_first, summit, at_last])
+		# Skipping to a block puts the rider where the plan has them then.
+		var skip_first := Course.distance_at(c.route, w, first_hard, 250.0, 85.0)
+		var skip_last := Course.distance_at(c.route, w, last_hard, 250.0, 85.0)
+		print("[course] %s: skipping lands at %.0f m and %.0f m" % [file, skip_first, skip_last])
+		assert_true(absf(skip_first - climb) < 400.0, "%s: a skip to the first hard block lands %.0f m from the climb" % [file, skip_first - climb])
+		assert_true(absf(skip_last - summit) < 0.12 * summit, "%s: a skip past the last hard block lands %.0f m from the summit" % [file, skip_last - summit])
 		assert_true(absf(at_first - climb) < 400.0, "%s: the climb starts %.0f m from the first hard block" % [file, at_first - climb])
 		assert_true(absf(at_last - summit) < 0.12 * summit, "%s: the summit is %.0f m from the last hard block's end" % [file, at_last - summit])

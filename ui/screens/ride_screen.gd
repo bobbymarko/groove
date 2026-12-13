@@ -205,7 +205,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_SPACE: _runner.toggle_pause()
 		KEY_D: open_devices()
-		KEY_S: _runner.skip_segment()
+		KEY_S: _skip()
 		KEY_RIGHT: _scene.camera.orbit = wrapf(_scene.camera.orbit + deg_to_rad(15.0), -PI, PI)
 		KEY_LEFT: _scene.camera.orbit = wrapf(_scene.camera.orbit - deg_to_rad(15.0), -PI, PI)
 		KEY_0: _scene.camera.orbit = 0.0
@@ -499,6 +499,17 @@ func _on_finished(completed: bool) -> void:
 		_groove.refresh()
 
 
+## Skip to the next block. On a course made for the workout the rider jumps
+## ahead too, to where the plan has them then, so the climbs still meet the
+## intervals (never back: a rider ahead of the plan stays ahead).
+func _skip() -> void:
+	_runner.skip_segment()
+	if App.route == null or not (App.route.land is CourseLand) or App.workout == null:
+		return
+	var d := Course.distance_at(App.route, App.workout, _runner.elapsed, float(App.ftp), App.weight_kg + App.BIKE_KG)
+	_scene.distance = maxf(_scene.distance, _scene.route_start + d)
+
+
 ## The route map, top right under cadence and heart rate (R51).
 func _setup_map() -> void:
 	_map = RouteMap.new()
@@ -767,7 +778,7 @@ func _build_ui() -> void:
 	_controls = bar
 	_controls.modulate.a = 0.0
 	_start_btn = HudStyle.button(bar, "Start", 16, func(): _runner.toggle_pause(), "primary")
-	HudStyle.button(bar, "Skip", 16, func(): _runner.skip_segment())
+	HudStyle.button(bar, "Skip", 16, _skip)
 	_erg_l = HudStyle.button(bar, "ERG on", 16, func(): _runner.set_erg(not _runner.erg_enabled))
 	_state_l = HudStyle.label(bar, "", 14, 600, HudStyle.TEXT_DIM)
 	var sp := Control.new()
