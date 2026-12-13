@@ -13,7 +13,7 @@ const FADE := 0.18            ## s: the world dims before the next one is built
 const SETTLE := 0.45          ## s: the new world streams in under the cover before it shows
 const UNVEIL := 0.5           ## s: and then comes up
 const POWER := 180.0          ## W: how hard the preview rider pedals
-const SIDEBAR := 460.0        ## px: the sidebar's width (Home's sheets are wider; this one only lists)
+const SIDEBAR := 540.0        ## px: the sidebar's width, room for its widest row (the tabs with Import route) on every tab
 const MAP := 400.0            ## px: the whole route's map over the preview
 const SEASONS: Array[String] = ["live", "spring", "summer", "autumn", "winter"]
 const SEASON_NAMES := ["Live", "Spring", "Summer", "Autumn", "Winter"]
@@ -35,6 +35,7 @@ var _course_l: Label          ## the course row's name, which says its season
 var _tabs: Array[String] = []  ## "course", "scene", "route": the tabs there are
 var _tab_lists: Array[VBoxContainer] = []
 var _tab_bar: HBoxContainer
+var _import: Button           ## Import route, beside the tabs on Routes
 var _tab := 0
 var _tab_pick := {}            ## tab -> the pick last shown in it
 var _season := "live"          ## the season control's choice (saved when the ride starts)
@@ -151,7 +152,17 @@ func _build_sidebar() -> void:
 	for t in _tabs:
 		names.append(TAB_NAMES[t])
 	_tab = maxi(_tabs.find(_tab_of(_picks[_pick])), 0)
-	_tab_bar = HudStyle.segmented(v, names, _tab, _open_tab, 14)
+	var head := HBoxContainer.new()       # the tabs, and Import route at their right on Routes
+	head.add_theme_constant_override("separation", 10)
+	v.add_child(head)
+	_tab_bar = HudStyle.segmented(head, names, _tab, _open_tab, 14)
+	var head_gap := Control.new()
+	head_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(head_gap)
+	_import = HudStyle.button(head, "Import route", 13, func() -> void:
+		_leave()
+		sheet.import_route_requested.emit())
+	_import.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_list = ScrollContainer.new()
 	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -167,13 +178,6 @@ func _build_sidebar() -> void:
 		items.add_theme_constant_override("separation", 6)
 		stack.add_child(items)
 		_tab_lists.append(items)
-		if t == "route":     # first in its list, above the routes
-			HudStyle.button(items, "Import route", 13, func() -> void:
-				_leave()
-				sheet.import_route_requested.emit()).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			var gap := Control.new()
-			gap.custom_minimum_size.y = 4
-			items.add_child(gap)
 	for i in _picks.size():
 		var p := _picks[i]
 		var items := _tab_lists[_tabs.find(_tab_of(p))]
@@ -263,6 +267,7 @@ func _open_tab(k: int) -> void:
 
 ## The season control and the route's fit show only where they mean something.
 func _update_side() -> void:
+	_import.visible = _tabs[_tab] == "route"
 	var p := _picks[_pick]
 	var here := _tab_of(p) == _tabs[_tab]
 	_season_box.visible = here and (p.has("course") or (p.has("route") and RouteLibrary.has_scenery(str(p.route))))
