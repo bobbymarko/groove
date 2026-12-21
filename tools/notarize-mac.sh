@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Notarize and staple a signed macOS app zip for release (We Found Adventure, LLC; Developer ID, team 48RK95NHRA).
 # Usage: notarize-mac.sh <zip containing one .app>. Rewrites the zip with the stapled app.
-# Needs the notarytool keychain profile "wfa-notary" (App Store Connect API key, saved 2026-12-21 on Bobby's Mac).
+# Needs the notarytool keychain profile "wfa-notary" (an App Store Connect API key saved
+# with `xcrun notarytool store-credentials wfa-notary`).
 # Run from a GUI Terminal session: SSH sessions can't read the login keychain.
 set -e
 ZIP="${1:?usage: notarize-mac.sh <app.zip>}"
