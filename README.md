@@ -6,7 +6,7 @@ Source: https://github.com/bobbymarko/groove. Product owner: Bobby Marko. The co
 
 ## Download
 
-Grab the latest macOS build from the [releases page](https://github.com/bobbymarko/groove/releases). Unzip, drag Groove to Applications, and on first launch right-click the app and choose Open: the build is signed ad hoc, not notarized, so macOS will otherwise refuse it. If it still refuses, clear the quarantine flag once:
+Grab the latest macOS disk image from the [releases page](https://github.com/bobbymarko/groove/releases), open it and drag Groove to Applications. From the release after 0.0.17 the app is signed and notarized, so it opens without warnings. For 0.0.17 and earlier, clear the quarantine flag once if macOS refuses to open it:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Groove.app
