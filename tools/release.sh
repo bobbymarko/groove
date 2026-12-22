@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Export the macOS and Windows builds, zip them with the version number, put
-# the Mac app on a disk image (tools/make-dmg.sh; the zip stays for the in-app
-# updater) and build the Windows installer (tools/windows-installer.nsi). The Linux build is
+# Export the macOS and Windows builds, zip them with the version number, notarize
+# and staple the Mac app (tools/notarize-mac.sh), put it on a disk image
+# (tools/make-dmg.sh; the zip stays for the in-app updater) and build the Windows installer (tools/windows-installer.nsi). The Linux build is
 # made too when its GDBLE library is in addons/gdble (libgdble.linux.x86_64.so,
 # built on Linux with tools/build-gdble.sh); without it Linux is skipped.
 #   tools/release.sh 0.0.2
 # Needs the Godot 4.7.2 export templates, the GDBLE libraries for both
 # platforms in addons/gdble (see docs/dev-setup.md), the coach voice's Phonon
-# extension from CI (tools/fetch-phonon-ci.sh) and NSIS (brew install makensis). Upload with:
+# extension from CI (tools/fetch-phonon-ci.sh), NSIS (brew install makensis), and the
+# LLC's Developer ID certificate and "wfa-notary" login in the keychain. Upload with:
 #   gh release create v<version> build/Groove-<version>-macos.dmg build/Groove-<version>-macos.zip build/Groove-<version>-windows-setup.exe build/Groove-<version>-windows-x86_64.zip
 set -euo pipefail
 VERSION="${1:?usage: tools/release.sh <version>}"
@@ -24,6 +25,7 @@ lipo -archs addons/phonon/bin/macos/libphonon_godot.dylib 2>/dev/null | grep -q 
 ls addons/phonon/bin/windows/phonon_godot.x86_64.dll >/dev/null 2>&1 || { echo "missing the Windows Phonon library: tools/fetch-phonon-ci.sh"; exit 1; }
 ls addons/phonon/THIRD_PARTY_NOTICES.md >/dev/null 2>&1 || { echo "missing addons/phonon/THIRD_PARTY_NOTICES.md: tools/fetch-phonon-ci.sh"; exit 1; }
 command -v makensis >/dev/null || { echo "missing NSIS: brew install makensis"; exit 1; }
+"$ROOT/tools/notarize-mac.sh" --check || exit 1
 LINUX=0
 ls addons/gdble/libgdble.linux.x86_64.so >/dev/null 2>&1 && LINUX=1 || echo "no Linux GDBLE library: skipping the Linux build"
 [ "$LINUX" = 0 ] || ls addons/phonon/bin/linux/libphonon_godot.x86_64.so >/dev/null 2>&1 || { echo "missing the Linux Phonon library: tools/fetch-phonon-ci.sh"; exit 1; }
@@ -47,6 +49,8 @@ if [ "$LINUX" = 1 ]; then
   ls -la "build/Groove-$VERSION-linux-x86_64.zip"
 fi
 mv build/Groove-macos.zip "build/Groove-$VERSION-macos.zip"
+# Before the disk image, so both downloads carry the stapled app.
+"$ROOT/tools/notarize-mac.sh" "build/Groove-$VERSION-macos.zip"
 "$ROOT/tools/make-dmg.sh" "$VERSION"
 # The exported Mac app must load the coach's voice, speak and open Settings' voice menu: a script
 # error that only prints in the editor closes an exported game (0.0.13's voice menu).
