@@ -20,7 +20,7 @@ extends RefCounted
 
 ## The leaf atlas: 4 x 6 square cells.
 const ATLAS_COLS := 4
-const ATLAS_ROWS := 6
+const ATLAS_ROWS := 7
 const LEAF_A := 0        ## broadleaf clusters, three arrangements
 const LEAF_B := 1
 const LEAF_C := 2
@@ -45,6 +45,8 @@ const SEED_A := 20       ## dry stalks with their seed heads, from the side
 const THORN_A := 21      ## a tangle of thorny twigs with a few small leaves
 const HERB_C := 22       ## a low leafy herb from the side (dock, nettle, bilberry: broad leaves, no flowers)
 const PALM_A := 23       ## a coconut palm's frond from above
+const BLOSSOM_A := 24    ## twigs thick with small five-petalled flowers (cherry, hawthorn), a few young leaves
+const BLOSSOM_B := 25
 ## The photographed leaves (assets/textures/leaves, tools/cut_leaves.gd), in
 ## its order: a cell's leaves are drawn from one of these (atlas_cells).
 const PHOTO_HEART := 0   ## broad, heart-shaped (lilac), long stalks
@@ -798,8 +800,9 @@ class Crown:
 	var birch := false
 	var bare := false
 	var cells: Array = [LEAF_A, LEAF_B, LEAF_C]
-	var card_size := 1.3
-	var cards_per: Array = [4, 3, 2]   ## cards on a leafy branch, by its depth (0 the outer twigs)
+	var card_size := 1.05
+	var blossom := false
+	var cards_per: Array = [6, 5, 3]   ## cards on a leafy branch, by its depth (0 the outer twigs)
 	var count := 0                     ## cards so far (lod 1 keeps every other, a little larger)
 
 
@@ -807,7 +810,7 @@ class Crown:
 ## limbs, branches recursing three levels, cards of leaf clusters around the
 ## outer branches (bare: sprays of twigs instead).
 static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, leaf_col: Color, bark_col: Color,
-		birch := false, bare := false, lod := 0) -> ArrayMesh:
+		birch := false, bare := false, lod := 0, blossom := false) -> ArrayMesh:
 	var t := Crown.new()
 	t.rng = RandomNumberGenerator.new()
 	t.rng.seed = seed_value
@@ -822,6 +825,9 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 		t.cells = [BIRCH_A, BIRCH_B]
 		t.card_size = 1.3
 		t.cards_per = [8, 6, 3]
+	t.blossom = blossom
+	if blossom:
+		t.cells = [BLOSSOM_A, BLOSSOM_B]
 	if bare:
 		t.cells = [TWIG_A, TWIG_B]
 		t.cards_per = [2, 1, 0]
@@ -895,7 +901,8 @@ static func _branch(t: Crown, start: Vector3, dir: Vector3, L: float, r: float, 
 		radii.append(r * (1.0 - 0.3 * float(i + 1) / float(segs)))
 	# The finest twigs are drawn in the cards; the shadow caster keeps only the limbs.
 	# (and the middle version of a tree in leaf, whose twigs its leaves hide)
-	if depth >= (1 if t.lod == 0 or (t.lod == 1 and t.bare) else 2):
+	# (close up a tree in leaf shows its last twigs too, among the sprays)
+	if depth >= (0 if t.lod == 0 and not t.bare and not t.birch else (1 if t.lod == 0 or (t.lod == 1 and t.bare) else 2)):
 		var sides: int = [3, 3, 4, 6][depth] if t.lod == 0 else maxi(depth + 1, 3)
 		var first := t.wood.v.size()
 		tube(t.wood, pts, radii, sides, t.bark_col, 0.5, 0.15 * float(3 - depth), 0.0)
@@ -935,7 +942,11 @@ static func _leaf_cards(t: Crown, twig: PackedVector3Array, depth: int) -> void:
 		var rnd2 := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 		var cell: int = t.cells[rng.randi() % t.cells.size()]
 		var col := _col(t.leaf_col, rng, 0.13, 1.0)
-		if rng.randf() < 0.12:
+		if t.blossom:
+			# One tree's flowers are one colour, a little lighter or darker (each channel on its own dice made confetti).
+			var g := lerpf(0.92, 1.08, clampf((col.r / t.leaf_col.r - 0.87) / 0.26, 0.0, 1.0))
+			col = Color(minf(t.leaf_col.r * g, 1.0), t.leaf_col.g * g, t.leaf_col.b * g, 1.0)
+		if rng.randf() < 0.12 and not t.blossom:
 			col = col.lerp(Color(col.r * 1.5 + 0.03, col.g * 1.35 + 0.02, col.b, 1.0), 0.5)    # the odd paler, sunnier spray
 		# A birch: airy masses of small leaves on the branches, and fine twigs
 		# hanging from their outer parts (more of them the further out the branch).
@@ -1457,6 +1468,8 @@ static func atlas_cells() -> Array:
 				b = _cell_litter(rng)
 			SEED_A:
 				b = _cell_seed(rng)
+			BLOSSOM_A, BLOSSOM_B:
+				b = _cell_blossom(rng)
 			THORN_A:
 				b = Builder.new()
 				for i in 3:
@@ -2145,6 +2158,47 @@ static func _cell_seed(rng: RandomNumberGenerator) -> Builder:
 	return b
 
 
+## Flowering twigs: bunches of small open flowers all along them. Petals are
+## near white (the card's colour tints them), the hearts yellow, the odd young leaf.
+static func _cell_blossom(rng: RandomNumberGenerator) -> Builder:
+	var b := Builder.new()
+	var twigs: Array = [[Vector2.ZERO, Vector2(0.0, 1.0), 0.8]]
+	for i in 8:
+		var s := 1.0 if i % 2 == 0 else -1.0
+		twigs.append([Vector2(0.0, 0.08 + 0.075 * float(i)), Vector2(0.0, 1.0).rotated(s * rng.randf_range(0.6, 1.1)), rng.randf_range(0.3, 0.5) * (1.1 - 0.06 * float(i))])
+	for tw: Array in twigs:
+		var pts := PackedVector2Array([tw[0]])
+		var d: Vector2 = tw[1]
+		for k in 4:
+			d = d.rotated(rng.randf_range(-0.14, 0.14))
+			pts.append(pts[k] + d * float(tw[2]) * 0.25)
+		_twig2(b, pts, 0.007, 0.003, -0.01, 0.7)
+		var n := int(float(tw[2]) / 0.03)
+		for i in n:
+			var f := (float(i) + 0.5) / float(n) * 4.0
+			var o := pts[int(f)].lerp(pts[mini(int(f) + 1, 4)], f - floorf(f))
+			if rng.randf() < 0.1:
+				_leaf2(b, rng, o, d.rotated(rng.randf_range(-1.2, 1.2)), 0.06, 0.014, Color(0.6, 0.72, 0.3))
+			for j in rng.randi_range(2, 4):
+				var c := o + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 0.034)
+				var z := rng.randf_range(0.0, 0.08)
+				var r := rng.randf_range(0.016, 0.023)
+				var turn := rng.randf() * TAU
+				var face := Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.3, 0.6), 1.0).normalized()
+				var g := rng.randf_range(0.86, 1.0) * (0.84 + 2.0 * z)
+				for k in 5:
+					var a := turn + TAU * float(k) / 5.0
+					var tip := c + Vector2.from_angle(a) * r
+					var l := c + Vector2.from_angle(a - 0.55) * r * 0.78
+					var q := c + Vector2.from_angle(a + 0.55) * r * 0.78
+					var col := Color(g, g * 0.97, g * 0.98, _leaf_a(0.45 + 6.5 * z))
+					_tri2(b, c, l, tip, z, col, face)
+					_tri2(b, c, tip, q, z, col, face)
+				_dot2(b, c, r * 0.24, z + 0.002, Color(0.95, 0.75, 0.35, _leaf_a(0.8)))
+	_fit(b)
+	return b
+
+
 ## The plain colour behind a cell in the atlas (its edges blur into it in the small copies).
 static func atlas_backdrop(cell: int) -> Color:
 	match cell:
@@ -2152,6 +2206,8 @@ static func atlas_backdrop(cell: int) -> Color:
 			return Color(0.3, 0.4, 0.2)
 		HERB_B:
 			return Color(0.3, 0.26, 0.2)
+		BLOSSOM_A, BLOSSOM_B:
+			return Color(0.88, 0.84, 0.84)
 	return Color(0.62, 0.62, 0.56)
 
 

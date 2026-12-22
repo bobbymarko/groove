@@ -30,12 +30,12 @@ const BIOMES := {
 			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.6,
 			"litter": 1.0, "litter_col": Color(0.46, 0.26, 0.09), "verge_litter": 1.0, "stones": 0.5}},
 	"spring": {"range": 650.0, "range_scrub": Color(0.18, 0.26, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.2, "broad": 0.8, "bare": 0.0, "trees": 0.45,
-		"needle": Color(0.102, 0.23, 0.096), "bark": Color(0.28, 0.23, 0.18), "leaves": [Color(0.2, 0.36, 0.06), Color(0.85, 0.75, 0.8)],
+		"needle": Color(0.102, 0.23, 0.096), "bark": Color(0.28, 0.23, 0.18), "leaves": [Color(0.2, 0.36, 0.06), Color(0.93, 0.74, 0.8)],
 		"grass": Color(0.15, 0.3, 0.06), "grass_h": 0.4, "grass_blades": 15, "grass_density": 1.0,
 		"flowers": [Color(0.95, 0.93, 0.85), Color(0.95, 0.8, 0.12), Color(0.55, 0.35, 0.8), Color(0.85, 0.2, 0.15)], "flower_share": 0.25,
 		"bush": 0.6, "rock": Color(0.42, 0.41, 0.39), "rocks": 0.5, "moss": 0.7,
 		"under": {"fern": 0.6, "fern_col": Color(0.2, 0.36, 0.08), "herb": 1.0, "herb_col": Color(0.24, 0.42, 0.09), "umbel": 1.2,
-			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.6, "litter": 0.15, "litter_col": Color(0.4, 0.3, 0.18), "stones": 0.5}},
+			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "shrub_col": Color(0.15, 0.29, 0.06), "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.6, "litter": 0.15, "litter_col": Color(0.4, 0.3, 0.18), "stones": 0.5}},
 	# Sonoran desert, after Tucson: saguaros over palo verde, ocotillo, cholla,
 	# prickly pear, barrel cactus and creosote on decomposed-granite gravel,
 	# granite boulders, rugged mountains behind, a big clear sky and a high sun.
@@ -72,7 +72,7 @@ const BIOMES := {
 		"flowers": [Color(0.9, 0.8, 0.3), Color(0.85, 0.5, 0.65)], "flower_share": 0.02,
 		"bush": 0.9, "rock": Color(0.5, 0.48, 0.44), "rocks": 0.15,
 		"sea_deep": Vector3(0.012, 0.036, 0.048), "sea_glow": Vector3(0.06, 0.17, 0.15), "swell": 1.1,
-		"under": {"seed": 1.6, "seed_col": Color(0.58, 0.5, 0.3), "dry": 1.2, "dry_col": Color(0.6, 0.55, 0.3), "shrub": 0.7, "shrub_col": Color(0.17, 0.23, 0.1),
+		"under": {"seed": 1.6, "seed_col": Color(0.42, 0.4, 0.31), "dry": 1.2, "dry_col": Color(0.44, 0.43, 0.32), "shrub": 0.7, "shrub_col": Color(0.17, 0.23, 0.1),
 			"young": 0.3, "stick": 0.5}},
 	# A tropical island: palms along white sand, a clear shallow lagoon going
 	# from pale to turquoise to deep blue, green forested hills behind.
@@ -259,9 +259,14 @@ func _build(id: String) -> void:
 			for i in 4:
 				var sd := 200 + i
 				var lc: Color = cols[i % cols.size()]
-				_add(PlantGen.broadleaf(sd, _role(wood, "near"), _role(leaf_mat, "near"), lc, bark_col, birch), "broad",
-						PlantGen.broadleaf(sd, null, _role(leaf_mat, "mid"), lc, limb, birch, false, 1),
-						PlantGen.broadleaf(sd, null, _role(leaf_mat, "shade"), lc, limb, birch, false, 2), lc)
+				var bloom := lc.r > 0.6 and lc.b > 0.5        # a pale pink or white "leaf" is a tree in flower
+				var lm := leaf_mat
+				if bloom:
+					lm = leaf_mat.duplicate() as ShaderMaterial
+					lm.set_shader_parameter("petals", 1.0)
+				_add(PlantGen.broadleaf(sd, _role(wood, "near"), _role(lm, "near"), lc, bark_col, birch, false, 0, bloom), "broad",
+						PlantGen.broadleaf(sd, null, _role(lm, "mid"), lc, limb, birch, false, 1, bloom),
+						PlantGen.broadleaf(sd, null, _role(lm, "shade"), lc, limb, birch, false, 2, bloom), lc)
 		if float(biome.get("palm", 0.0)) > 0.0:
 			var pc: Color = biome.palm_col
 			for i in 5:
@@ -304,7 +309,7 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 		under_base.set_shader_parameter("snow", 0.0)
 	var under := _role(under_base, "under")
 	var low := _role(under_base, "under_low")
-	var dry := _dry_role(under_base)
+	var dry := _dry_role(under_base, 0.2 if biome.get("shore", "") == "dunes" else 0.35)
 	var leaves: Array = biome.get("leaves", [Color(0.12, 0.24, 0.05)])
 	var bark_col: Color = biome.get("bark", Color(0.26, 0.21, 0.16))
 	var birch := bool(biome.get("birch", false))
@@ -383,6 +388,7 @@ func _dry_role(base: ShaderMaterial, through := 0.35) -> ShaderMaterial:
 	var m := base.duplicate() as ShaderMaterial
 	m.set_shader_parameter("far_cut", 0.6)
 	m.set_shader_parameter("translucency", through)
+	m.set_shader_parameter("skyward", 0.65)
 	return _role(m, "under")
 
 
@@ -570,7 +576,7 @@ func _build_desert(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, twig_mat:
 	var dry_twig := twig_mat.duplicate() as ShaderMaterial
 	dry_twig.set_shader_parameter("wood_color", Vector3(0.42, 0.38, 0.32))
 	var u: Dictionary = biome.get("under", {})
-	var dry := _dry_role(leaf_mat, 0.08)      # (a low sun through them set them alight)
+	var dry := _dry_role(leaf_mat, 0.16)      # (a low sun through them set them alight)
 	if float(u.get("log", 0.0)) > 0.0:
 		_add_small("log", "rock", PlantGen.fallen_log(600, _role(grey, "near_small"), Color(0.5, 0.46, 0.4)), PlantGen.fallen_log(600, _role(grey, "far_small"), Color(0.5, 0.46, 0.4), 1))
 	if float(u.get("stick", 0.0)) > 0.0:

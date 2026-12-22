@@ -514,6 +514,20 @@ void fragment() {
 		nrm = normalize(wn + vec3(tilt.x, 0.0, -tilt.y));
 		h = n3;
 	}
+	// Dry sand lies in wind ripples a hand apart, crests wandering and running
+	// into one another, in some places and smooth in others.
+	float dry_sand = sandy * (1.0 - rain_wet) * (1.0 - rock) * (1.0 - trail * 0.85) * (1.0 - meadow);
+	if (dry_sand > 0.01 && dist < 45.0) {
+		vec2 along = vec2(0.86, 0.51);
+		float ph = dot(p, along) * 6.0 + n(p * 0.05 + 1.7) * 5.0 + n(p * 0.17 + 5.1) * 0.9;
+		float thin = 1.0 - smoothstep(0.1, 0.35, fwidth(ph));
+		float amp = dry_sand * thin * smoothstep(0.34, 0.6, n(p * 0.034 + 7.7)) * smoothstep(45.0, 25.0, dist);
+		// (rounded, the lee side a little steeper than the windward)
+		float a = ph * TAU;
+		float face = cos(a + 0.35 * sin(a));
+		nrm = normalize(nrm - vec3(along.x, 0.0, along.y) * face * 0.2 * amp);
+		col *= 1.0 + amp * 0.05 * sin(a);
+	}
 	// Rain: soil darkens and shines, water collects in the low spots and the wheel line.
 	float wet = (1.0 - snowy) * rain_wet;
 	col *= mix(1.0, mix(0.58, 0.7, sandy), wet);
