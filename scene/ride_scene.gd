@@ -203,6 +203,7 @@ func _ready() -> void:
 	marks = TreadMarks.new()
 	_world.add_child(marks)
 	rider = Rider.new()
+	rider.look = App.character     # made in the Character screen
 	# The fat bike belongs to the snow (Winter); every other scene rides the city bike.
 	rider.fat_bike = bool(_preset.get("snow", true))
 	_world.add_child(rider)

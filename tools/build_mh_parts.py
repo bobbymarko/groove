@@ -1,0 +1,316 @@
+# Builds Groove's MakeHuman character parts.
+# Run: blender -b --python build_parts.py -- <out_dir>
+# For each body (male, female): body.glb (skin + eyes, brows, lashes) and one glb per
+# part, all skinned to the same game_engine skeleton for that body. The body's second
+# UV map (UV2 in Godot) holds, per skin vertex, a bit for every part that covers it
+# (low byte in U, high byte in V), so the game tucks only covered skin under clothes.
+# Writes textures/ and parts.json (catalog with credits and each covering part's bit).
+# Then run tools/mh_textures.py on the texjobs.json written next to the output folder.
+import bpy, sys, os, json, re, traceback
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+OUT = sys.argv[sys.argv.index("--") + 1]
+LOG = open(os.path.join(os.path.dirname(OUT.rstrip("/\\")), "build_log.txt"), "w")
+def p(*a):
+    LOG.write(" ".join(str(x) for x in a) + "\n"); LOG.flush()
+
+from bl_ext.user_default.mpfb.services.humanservice import HumanService
+from bl_ext.user_default.mpfb.services.locationservice import LocationService
+DATA = LocationService.get_user_data()
+
+BODIES = {
+    "male": {"gender": 1.0, "age": 0.5, "muscle": 0.6, "weight": 0.45, "proportions": 0.6, "height": 0.5,
+             "cupsize": 0.5, "firmness": 0.5, "race": {"asian": 0.33, "caucasian": 0.34, "african": 0.33}},
+    "female": {"gender": 0.0, "age": 0.5, "muscle": 0.55, "weight": 0.45, "proportions": 0.6, "height": 0.5,
+               "cupsize": 0.45, "firmness": 0.6, "race": {"asian": 0.33, "caucasian": 0.34, "african": 0.33}},
+}
+# id, kind, display name, source (str, or {body: str}), folder, default colour
+PARTS = [
+    ("hair_short_a", "hair", "Short", "short02", "hair", "#3a2a1e"),
+    ("hair_short_b", "hair", "Short spiky", "short04", "hair", "#2a2420"),
+    ("hair_short_c", "hair", "Short side part", "short01", "hair", "#4a3424"),
+    ("hair_crop", "hair", "Crop", "short03", "hair", "#1c1a18"),
+    ("hair_messy", "hair", "Messy", "cortu_short_messy_hair", "hair", "#6a4a2c"),
+    ("hair_afro", "hair", "Afro", "afro01", "hair", "#1a1614"),
+    ("hair_bob", "hair", "Bob", "toigo_blunt_bob", "hair", "#5a3a22"),
+    ("hair_ponytail", "hair", "Ponytail", "ponytail01", "hair", "#7a5230"),
+    ("hair_long", "hair", "Long", "long01", "hair", "#3a2618"),
+    ("hair_braid", "hair", "Braid", "braid01", "hair", "#2a1e16"),
+    ("hair_bun", "hair", "Bun", "rehmanpolanski_hair_bun_brown", "hair", "#4a3020"),
+    ("hair_wavy", "hair", "Wavy", "culturalibre_hair_05", "hair", "#6a4628"),
+    ("beard_scruffy", "beard", "Stubble beard", "wdg_scruffy_beard", "clothes", "#3a2a1e"),
+    ("beard_full", "beard", "Full beard", "rehmanpolanski_beard_viking", "clothes", "#3a2a1e"),
+    ("beard_moustache", "beard", "Moustache", "rehmanpolanski_moustache_viking", "clothes", "#3a2a1e"),
+    ("top_tshirt", "top", "T-shirt", {"male": "elvs_crude_t-shirt_male", "female": "joepal_crude_t-shirt_female"}, "clothes", "#d23c3c"),
+    ("top_tucked", "top", "Fitted tee", "toigo_basic_tucked_t-shirt", "clothes", "#2f6fd0"),
+    ("top_polo", "top", "Polo", "namuhekam_male_polo_shirt", "clothes", "#f2f2f2"),
+    ("top_sweater", "top", "Long sleeve", "toigo_fisherman_sweater", "clothes", "#3a8a5a"),
+    ("top_tank", "top", "Tank top", "toigo_camisole_top", "clothes", "#f0b83a"),
+    ("bottom_shorts", "bottom", "Shorts", "cortu_jeans_shorts", "clothes", "#22252c"),
+    ("bottom_cargo", "bottom", "Cargo trousers", "cortu_cargo_pants", "clothes", "#5a5a48"),
+    ("bottom_tights", "bottom", "Tights", "toigo_wool_pants", "clothes", "#1a1a1e"),
+    ("shoes_trainers", "shoes", "Trainers", "shoes05", "clothes", "#f4f4f4"),
+    ("shoes_runners", "shoes", "Runners", "shoes06", "clothes", "#2a4a9a"),
+    ("shoes_sneakers", "shoes", "Sneakers", "shoes02", "clothes", "#8a8a8a"),
+    ("shoes_smart", "shoes", "Smart shoes", "shoes01", "clothes", "#6a3a1e"),
+    ("shoes_boots", "shoes", "Boots", "shoes03", "clothes", "#222222"),
+    ("gloves_short", "gloves", "Gloves", "toigo_gloves_short", "clothes", "#222226"),
+    ("glasses_round", "glasses", "Glasses", "kwnet_at_optical_glasses", "clothes", "#222222"),
+    ("glasses_frames", "glasses", "Thick frames", "spamrakuen_tbm_glasses_frames_01", "clothes", "#111111"),
+    ("glasses_shades", "glasses", "Shades", "frankyaye_glasses_library_male", "clothes", "#111111"),
+]
+SKINS = {
+    "male": [("light", "Light", "toigo_light_skin_male_freckles"), ("fair", "Fair", "young_caucasian_male"),
+             ("tan", "Tan", "young_asian_male"), ("brown", "Brown", "middleage_african_male"),
+             ("dark", "Dark", "young_african_male")],
+    "female": [("light", "Light", "toigo_light_skin_female_freckles"), ("fair", "Fair", "young_caucasian_female"),
+               ("tan", "Tan", "young_asian_female"), ("brown", "Brown", "middleage_african_female"),
+               ("dark", "Dark", "young_african_female")],
+}
+EYES = [("brown", "Brown"), ("brownlight", "Hazel"), ("blue", "Blue"), ("green", "Green"), ("grey", "Grey")]
+EYE_SWATCH = {"brown": "#4a2e1c", "brownlight": "#8a6436", "blue": "#3f6fae", "green": "#4c7f4e", "grey": "#7d8792"}
+FACE = {"eyebrows": "eyebrow001", "eyelashes": "eyelashes01"}
+
+COVER_KINDS = ("top", "bottom", "shoes", "gloves")
+## Clothes over clothes: a part tucks under any covering part of a higher layer.
+LAYER = {"shoes": 1, "bottom": 2, "top": 3, "gloves": 4}
+COVER_PARTS = [q[0] for q in PARTS if q[1] in COVER_KINDS]
+assert len(COVER_PARTS) <= 16, "the cover mask has 16 bits"
+
+
+def mhmat_of(folder, name):
+    d = os.path.join(DATA, folder, name)
+    for f in os.listdir(d):
+        if f.endswith(".mhclo"):
+            for line in open(os.path.join(d, f), encoding="utf-8", errors="replace"):
+                m = re.match(r"\s*material\s+(\S+)", line)
+                if m:
+                    return os.path.join(d, m.group(1))
+    return None
+
+
+def tex_of(mhmat):
+    d = os.path.dirname(mhmat)
+    for line in open(mhmat, encoding="utf-8", errors="replace"):
+        m = re.match(r"\s*diffuseTexture\s+(.+)", line)
+        if m:
+            t = m.group(1).strip()
+            for cand in [os.path.join(d, t), os.path.join(d, os.path.basename(t))]:
+                if os.path.exists(cand):
+                    return cand
+    return None
+
+
+def author_of(folder, name):
+    d = os.path.join(DATA, folder, name)
+    for f in sorted(os.listdir(d)):
+        if f.endswith((".mhclo", ".mhmat")):
+            for line in open(os.path.join(d, f), encoding="utf-8", errors="replace"):
+                m = re.match(r"#\s*author:?\s+(.+)", line, re.I)
+                if m:
+                    return m.group(1).strip()
+    return "MakeHuman Community"
+
+
+def clear():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images):
+        for b in list(coll):
+            if b.users == 0:
+                coll.remove(b)
+
+
+def evaluated_coords(obj):
+    """World positions with shape keys, before any modifier, in original vertex order."""
+    saved = [(m, m.show_viewport) for m in obj.modifiers]
+    for m, _ in saved:
+        m.show_viewport = False
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    ev = obj.evaluated_get(dg)
+    me = ev.to_mesh()
+    co = [obj.matrix_world @ v.co for v in me.vertices]
+    polys = [tuple(pl.vertices) for pl in me.polygons]
+    ev.to_mesh_clear()
+    for m, s in saved:
+        m.show_viewport = s
+    return co, polys
+
+
+def body_vertices(body):
+    """Skin vertex indices (helpers left out), world positions and normals incl. shape keys."""
+    saved = [(m, m.show_viewport) for m in body.modifiers]
+    for m, _ in saved:
+        m.show_viewport = False
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    ev = body.evaluated_get(dg)
+    me = ev.to_mesh()
+    co = [body.matrix_world @ v.co for v in me.vertices]
+    nrm = [(body.matrix_world.to_3x3() @ v.normal).normalized() for v in me.vertices]
+    ev.to_mesh_clear()
+    for m, sv in saved:
+        m.show_viewport = sv
+    grp = body.vertex_groups["body"].index
+    skin = [v.index for v in body.data.vertices if any(g.group == grp for g in v.groups)]
+    return skin, co, nrm
+
+
+def covered(part, skin, co, nrm):
+    """Skin vertices the part lies over: a short ray out along the skin normal hits it."""
+    pco, ppolys = evaluated_coords(part)
+    if not ppolys:
+        return set()
+    tree = BVHTree.FromPolygons(pco, ppolys)
+    out = set()
+    for vi in skin:
+        hit = tree.ray_cast(co[vi] - nrm[vi] * 0.004, nrm[vi], 0.08)
+        if hit[0] is not None:
+            out.add(vi)
+    return out
+
+
+def write_cover_uv(obj, mask):
+    """Second UV map: low byte of the cover mask in U, high byte in V."""
+    uv = obj.data.uv_layers.new(name="cover")
+    for loop in obj.data.loops:
+        m = mask.get(loop.vertex_index, 0)
+        uv.data[loop.index].uv = (float(m & 255), float(m >> 8))
+    obj.data.uv_layers.active_index = 0
+
+
+def part_vertices(part):
+    """All of a part's vertices, world positions and normals."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    me = part.data
+    co = [part.matrix_world @ v.co for v in me.vertices]
+    nrm = [(part.matrix_world.to_3x3() @ v.normal).normalized() for v in me.vertices]
+    return list(range(len(co))), co, nrm
+
+
+def drop_masks(body):
+    """MPFB hides skin under clothes with mask modifiers; the cover mask does that in the game."""
+    for m in list(body.modifiers):
+        if m.type == "MASK" and m.name != "Hide helpers":
+            body.modifiers.remove(m)
+
+
+def export(objs, path, materials="PLACEHOLDER"):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.hide_set(False)
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format="GLB", export_apply=True,
+                              export_skins=True, export_animations=False, export_materials=materials,
+                              export_morph=False, export_yup=True, export_texcoords=True, export_normals=True)
+    return os.path.getsize(path)
+
+
+def main():
+    os.makedirs(os.path.join(OUT, "textures"), exist_ok=True)
+    catalog = {"bodies": {}, "parts": [], "eyes": []}
+    texjobs = {}   # dest name -> (src, mode)
+    part_meta = {}
+    for body_id, macro in BODIES.items():
+        clear()
+        os.makedirs(os.path.join(OUT, body_id), exist_ok=True)
+        # Not moved to the floor: MPFB fits the rig to the body only where it was made.
+        body = HumanService.create_human(macro_detail_dict=macro, detailed_helpers=False, extra_vertex_groups=False,
+                                         scale=0.1, feet_on_ground=False)
+        bpy.context.view_layer.update()
+        HumanService.add_builtin_rig(body, "game_engine")
+        rig = body.parent
+        body.name = "body"
+        face = []
+        eyes = HumanService.add_mhclo_asset(os.path.join(DATA, "eyes", "low-poly", "low-poly.mhclo"), body, asset_type="Eyes", subdiv_levels=0)
+        eyes.name = "eyes"
+        face.append(eyes)
+        for kind, name in FACE.items():
+            o = HumanService.add_mhclo_asset(os.path.join(DATA, kind, name, name + ".mhclo"), body, asset_type=kind.capitalize(), subdiv_levels=0)
+            o.name = kind
+            face.append(o)
+            texjobs[kind + ".png"] = (tex_of(mhmat_of(kind, name)), "alpha")
+        drop_masks(body)
+        skin, co, nrm = body_vertices(body)
+        mask = {}
+        skins = []
+        for sid, sname, src in SKINS[body_id]:
+            t = tex_of(os.path.join(DATA, "skins", src, src + ".mhmat"))
+            dest = "skin_%s_%s.jpg" % (body_id, sid)
+            texjobs[dest] = (t, "rgb")
+            skins.append({"id": sid, "name": sname, "tex": "textures/" + dest, "author": author_of("skins", src), "license": "CC0"})
+        zs = [co[i].z for i in skin]
+        catalog["bodies"][body_id] = {"file": body_id + "/body.glb", "skins": skins,
+                                      "height_m": round(max(zs) - min(zs), 3), "ground_m": round(-min(zs), 4)}
+        worn = {}   # pid -> (object, kind) for the parts that cover
+        for pid, kind, pname, src, folder, colour in PARTS:
+            s = src[body_id] if isinstance(src, dict) else src
+            try:
+                part = HumanService.add_mhclo_asset(os.path.join(DATA, folder, s, s + ".mhclo"), body, asset_type="Clothes", subdiv_levels=0)
+            except Exception:
+                p("FAILED", pid, body_id, traceback.format_exc())
+                continue
+            drop_masks(body)
+            part.name = pid
+            cov = set()
+            if pid in COVER_PARTS:
+                bit = COVER_PARTS.index(pid)
+                cov = covered(part, skin, co, nrm)
+                for vi in cov:
+                    mask[vi] = mask.get(vi, 0) | (1 << bit)
+                worn[pid] = (part, kind)
+            tex = tex_of(mhmat_of(folder, s))
+            tname = "%s.%s" % (s, "png" if kind in ("hair", "beard", "glasses") else "jpg")
+            texjobs[tname] = (tex, "alpha_grey" if kind in ("hair", "beard", "glasses") else "grey")
+            meta = part_meta.setdefault(pid, {"id": pid, "kind": kind, "name": pname, "color": colour, "license": "CC0",
+                                              "author": author_of(folder, s), "bodies": {}})
+            if pid in COVER_PARTS:
+                meta["bit"] = COVER_PARTS.index(pid)
+            meta["bodies"][body_id] = {"file": "%s/%s.glb" % (body_id, pid), "tex": "textures/" + tname}
+            if pid in COVER_PARTS:
+                p(body_id, pid, "covers skin", len(cov))
+                continue          # exported below, once every part over it is known
+            size = export([rig, part], os.path.join(OUT, body_id, pid + ".glb"))
+            p(body_id, pid, "verts", len(part.data.vertices), "bytes", size)
+            bpy.data.objects.remove(part, do_unlink=True)
+        # Clothes over clothes: each covering part's vertices get the bits of the parts above it.
+        for pid, (part, kind) in worn.items():
+            idx, pco, pn = part_vertices(part)
+            pmask = {}
+            for oid, (other, okind) in worn.items():
+                if LAYER[okind] <= LAYER[kind]:
+                    continue
+                for vi in covered(other, idx, pco, pn):
+                    pmask[vi] = pmask.get(vi, 0) | (1 << COVER_PARTS.index(oid))
+            write_cover_uv(part, pmask)
+            size = export([rig, part], os.path.join(OUT, body_id, pid + ".glb"))
+            p(body_id, pid, "verts", len(part.data.vertices), "bytes", size, "tucks under", len(pmask))
+        for part, _ in worn.values():
+            bpy.data.objects.remove(part, do_unlink=True)
+        drop_masks(body)
+        write_cover_uv(body, mask)
+        for o in face:
+            o.data.materials.clear()   # the game gives eyes, brows and lashes their own
+        body.data.materials.clear()
+        size = export([rig, body] + face, os.path.join(OUT, body_id, "body.glb"))
+        p(body_id, "body.glb", size, "skin verts", len(skin), "covered", len(mask))
+    for eid, ename in EYES:
+        texjobs["eye_%s.png" % eid] = (os.path.join(DATA, "eyes", "materials", eid + "_eye.png"), "rgb_small")
+        catalog["eyes"].append({"id": eid, "name": ename, "tex": "textures/eye_%s.png" % eid, "swatch": EYE_SWATCH[eid]})
+    catalog["parts"] = [part_meta[pid] for pid, *_ in PARTS if pid in part_meta]
+    catalog["face"] = {"eyebrows": "textures/eyebrows.png", "eyelashes": "textures/eyelashes.png",
+                       "author": "MakeHuman Community", "license": "CC0"}
+    json.dump(catalog, open(os.path.join(OUT, "parts.json"), "w"), indent=1)
+    json.dump({k: [v[0], v[1]] for k, v in texjobs.items()}, open(os.path.join(OUT, "..", "texjobs.json"), "w"), indent=1)
+    p("DONE")
+
+
+try:
+    main()
+except Exception:
+    p(traceback.format_exc())
+LOG.close()

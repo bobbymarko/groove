@@ -53,11 +53,18 @@ var _headlight: SpotLight3D
 const FOOT_DOWN := Vector3(0.36, 0.0, -0.02)   # rig-Left (+X) foot planted beside the bike
 var _helmet: Node3D
 var lean_amount := 0.75   # torso lean in radians (debug-tunable)
+## What the rider looks like and which bike (CharacterLook); set before _ready.
+## An empty look is the default rider.
+var look: Dictionary = {}
+var mod_bike: Node3D          ## a mod's bike or ride standing in for the game's (CharacterLook.mod_bikes)
 
 
 func _ready() -> void:
 	_body = Node3D.new()
 	add_child(_body)
+	var bike_id := str(CharacterLook.sanitize(look).bike) if CharacterLook.available() else CharacterLook.DEFAULT_BIKE
+	if bike_id == "fat":
+		fat_bike = true        # picked in the Character screen; the city bike follows the scene (fat in the snow)
 	# Bike: the city bike model everywhere but the snow, else the fat bike from primitives.
 	var city := not fat_bike and _build_city_bike()
 	if not city:
@@ -91,6 +98,7 @@ func _ready() -> void:
 	_pedal_r = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
 	if RiderBody.available():
 		_build_mixamo_body()
+		_build_mod_bike(bike_id)
 		return
 	# Block rider fallback: torso leans forward from hips to shoulders, arms bend
 	# at the elbow, round head under a domed helmet, a red pack on the back.
@@ -155,10 +163,21 @@ static func _city_material(src: Material) -> ShaderMaterial:
 	return m
 
 
+## A mod's bike picked in the Character screen: the mod builds it under the
+## rider and hides the game's. Nothing happens when the mod is not installed
+## here (another rider's look in multiplayer): the default bike stays.
+func _build_mod_bike(bike_id: String) -> void:
+	var entry: Dictionary = CharacterLook.mod_bikes.get(bike_id, {})
+	var build: Callable = entry.get("build", Callable())
+	if build.is_valid():
+		mod_bike = build.call(self) as Node3D
+
+
 ## Rigged character on the bike, posed by IK each frame (see RiderBody).
 func _build_mixamo_body() -> void:
 	_mixamo = RiderBody.new()
 	_mixamo.name = "RiderBody"
+	_mixamo.look = look
 	_body.add_child(_mixamo)
 	# Helmet intentionally omitted until a proper model exists (Bob, 2026-09-03).
 	_helmet = null

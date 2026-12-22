@@ -560,6 +560,7 @@ func _build_ui() -> void:
 	_devices_l = HudStyle.label(head, "", 13, 500, HudStyle.TEXT_DIM)
 	_devices_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_nav_button(head, "bike", "How to ride", open_guide)
+	_nav_button(head, "person", "Character", open_character)
 	_nav_button(head, "bluetooth", "Devices", open_devices)   # beside the device status text
 	_nav_button(head, "history", "Rides", open_rides)
 	_nav_button(head, "gear", "Settings", open_settings)
@@ -719,6 +720,18 @@ func open_about() -> void:
 	var p := _side.find_child("SettingsPanel", true, false) as SettingsPanel
 	if p:
 		p.show_about()
+
+
+## Character: what the rider looks like and which bike (CharacterPanel).
+func open_character() -> void:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_side.header(v, "Character")
+	var p := CharacterPanel.new()
+	p.name = "CharacterPanel"
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(p)
+	_side.show_content(v)
 
 
 func open_devices() -> void:

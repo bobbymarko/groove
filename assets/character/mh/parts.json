@@ -1,0 +1,728 @@
+{
+ "bodies": {
+  "male": {
+   "file": "male/body.glb",
+   "skins": [
+    {
+     "id": "light",
+     "name": "Light",
+     "tex": "textures/skin_male_light.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#e2ad92"
+    },
+    {
+     "id": "fair",
+     "name": "Fair",
+     "tex": "textures/skin_male_fair.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#e2ae8e"
+    },
+    {
+     "id": "tan",
+     "name": "Tan",
+     "tex": "textures/skin_male_tan.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#cea78c"
+    },
+    {
+     "id": "brown",
+     "name": "Brown",
+     "tex": "textures/skin_male_brown.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#623d29"
+    },
+    {
+     "id": "dark",
+     "name": "Dark",
+     "tex": "textures/skin_male_dark.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#553625"
+    }
+   ],
+   "height_m": 1.73,
+   "ground_m": 0.8186
+  },
+  "female": {
+   "file": "female/body.glb",
+   "skins": [
+    {
+     "id": "light",
+     "name": "Light",
+     "tex": "textures/skin_female_light.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#cf9f7c"
+    },
+    {
+     "id": "fair",
+     "name": "Fair",
+     "tex": "textures/skin_female_fair.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#d4a98c"
+    },
+    {
+     "id": "tan",
+     "name": "Tan",
+     "tex": "textures/skin_female_tan.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#d8ac8a"
+    },
+    {
+     "id": "brown",
+     "name": "Brown",
+     "tex": "textures/skin_female_brown.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#663b29"
+    },
+    {
+     "id": "dark",
+     "name": "Dark",
+     "tex": "textures/skin_female_dark.jpg",
+     "author": "MakeHuman Community",
+     "license": "CC0",
+     "swatch": "#643b29"
+    }
+   ],
+   "height_m": 1.592,
+   "ground_m": 0.8181
+  }
+ },
+ "parts": [
+  {
+   "id": "hair_short_a",
+   "kind": "hair",
+   "name": "Short",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_short_a.glb",
+     "tex": "textures/short02.png"
+    },
+    "female": {
+     "file": "female/hair_short_a.glb",
+     "tex": "textures/short02.png"
+    }
+   }
+  },
+  {
+   "id": "hair_short_b",
+   "kind": "hair",
+   "name": "Short spiky",
+   "color": "#2a2420",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_short_b.glb",
+     "tex": "textures/short04.png"
+    },
+    "female": {
+     "file": "female/hair_short_b.glb",
+     "tex": "textures/short04.png"
+    }
+   }
+  },
+  {
+   "id": "hair_short_c",
+   "kind": "hair",
+   "name": "Short side part",
+   "color": "#4a3424",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_short_c.glb",
+     "tex": "textures/short01.png"
+    },
+    "female": {
+     "file": "female/hair_short_c.glb",
+     "tex": "textures/short01.png"
+    }
+   }
+  },
+  {
+   "id": "hair_crop",
+   "kind": "hair",
+   "name": "Crop",
+   "color": "#1c1a18",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_crop.glb",
+     "tex": "textures/short03.png"
+    },
+    "female": {
+     "file": "female/hair_crop.glb",
+     "tex": "textures/short03.png"
+    }
+   }
+  },
+  {
+   "id": "hair_messy",
+   "kind": "hair",
+   "name": "Messy",
+   "color": "#6a4a2c",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_messy.glb",
+     "tex": "textures/cortu_short_messy_hair.png"
+    },
+    "female": {
+     "file": "female/hair_messy.glb",
+     "tex": "textures/cortu_short_messy_hair.png"
+    }
+   }
+  },
+  {
+   "id": "hair_afro",
+   "kind": "hair",
+   "name": "Afro",
+   "color": "#1a1614",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_afro.glb",
+     "tex": "textures/afro01.png"
+    },
+    "female": {
+     "file": "female/hair_afro.glb",
+     "tex": "textures/afro01.png"
+    }
+   }
+  },
+  {
+   "id": "hair_bob",
+   "kind": "hair",
+   "name": "Bob",
+   "color": "#5a3a22",
+   "license": "CC0",
+   "author": "MRT",
+   "bodies": {
+    "male": {
+     "file": "male/hair_bob.glb",
+     "tex": "textures/toigo_blunt_bob.png"
+    },
+    "female": {
+     "file": "female/hair_bob.glb",
+     "tex": "textures/toigo_blunt_bob.png"
+    }
+   }
+  },
+  {
+   "id": "hair_ponytail",
+   "kind": "hair",
+   "name": "Ponytail",
+   "color": "#7a5230",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_ponytail.glb",
+     "tex": "textures/ponytail01.png"
+    },
+    "female": {
+     "file": "female/hair_ponytail.glb",
+     "tex": "textures/ponytail01.png"
+    }
+   }
+  },
+  {
+   "id": "hair_long",
+   "kind": "hair",
+   "name": "Long",
+   "color": "#3a2618",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_long.glb",
+     "tex": "textures/long01.png"
+    },
+    "female": {
+     "file": "female/hair_long.glb",
+     "tex": "textures/long01.png"
+    }
+   }
+  },
+  {
+   "id": "hair_braid",
+   "kind": "hair",
+   "name": "Braid",
+   "color": "#2a1e16",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/hair_braid.glb",
+     "tex": "textures/braid01.png"
+    },
+    "female": {
+     "file": "female/hair_braid.glb",
+     "tex": "textures/braid01.png"
+    }
+   }
+  },
+  {
+   "id": "hair_bun",
+   "kind": "hair",
+   "name": "Bun",
+   "color": "#4a3020",
+   "license": "CC0",
+   "author": "Rehman Polanski",
+   "bodies": {
+    "male": {
+     "file": "male/hair_bun.glb",
+     "tex": "textures/rehmanpolanski_hair_bun_brown.png"
+    },
+    "female": {
+     "file": "female/hair_bun.glb",
+     "tex": "textures/rehmanpolanski_hair_bun_brown.png"
+    }
+   }
+  },
+  {
+   "id": "hair_wavy",
+   "kind": "hair",
+   "name": "Wavy",
+   "color": "#6a4628",
+   "license": "CC0",
+   "author": "culturalibre",
+   "bodies": {
+    "male": {
+     "file": "male/hair_wavy.glb",
+     "tex": "textures/culturalibre_hair_05.png"
+    },
+    "female": {
+     "file": "female/hair_wavy.glb",
+     "tex": "textures/culturalibre_hair_05.png"
+    }
+   }
+  },
+  {
+   "id": "beard_scruffy",
+   "kind": "beard",
+   "name": "Stubble beard",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "WDG",
+   "bodies": {
+    "male": {
+     "file": "male/beard_scruffy.glb",
+     "tex": "textures/wdg_scruffy_beard.png"
+    },
+    "female": {
+     "file": "female/beard_scruffy.glb",
+     "tex": "textures/wdg_scruffy_beard.png"
+    }
+   }
+  },
+  {
+   "id": "beard_full",
+   "kind": "beard",
+   "name": "Full beard",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "Rehman Polanski",
+   "bodies": {
+    "male": {
+     "file": "male/beard_full.glb",
+     "tex": "textures/rehmanpolanski_beard_viking.png"
+    },
+    "female": {
+     "file": "female/beard_full.glb",
+     "tex": "textures/rehmanpolanski_beard_viking.png"
+    }
+   }
+  },
+  {
+   "id": "beard_moustache",
+   "kind": "beard",
+   "name": "Moustache",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "Rehman Polanski",
+   "bodies": {
+    "male": {
+     "file": "male/beard_moustache.glb",
+     "tex": "textures/rehmanpolanski_moustache_viking.png"
+    },
+    "female": {
+     "file": "female/beard_moustache.glb",
+     "tex": "textures/rehmanpolanski_moustache_viking.png"
+    }
+   }
+  },
+  {
+   "id": "top_tshirt",
+   "kind": "top",
+   "name": "T-shirt",
+   "color": "#d23c3c",
+   "license": "CC0",
+   "author": "Makehuman edited by Elvaerwyn",
+   "bodies": {
+    "male": {
+     "file": "male/top_tshirt.glb",
+     "tex": "textures/elvs_crude_t-shirt_male.jpg"
+    },
+    "female": {
+     "file": "female/top_tshirt.glb",
+     "tex": "textures/joepal_crude_t-shirt_female.jpg"
+    }
+   },
+   "bit": 0
+  },
+  {
+   "id": "top_tucked",
+   "kind": "top",
+   "name": "Fitted tee",
+   "color": "#2f6fd0",
+   "license": "CC0",
+   "author": "MRT",
+   "bodies": {
+    "male": {
+     "file": "male/top_tucked.glb",
+     "tex": "textures/toigo_basic_tucked_t-shirt.jpg"
+    },
+    "female": {
+     "file": "female/top_tucked.glb",
+     "tex": "textures/toigo_basic_tucked_t-shirt.jpg"
+    }
+   },
+   "bit": 1
+  },
+  {
+   "id": "top_polo",
+   "kind": "top",
+   "name": "Polo",
+   "color": "#f2f2f2",
+   "license": "CC0",
+   "author": "Namuhekam",
+   "bodies": {
+    "male": {
+     "file": "male/top_polo.glb",
+     "tex": "textures/namuhekam_male_polo_shirt.jpg"
+    },
+    "female": {
+     "file": "female/top_polo.glb",
+     "tex": "textures/namuhekam_male_polo_shirt.jpg"
+    }
+   },
+   "bit": 2
+  },
+  {
+   "id": "top_sweater",
+   "kind": "top",
+   "name": "Long sleeve",
+   "color": "#3a8a5a",
+   "license": "CC0",
+   "author": "MRT",
+   "bodies": {
+    "male": {
+     "file": "male/top_sweater.glb",
+     "tex": "textures/toigo_fisherman_sweater.jpg"
+    },
+    "female": {
+     "file": "female/top_sweater.glb",
+     "tex": "textures/toigo_fisherman_sweater.jpg"
+    }
+   },
+   "bit": 3
+  },
+  {
+   "id": "top_tank",
+   "kind": "top",
+   "name": "Tank top",
+   "color": "#f0b83a",
+   "license": "CC0",
+   "author": "MRT",
+   "bodies": {
+    "male": {
+     "file": "male/top_tank.glb",
+     "tex": "textures/toigo_camisole_top.jpg"
+    },
+    "female": {
+     "file": "female/top_tank.glb",
+     "tex": "textures/toigo_camisole_top.jpg"
+    }
+   },
+   "bit": 4
+  },
+  {
+   "id": "bottom_shorts",
+   "kind": "bottom",
+   "name": "Shorts",
+   "color": "#22252c",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/bottom_shorts.glb",
+     "tex": "textures/cortu_jeans_shorts.jpg"
+    },
+    "female": {
+     "file": "female/bottom_shorts.glb",
+     "tex": "textures/cortu_jeans_shorts.jpg"
+    }
+   },
+   "bit": 5
+  },
+  {
+   "id": "bottom_cargo",
+   "kind": "bottom",
+   "name": "Cargo trousers",
+   "color": "#5a5a48",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/bottom_cargo.glb",
+     "tex": "textures/cortu_cargo_pants.jpg"
+    },
+    "female": {
+     "file": "female/bottom_cargo.glb",
+     "tex": "textures/cortu_cargo_pants.jpg"
+    }
+   },
+   "bit": 6
+  },
+  {
+   "id": "bottom_tights",
+   "kind": "bottom",
+   "name": "Tights",
+   "color": "#1a1a1e",
+   "license": "CC0",
+   "author": "MRT",
+   "bodies": {
+    "male": {
+     "file": "male/bottom_tights.glb",
+     "tex": "textures/toigo_wool_pants.jpg"
+    },
+    "female": {
+     "file": "female/bottom_tights.glb",
+     "tex": "textures/toigo_wool_pants.jpg"
+    }
+   },
+   "bit": 7
+  },
+  {
+   "id": "shoes_trainers",
+   "kind": "shoes",
+   "name": "Trainers",
+   "color": "#f4f4f4",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/shoes_trainers.glb",
+     "tex": "textures/shoes05.jpg"
+    },
+    "female": {
+     "file": "female/shoes_trainers.glb",
+     "tex": "textures/shoes05.jpg"
+    }
+   },
+   "bit": 8
+  },
+  {
+   "id": "shoes_runners",
+   "kind": "shoes",
+   "name": "Runners",
+   "color": "#2a4a9a",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/shoes_runners.glb",
+     "tex": "textures/shoes06.jpg"
+    },
+    "female": {
+     "file": "female/shoes_runners.glb",
+     "tex": "textures/shoes06.jpg"
+    }
+   },
+   "bit": 9
+  },
+  {
+   "id": "shoes_sneakers",
+   "kind": "shoes",
+   "name": "Sneakers",
+   "color": "#8a8a8a",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/shoes_sneakers.glb",
+     "tex": "textures/shoes02.jpg"
+    },
+    "female": {
+     "file": "female/shoes_sneakers.glb",
+     "tex": "textures/shoes02.jpg"
+    }
+   },
+   "bit": 10
+  },
+  {
+   "id": "shoes_smart",
+   "kind": "shoes",
+   "name": "Smart shoes",
+   "color": "#6a3a1e",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/shoes_smart.glb",
+     "tex": "textures/shoes01.jpg"
+    },
+    "female": {
+     "file": "female/shoes_smart.glb",
+     "tex": "textures/shoes01.jpg"
+    }
+   },
+   "bit": 11
+  },
+  {
+   "id": "shoes_boots",
+   "kind": "shoes",
+   "name": "Boots",
+   "color": "#222222",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/shoes_boots.glb",
+     "tex": "textures/shoes03.jpg"
+    },
+    "female": {
+     "file": "female/shoes_boots.glb",
+     "tex": "textures/shoes03.jpg"
+    }
+   },
+   "bit": 12
+  },
+  {
+   "id": "gloves_short",
+   "kind": "gloves",
+   "name": "Gloves",
+   "color": "#222226",
+   "license": "CC0",
+   "author": "MRT",
+   "bodies": {
+    "male": {
+     "file": "male/gloves_short.glb",
+     "tex": "textures/toigo_gloves_short.jpg"
+    },
+    "female": {
+     "file": "female/gloves_short.glb",
+     "tex": "textures/toigo_gloves_short.jpg"
+    }
+   },
+   "bit": 13
+  },
+  {
+   "id": "glasses_round",
+   "kind": "glasses",
+   "name": "Glasses",
+   "color": "#222222",
+   "license": "CC0",
+   "author": "kwnet_at",
+   "bodies": {
+    "male": {
+     "file": "male/glasses_round.glb",
+     "tex": "textures/kwnet_at_optical_glasses.png"
+    },
+    "female": {
+     "file": "female/glasses_round.glb",
+     "tex": "textures/kwnet_at_optical_glasses.png"
+    }
+   }
+  },
+  {
+   "id": "glasses_frames",
+   "kind": "glasses",
+   "name": "Thick frames",
+   "color": "#111111",
+   "license": "CC0",
+   "author": "spamrakuen",
+   "bodies": {
+    "male": {
+     "file": "male/glasses_frames.glb",
+     "tex": "textures/spamrakuen_tbm_glasses_frames_01.png"
+    },
+    "female": {
+     "file": "female/glasses_frames.glb",
+     "tex": "textures/spamrakuen_tbm_glasses_frames_01.png"
+    }
+   }
+  },
+  {
+   "id": "glasses_shades",
+   "kind": "glasses",
+   "name": "Shades",
+   "color": "#111111",
+   "license": "CC0",
+   "author": "Unknown",
+   "bodies": {
+    "male": {
+     "file": "male/glasses_shades.glb",
+     "tex": "textures/frankyaye_glasses_library_male.png"
+    },
+    "female": {
+     "file": "female/glasses_shades.glb",
+     "tex": "textures/frankyaye_glasses_library_male.png"
+    }
+   }
+  }
+ ],
+ "eyes": [
+  {
+   "id": "brown",
+   "name": "Brown",
+   "tex": "textures/eye_brown.png",
+   "swatch": "#4a2e1c"
+  },
+  {
+   "id": "brownlight",
+   "name": "Hazel",
+   "tex": "textures/eye_brownlight.png",
+   "swatch": "#8a6436"
+  },
+  {
+   "id": "blue",
+   "name": "Blue",
+   "tex": "textures/eye_blue.png",
+   "swatch": "#3f6fae"
+  },
+  {
+   "id": "green",
+   "name": "Green",
+   "tex": "textures/eye_green.png",
+   "swatch": "#4c7f4e"
+  },
+  {
+   "id": "grey",
+   "name": "Grey",
+   "tex": "textures/eye_grey.png",
+   "swatch": "#7d8792"
+  }
+ ],
+ "face": {
+  "eyebrows": "textures/eyebrows.png",
+  "eyelashes": "textures/eyelashes.png",
+  "author": "MakeHuman Community",
+  "license": "CC0"
+ }
+}

@@ -5,6 +5,9 @@ extends Node3D
 ## hands on the grips. Works in the parent Rider's local space (+Z forward,
 ## Y up, rig-left on +X). The model is Quaternius's Universal Base Character
 ## (Superhero male, CC0); logical bone names map to its Unreal-style rig below.
+## When the MakeHuman parts are there (CharacterLook) the rider is instead the
+## realistic person the player made in the Character screen (MhCharacter), on
+## MakeHuman's game-engine rig, which uses the same bone names.
 
 const SCENE_PATH := "res://assets/character/Superhero_Male_FullBody.gltf"
 ## Logical name -> rig bone. Sides: "Left" -> "_l", "Right" -> "_r".
@@ -30,26 +33,41 @@ var sway_phase := 0.0                ## crank angle while pedalling; 0 when stil
 var sway_amount := 1.0
 var _fingers: Array[int] = []       # finger joint bones, thumbs excluded
 var _thumbs: Array[int] = []
+var look: Dictionary = {}           ## the CharacterLook to build (set before _ready)
+var character: MhCharacter          ## the realistic rider, when the MakeHuman parts are there
 
 
 static func available() -> bool:
-	return ResourceLoader.exists(SCENE_PATH)
+	return CharacterLook.available() or ResourceLoader.exists(SCENE_PATH)
 
 
 func _ready() -> void:
-	var packed: PackedScene = load(SCENE_PATH)
-	if packed == null:
-		return
-	var character := packed.instantiate()
-	add_child(character)
-	skeleton = _find_skeleton(character)
+	var model: Node = null
+	if CharacterLook.available():
+		character = MhCharacter.new()
+		character.name = "Character"
+		add_child(character)
+		if character.build(look):
+			skeleton = character.skeleton
+		else:
+			character.queue_free()
+			character = null
 	if skeleton == null:
-		return
-	var ap := character.get_node_or_null("AnimationPlayer")
-	if ap:
-		ap.queue_free()        # we pose the rig ourselves
+		var packed: PackedScene = load(SCENE_PATH) if ResourceLoader.exists(SCENE_PATH) else null
+		if packed == null:
+			return
+		model = packed.instantiate()
+		add_child(model)
+		skeleton = _find_skeleton(model)
+		if skeleton == null:
+			return
+		var ap := model.get_node_or_null("AnimationPlayer")
+		if ap:
+			ap.queue_free()        # we pose the rig ourselves
 	for n in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"]:
 		_bones[n] = skeleton.find_bone(BONES[n])
+	if _bones["Head"] < 0:
+		_bones["Head"] = skeleton.find_bone("head")   # MakeHuman's rig spells it in lower case
 	for side in ["Left", "Right"]:
 		var suffix := "_l" if side == "Left" else "_r"
 		for n in ["Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot", "ToeBase"]:
@@ -81,7 +99,8 @@ func _ready() -> void:
 	_len["forearm"] = rest.call("LeftForeArm").distance_to(rest.call("LeftHand"))
 	_hip_offset_l = rest.call("LeftUpLeg") - rest.call("Hips")
 	_hip_offset_r = rest.call("RightUpLeg") - rest.call("Hips")
-	_restyle(character)
+	if model:
+		_restyle(model)
 	_ready_ok = true
 
 
