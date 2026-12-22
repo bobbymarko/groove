@@ -43,7 +43,7 @@ const BIOMES := {
 		"grass": Color(0.46, 0.41, 0.28), "grass_h": 0.32, "grass_blades": 9, "grass_density": 0.14,
 		"bush": 1.6, "rock": Color(0.56, 0.47, 0.4), "rocks": 2.2, "clouds": 0.22, "noon": 62.0,
 		"relief": 320.0, "relief_from": 280.0, "hills": 0.3,
-		"under": {"seed": 0.4, "seed_col": Color(0.48, 0.42, 0.28), "dry": 1.0, "dry_col": Color(0.56, 0.49, 0.32), "log": 0.25, "stick": 0.8, "stones": 2.0}},
+		"under": {"seed": 0.4, "seed_col": Color(0.34, 0.33, 0.28), "dry": 1.0, "dry_col": Color(0.4, 0.385, 0.31), "log": 0.25, "stick": 0.8, "stones": 2.0}},
 	"birchwood": {"range": 700.0, "range_scrub": Color(0.18, 0.24, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 1.0, "bare": 0.0, "trees": 0.55, "birch": true,
 		"bark": Color(0.8, 0.78, 0.74), "leaves": [Color(0.3, 0.42, 0.08), Color(0.24, 0.38, 0.07)],
 		"grass": Color(0.16, 0.28, 0.07), "grass_h": 0.5, "grass_blades": 15, "grass_density": 1.0,
@@ -281,6 +281,11 @@ func _build(id: String) -> void:
 		for i in 2:
 			_add_small("bush", "bush", PlantGen.bush(400 + i, _role(leaf_mat, "near_small"), bc),
 					PlantGen.bush(400 + i, _role(leaf_mat, "far_low"), bc, [PlantGen.LEAF_A, PlantGen.LEAF_B, PlantGen.LEAF_C], 0.85, 0, 1), _role(leaf_mat, "shade_small"), LOW_FAR)
+		# Scrub out on the open slopes, past where the undergrowth ends (see _scrub).
+		var hc: Color = (biome.get("under", {}) as Dictionary).get("shrub_col", bc.darkened(0.2))
+		for i in 2:
+			_add_small("scrub", "bush", PlantGen.bush(590 + i, _role(leaf_mat, "near_small"), hc),
+					PlantGen.bush(590 + i, _role(leaf_mat, "far_small"), hc, [PlantGen.LEAF_A, PlantGen.LEAF_B, PlantGen.LEAF_C], 0.85, 0, 1))
 	_build_under(leaf_mat, needle_mat, twig_mat, birch_mat if birch else (pine_mat if float(biome.spruce) > 0.6 else bark_mat), snow)
 	_build_rocks(rock_mat, 4)
 	_bake_pictures(snow)
@@ -311,8 +316,8 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 	if float(u.get("herb", 0.0)) > 0.0:
 		var hc: Color = u.get("herb_col", Color(0.12, 0.24, 0.055))
 		# (both stand over the meadow's grass: a lower herb would only hide in it)
-		_add_small("herb", "flat", PlantGen.herb(520, low, [PlantGen.HERB_C], 0.52, 2, hc, 1.05), null, null, under_low_far())
-		_add_small("herb", "flat", PlantGen.herb(521, low, [PlantGen.LEAF_SMALL, PlantGen.LEAF_A], 0.78, 2, hc, 0.75), null, null, under_low_far())
+		_add_small("herb", "flat", PlantGen.leafy_herb(520, low, [PlantGen.HERB_C], 0.5, 7, hc), null, null, under_low_far())
+		_add_small("herb", "flat", PlantGen.leafy_herb(521, low, [PlantGen.LEAF_SMALL, PlantGen.HERB_C, PlantGen.LEAF_SMALL], 0.68, 9, hc), null, null, under_low_far())
 	if float(u.get("umbel", 0.0)) > 0.0:
 		_add_small("umbel", "flat", PlantGen.herb(530, under, [PlantGen.HERB_A], 1.15, 2, Color(1.0, 1.0, 1.0), 0.9), null, null, under_far())
 	if float(u.get("fireweed", 0.0)) > 0.0:
@@ -374,10 +379,10 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 
 ## The undergrowth's material for dry stalks and tufts: they keep their gaps
 ## with distance (leaves fill in; fine stalks filled in were solid stumps).
-func _dry_role(base: ShaderMaterial) -> ShaderMaterial:
+func _dry_role(base: ShaderMaterial, through := 0.35) -> ShaderMaterial:
 	var m := base.duplicate() as ShaderMaterial
 	m.set_shader_parameter("far_cut", 0.6)
-	m.set_shader_parameter("translucency", 0.35)
+	m.set_shader_parameter("translucency", through)
 	return _role(m, "under")
 
 
@@ -565,7 +570,7 @@ func _build_desert(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, twig_mat:
 	var dry_twig := twig_mat.duplicate() as ShaderMaterial
 	dry_twig.set_shader_parameter("wood_color", Vector3(0.42, 0.38, 0.32))
 	var u: Dictionary = biome.get("under", {})
-	var dry := _dry_role(leaf_mat)
+	var dry := _dry_role(leaf_mat, 0.08)      # (a low sun through them set them alight)
 	if float(u.get("log", 0.0)) > 0.0:
 		_add_small("log", "rock", PlantGen.fallen_log(600, _role(grey, "near_small"), Color(0.5, 0.46, 0.4)), PlantGen.fallen_log(600, _role(grey, "far_small"), Color(0.5, 0.46, 0.4), 1))
 	if float(u.get("stick", 0.0)) > 0.0:
@@ -719,6 +724,12 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 			var y := float(height.call(x, z, t))
 			var s := rng.randf_range(0.6, 1.4)
 			_put(out, _pick(rng, "bush"), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(x, y - 0.05, z)), _tint(rng, 0.15))
+	var scrub_at := func(r: RandomNumberGenerator) -> Vector2:
+		var z := z0 + r.randf() * chunk_len
+		return Vector2(t.x_at(z) + r.randf_range(UNDER_REACH - 4.0, SMALL_FAR) * (1.0 if r.randf() < 0.5 else -1.0), z)
+	var scrub_ok := func(x: float, z: float) -> bool:
+		return (own_at.call(x, z) as Vector3).x > 0.0 and float(wet_at.call(x, z)) > 1.6 and (x < t.x_at(z) or not biome.has("seaward"))
+	_scrub(out, hash(int(z0) * 67 + 3), int(chunk_len * 8.0 * minf(float(biome.bush), 1.0)), scrub_at, scrub_ok, ground)
 	# Boulders, each with its scatter of stones.
 	if _has("rock"):
 		for i in int(9 * float(biome.rocks)):
@@ -799,6 +810,14 @@ func scatter_area(x0: float, z0: float, size: float, near: Callable, height: Cal
 			if own.is_valid() and (own.call(x, z) as Vector3).x <= 0.0:
 				continue
 			_boulder(out, rng, x, z, ad - trail_clear, height)
+	var scrub_at := func(r: RandomNumberGenerator) -> Vector2:
+		return Vector2(x0 + r.randf() * size, z0 + r.randf() * size)
+	var scrub_ok := func(x: float, z: float) -> bool:
+		if own.is_valid() and (own.call(x, z) as Vector3).x <= 0.0:
+			return false
+		var ad := float(near.call(x, z))
+		return ad > UNDER_REACH - 4.0 and ad < SMALL_FAR
+	_scrub(out, hash(Vector2i(int(x0) + 5, int(z0) - 9)), int(area * 0.032 * minf(float(biome.bush), 1.0)), scrub_at, scrub_ok, height)
 	# The undergrowth. Both the distance to the trail and what grows where are
 	# costly to ask of a route, so they are read off a coarse grid over the
 	# square (and asked properly only close to the trail, or where the grid
@@ -841,6 +860,26 @@ func scatter_area(x0: float, z0: float, size: float, near: Callable, height: Cal
 		return Vector2(x0 + r.randf() * size, z0 + r.randf() * size)
 	_undergrowth(out, rng, area, pick, ad_at, own_at, wet_at, height, trail_clear, near_trees)
 	return out
+
+
+## Scrub on the open slopes beyond the undergrowth, in drifts with clear grass
+## between, so a far hillside has things standing on it and not only a colour.
+## It throws its own dice: nothing planted near the trail moves for it.
+func _scrub(out: Dictionary, seed_value: int, count: int, spot: Callable, ok: Callable, ground: Callable) -> void:
+	if not _has("scrub"):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	for i in count:
+		var at: Vector2 = spot.call(rng)
+		var die := rng.randf()
+		var s := rng.randf_range(0.9, 2.3)
+		var yaw := rng.randf() * TAU
+		var tint := _tint(rng, 0.18)
+		var mi := _pick(rng, "scrub")
+		if die > _drift(9, at.x * 0.6, at.y * 0.6, 0.6) + 0.05 or not bool(ok.call(at.x, at.y)):
+			continue
+		_put(out, mi, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * 0.85, s)), Vector3(at.x, float(ground.call(at.x, at.y)) - 0.08 * s, at.y)), tint)
 
 
 ## How wooded a spot is, 0 open ground .. 1 inside a stand: the noise the trees

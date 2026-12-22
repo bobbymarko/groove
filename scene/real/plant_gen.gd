@@ -1189,6 +1189,25 @@ static func herb(seed_value: int, leaf_mat: Material, cells: Array, H: float, st
 	return _mesh(null, b, null, leaf_mat)
 
 
+## A low leafy herb: small sprays leaning out of one root all round, the outer
+## ones lower, so it is a clump with a dark heart from any side (one big
+## upright card of leaves stood in the grass like a sign).
+static func leafy_herb(seed_value: int, leaf_mat: Material, cells: Array, H: float, sprays: int, col: Color) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var b := _cards()
+	var turn := rng.randf() * TAU
+	for i in sprays:
+		var a := turn + TAU * float(i) * 0.382 + rng.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(a), 0.0, sin(a))
+		var k := float(i) / float(sprays - 1)       # 0 the upright middle .. 1 the lowest outer ones
+		var up := (Vector3.UP + out * (0.15 + 0.85 * k) + Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(-0.15, 0.15))).normalized()
+		var h := H * lerpf(1.0, 0.62, k) * rng.randf_range(0.85, 1.12)
+		var right := (out.cross(Vector3.UP) + Vector3.UP * rng.randf_range(-0.25, 0.25)).normalized() * h * 0.36
+		card(b, out * H * 0.1 * k - Vector3.UP * 0.03, right, up * h, cells[i % cells.size()], _col(col, rng, 0.12, 1.0), [0.25, 0.25, 0.9, 0.9], Vector3.DOWN * H, 1.0)
+	return _mesh(null, b, null, leaf_mat)
+
+
 ## A patch of fallen leaves (or needles and bits) lying on the ground: a square
 ## metre, a little uneven, a hand above the soil so it does not fight with it.
 static func litter(seed_value: int, leaf_mat: Material, col: Color, cell: int) -> ArrayMesh:

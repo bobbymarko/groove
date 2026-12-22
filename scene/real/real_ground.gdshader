@@ -296,6 +296,33 @@ float thatch(vec2 p) {
 	return clamp(1.0 + (s - 0.56) * 4.5 + (c - 0.56) * 3.5, 0.22, 1.9);
 }
 
+// An open hillside past the meadow's blades: tussocks a metre or two across
+// with shade at their feet, low scrub in patches (thicker where it is steep),
+// and on slopes the narrow trods stock wear along the contour. rgb: what it
+// does to the meadow's colour; `tilt`: its relief, for the light.
+// `face`: how squarely the eye meets the ground (at a glance flat marks run into
+// long stripes, where standing tussocks would close up: they fade out instead).
+vec3 hillside(vec3 w, float slope, float face, out vec2 tilt) {
+	vec2 p = w.xz;
+	const float STEP = 0.9;
+	float t0 = n(p * 0.05 + 6.1);
+	float s0 = n(p * 0.021 + 2.2);
+	vec2 tuss = vec2(n((p + vec2(STEP, 0.0)) * 0.05 + 6.1), n((p + vec2(0.0, STEP)) * 0.05 + 6.1)) - t0;
+	vec2 bush = vec2(n((p + vec2(STEP, 0.0)) * 0.021 + 2.2), n((p + vec2(0.0, STEP)) * 0.021 + 2.2)) - s0;
+	float steep = smoothstep(0.08, 0.3, slope);
+	float where = n(p * 0.0045 + 8.8);
+	float scrub = smoothstep(0.6, 0.66, s0 * 0.75 + where * 0.25 + 0.06 * steep + (t0 - 0.5) * 0.12);
+	float lane = w.y * 0.8 + n(p * 0.012 + 4.4) * 5.0;
+	float wide = fwidth(lane);
+	float trod = smoothstep(0.8, 0.97, sin(lane * TAU * 0.5)) * steep * (1.0 - smoothstep(0.15, 0.5, wide)) * smoothstep(0.42, 0.6, n(p * 0.017 + 1.1));
+	vec3 k = vec3(clamp(1.0 + (t0 - 0.5) * 1.9, 0.5, 1.45));
+	k = mix(k, vec3(1.25, 1.02, 0.85), trod * 0.6);
+	k = mix(k, vec3(0.42, 0.52, 0.46) * (0.7 + 0.6 * t0), scrub);
+	float plain = smoothstep(0.12, 0.42, face);
+	tilt = (tuss * 2.2 + bush * 5.0 * scrub) * plain;
+	return mix(vec3(0.9), k, mix(0.2, 1.0, plain));
+}
+
 // The noise sits mostly near its middle: stretched, so a share of 0.2 picks about a fifth.
 float spread(float v) {
 	return clamp((v - 0.5) * 2.4 + 0.5, 0.0, 1.0);
@@ -363,6 +390,8 @@ void fragment() {
 	// distance, as the blades would), and the same gusts that run over the
 	// blades (real_grass), paler where one bends the grass, out to the horizon.
 	vec3 meadow_col = meadow_tone(blades, n3) * meadow_deep(dist);
+	float hill = 0.0;
+	vec2 hill_tilt = vec2(0.0);
 	if (meadow > 0.01) {
 		float grain = n(p * 3.3 + 1.7) * 0.6 + n(p * 0.9 + 2.1) * 0.4;
 		float gust = smoothstep(0.3, 0.8, n(p * 0.013 - TIME * vec2(0.94, 0.33) * 0.035));
@@ -370,6 +399,10 @@ void fragment() {
 		float th = 1.0 - smoothstep(24.0, 40.0, dist);
 		if (th > 0.0) {
 			meadow_col *= mix(1.0, thatch(p), th);
+		}
+		hill = smoothstep(26.0, 60.0, dist);
+		if (hill > 0.0) {
+			meadow_col *= mix(vec3(1.0), hillside(wpos, slope, abs(dot(wn, normalize(CAMERA_POSITION_WORLD - wpos))), hill_tilt), hill);
 		}
 	}
 
@@ -400,6 +433,8 @@ void fragment() {
 			vec2 wt = woods_tilt(p) * wk;
 			nrm = normalize(wn - vec3(wt.x, 0.0, wt.y));
 		}
+		hill_tilt *= hill * meadow * (1.0 - wk) * (1.0 - rock);
+		nrm = normalize(nrm - vec3(hill_tilt.x, 0.0, hill_tilt.y));
 		col = far_col;
 		rough = mix(0.92, 0.85, rock);
 		rough = mix(rough, 0.97, wk);
@@ -449,7 +484,7 @@ void fragment() {
 				h = mix(h, rh, k);
 			}
 			col = mix(far_col, s.col, near_k);
-			nrm = normalize(mix(wn, n_near, near_k));
+			nrm = normalize(mix(nrm, n_near, near_k));
 			rough = mix(rough, r_near, near_k);
 		}
 	} else {
