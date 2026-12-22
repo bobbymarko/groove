@@ -72,7 +72,25 @@ void fragment() {
 	vec3 n;
 	float shade = ao;
 	float leafy = 1.0;
-	if (UV.x < -0.5) {
+	float heap = 0.0;
+	if (UV.x < -1.5) {
+		// Snow lying on a bough (PlantGen._snow_load).
+		heap = 1.0;
+		vec2 q = wp.xz + wp.y * vec2(0.6, 0.8);
+		float fine = vnoise(q * 34.0);
+		float soft = vnoise(q * 12.0 + 7.3);
+		if (ao < 0.34 * fine + 0.2 * soft - 0.06) {
+			discard;      // its rim frays into the needles
+		}
+		alb = vec3(0.88, 0.9, 0.95);
+		vec3 rough = vec3(soft - 0.5, 0.0, vnoise(q * 12.0 + 31.7) - 0.5) * 0.7 + vec3(fine - 0.5, 0.0, vnoise(q * 34.0 + 11.0) - 0.5) * 0.3;
+#ifndef BAKE
+		rough *= 1.0 - smoothstep(10.0, 30.0, plant_d);     // (finer than a pixel further off)
+#endif
+		n = normalize(normalize(v_face) * (FRONT_FACING ? 1.0 : -1.0) + (VIEW_MATRIX * vec4(rough, 0.0)).xyz);
+		shade = mix(0.72, 1.0, smoothstep(0.0, 0.5, ao));
+		leafy = 0.0;
+	} else if (UV.x < -0.5) {
 		// Solid wood.
 		alb = COLOR.rgb * (0.7 + 0.5 * vnoise(wp.xy * vec2(9.0, 2.0) + wp.z * 5.0));
 		n = normalize(v_face) * (FRONT_FACING ? 1.0 : -1.0);
@@ -124,12 +142,15 @@ void fragment() {
 	vec3 wn = (INV_VIEW_MATRIX * vec4(n, 0.0)).xyz;
 	// Snow lies in clumps on the upper faces of the outer branches.
 	float s = 0.0;
-	if (snow > 0.0) {
-		float clumps = smoothstep(0.3, 0.62, vnoise(wp.xz * 2.3 + wp.y * 1.7));
+	if (snow > 0.0 && heap < 0.5) {
+		// (small ragged clumps caught among the needles: one wash over a whole card read as grey paper)
+		float clumps = smoothstep(0.42, 0.62, vnoise(wp.xz * 2.3 + wp.y * 1.7) * 0.45 + vnoise(wp.xz * 11.0 + wp.y * 7.0) * 0.55);
 		s = snow * 1.6 * smoothstep(0.4, 0.8, wn.y) * smoothstep(0.3, 0.7, ao) * clumps;
 		s = min(s, 1.0);
 		alb = mix(alb, vec3(0.88, 0.9, 0.95), s);
+		shade = mix(shade, max(shade, ao), s);     // it lies on top of the needles, out of the shade between them
 	}
+	s = max(s, heap);
 	vec3 lit = alb * mix(0.42, 1.0, shade);
 #ifdef BAKE
 	ALBEDO = bake_out(lit, n, shade, leafy * (1.0 - s));

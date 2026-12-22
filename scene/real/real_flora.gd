@@ -248,8 +248,8 @@ func _build(id: String) -> void:
 		if float(biome.spruce) > 0.0:
 			for i in 4:
 				var sd := 100 + i
-				_add(PlantGen.spruce(sd, _role(pine_mat, "near"), _role(needle_mat, "near"), biome.needle), "spruce",
-						PlantGen.spruce(sd, null, _role(needle_mat, "mid"), biome.needle, 1),
+				_add(PlantGen.spruce(sd, _role(pine_mat, "near"), _role(needle_mat, "near"), biome.needle, 0, snow > 0.0), "spruce",
+						PlantGen.spruce(sd, null, _role(needle_mat, "mid"), biome.needle, 1, snow > 0.0),
 						PlantGen.spruce(sd, null, _role(needle_mat, "shade"), biome.needle, 2), biome.needle)
 		if float(biome.broad) > 0.0:
 			var cols: Array = biome.get("leaves", [Color(0.12, 0.24, 0.05)])
@@ -312,7 +312,7 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 		var hc: Color = u.get("herb_col", Color(0.12, 0.24, 0.055))
 		# (both stand over the meadow's grass: a lower herb would only hide in it)
 		_add_small("herb", "flat", PlantGen.herb(520, low, [PlantGen.HERB_C], 0.52, 2, hc, 1.05), null, null, under_low_far())
-		_add_small("herb", "flat", PlantGen.herb(521, low, [PlantGen.LEAF_SMALL, PlantGen.HERB_C], 0.78, 2, hc, 0.75), null, null, under_low_far())
+		_add_small("herb", "flat", PlantGen.herb(521, low, [PlantGen.LEAF_SMALL, PlantGen.LEAF_A], 0.78, 2, hc, 0.75), null, null, under_low_far())
 	if float(u.get("umbel", 0.0)) > 0.0:
 		_add_small("umbel", "flat", PlantGen.herb(530, under, [PlantGen.HERB_A], 1.15, 2, Color(1.0, 1.0, 1.0), 0.9), null, null, under_far())
 	if float(u.get("fireweed", 0.0)) > 0.0:
@@ -334,12 +334,12 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 			nm.set_shader_parameter("snow", 1.0)
 		var needle: Color = biome.needle
 		# (no shadow caster for these or for shrubs: among the trees' shadows theirs are not missed, and the contact shade grounds them)
-		_add_small("young", "bush", PlantGen.young_spruce(570, _role(nm, "near_low"), needle.lightened(0.03)),
+		_add_small("young", "bush", PlantGen.young_spruce(570, _role(nm, "near_low"), needle.lightened(0.03), 0, snow > 0.0),
 				PlantGen.young_spruce(570, _role(nm, "far_low"), needle.lightened(0.03), 1), null, LOW_FAR)
 	if float(u.get("shrub", 0.0)) > 0.0:
 		var sc: Color = u.get("shrub_col", (leaves[leaves.size() - 1] as Color).darkened(0.18))
-		_add_small("shrub", "bush", PlantGen.bush(580, _role(leaf_mat, "near_small"), sc, cells, 0.95, 1),
-				PlantGen.bush(580, _role(leaf_mat, "far_low"), sc, cells, 0.95, 1, 1), null, LOW_FAR)
+		_add_small("shrub", "bush", PlantGen.bush(580, _role(leaf_mat, "near_small"), sc, cells, 0.85, 1),
+				PlantGen.bush(580, _role(leaf_mat, "far_low"), sc, cells, 0.85, 1, 1), null, LOW_FAR)
 	if float(u.get("bare_shrub", 0.0)) > 0.0:
 		var twigs: Array = [PlantGen.TWIG_A, PlantGen.TWIG_B]
 		for i in 2:
