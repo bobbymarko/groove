@@ -10,7 +10,7 @@ extends RefCounted
 ## Drawing happens at once (RenderingServer.force_draw), so callers get
 ## finished textures; headless runs (the tests) have no renderer and get none.
 
-const CELL_PX := 512            ## one leaf-atlas cell
+const CELL_PX := 768            ## one leaf-atlas cell
 const ANGLES := 12              ## pictures round each tree
 const PICTURE_W := 128          ## one picture's width in pixels (its height follows the tree's shape)
 

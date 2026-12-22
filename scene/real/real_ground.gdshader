@@ -283,6 +283,19 @@ float far_woods(vec2 p, float dist, float rock) {
 	return smoothstep(cut - 0.035, cut + 0.035, st) * smoothstep(woods_range.x, woods_range.y, dist) * (1.0 - rock);
 }
 
+// The floor of a meadow: short blades and old straw lying every way, light over
+// dark. Two layers of fine streaks whose direction wanders; past where a streak
+// is a pixel the noise's small copies even it out to 1.
+float thatch(vec2 p) {
+	float way = n(p * 0.21 + 2.7) * 5.0;
+	vec2 a = turn(way) * p;
+	vec2 b = turn(way * 1.7 + 1.3) * p;
+	// (one tile of the noise is some dozen blotches: these are streaks some 4 cm wide, and clumps of 15 cm that hold out to thirty metres)
+	float s = max(n(a * vec2(1.9, 0.3)), n(b * vec2(1.6, 0.26) + 0.4));
+	float c = max(n(b * vec2(0.6, 0.2) + 0.7), n(a * vec2(0.5, 0.18) + 0.2));
+	return clamp(1.0 + (s - 0.56) * 4.5 + (c - 0.56) * 3.5, 0.22, 1.9);
+}
+
 // The noise sits mostly near its middle: stretched, so a share of 0.2 picks about a fifth.
 float spread(float v) {
 	return clamp((v - 0.5) * 2.4 + 0.5, 0.0, 1.0);
@@ -343,17 +356,21 @@ void fragment() {
 	float snowy = mix(ground_a == 0 ? 1.0 : 0.0, ground_b == 0 ? 1.0 : 0.0, k_b);
 	float sandy = mix(ground_a == 2 ? 1.0 : 0.0, ground_b == 2 ? 1.0 : 0.0, k_b);
 	int g_main = k_b > 0.5 ? ground_b : ground_a;
-	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.55 * verge), meadow_end, meadow_thin);
+	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.8 * verge), meadow_end, meadow_thin);
 	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
 	// The meadow's colour on the ground, which is all there is of it past the
 	// blades: a fine grain of blade and shadow (it averages away in the
 	// distance, as the blades would), and the same gusts that run over the
 	// blades (real_grass), paler where one bends the grass, out to the horizon.
-	vec3 meadow_col = meadow_tone(blades, n3);
+	vec3 meadow_col = meadow_tone(blades, n3) * meadow_deep(dist);
 	if (meadow > 0.01) {
 		float grain = n(p * 3.3 + 1.7) * 0.6 + n(p * 0.9 + 2.1) * 0.4;
 		float gust = smoothstep(0.3, 0.8, n(p * 0.013 - TIME * vec2(0.94, 0.33) * 0.035));
 		meadow_col *= (0.78 + 0.44 * grain) * (1.0 + 0.1 * gust);
+		float th = 1.0 - smoothstep(24.0, 40.0, dist);
+		if (th > 0.0) {
+			meadow_col *= mix(1.0, thatch(p), th);
+		}
 	}
 
 	vec3 col;
@@ -401,7 +418,7 @@ void fragment() {
 			}
 			// Colour follows height a little: hollows darker, tops lighter.
 			s.col *= 0.82 + 0.36 * s.h;
-			s.col = mix(s.col, meadow_col, meadow);
+			s.col = mix(s.col, meadow_col * mix(1.0, 0.45 + 1.1 * s.h, near_k * 0.8), meadow);
 			// Fine detail under the wheels: the same material at a quarter the size.
 			float fine = smoothstep(12.0, 3.0, dist);
 			if (fine > 0.0) {
@@ -414,7 +431,7 @@ void fragment() {
 			}
 			// The wheel line's dip: the ground leans in toward the middle.
 			float dip = -wander / 0.13 * rut * 0.3 * trail * smoothstep(30.0, 5.0, dist);
-			vec2 tilt = s.tilt * 1.1 * (1.0 - meadow) + across * dip;
+			vec2 tilt = s.tilt * 1.1 * (1.0 - 0.45 * meadow) + across * dip;
 			vec3 n_near = normalize(wn + vec3(tilt.x, 0.0, tilt.y));
 			float r_near = r_a;
 			h = s.h;

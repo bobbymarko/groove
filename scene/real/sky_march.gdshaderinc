@@ -37,9 +37,10 @@ const float SHAPE_RES = 128.0;
 const float DETAIL_RES = 64.0;
 const float CURL_SCALE = 2.5;
 const float MID_SCALE = 1.85;
-const float MID_AMT = 0.11;
+const float MID_AMT = 0.42;
 const float FINE_SCALE = 0.42;
-const float FINE_AMT = 0.78;
+const float FINE_AMT = 0.85;
+const float MULTI = 0.3;
 const vec3 OCT_W = vec3(1.0 / 3.0);
 
 vec2 ray_sphere2(vec3 ro, vec3 rd, float r) {
@@ -146,13 +147,15 @@ float detail_light(vec3 W, float h, float base) {
 	return erode(base, W - wind * 1.4 + vec3(17.3, 5.1, -9.7), MID_SCALE, h, MID_AMT);
 }
 
-float cloud_detail(vec3 W, float h, float base) {
+// `fine`: 1 near .. 0 far off, where the finest wisps are smaller than a pixel of
+// the clouds' picture and would only be speckle.
+float cloud_detail(vec3 W, float h, float base, float fine) {
 	vec3 p = W - wind * 1.4;
 	vec3 c = textureLod(curl_tex, p.xz / CURL_SCALE, 0.0).rgb * 2.0 - 1.0;
 	p += c * (turb * 0.18 * (1.0 - 0.7 * sat(h)));
 	float b = erode(base, p + vec3(17.3, 5.1, -9.7), MID_SCALE, h, MID_AMT);
 	if (b <= 0.003) return 0.0;
-	return erode(b, p, FINE_SCALE, h, FINE_AMT);
+	return erode(b, p, FINE_SCALE, h, FINE_AMT * fine);
 }
 
 float cloud_phase(float c, float k) { return mix(phase_hg(c, -0.25 * k), phase_hg(c, 0.82 * k), 0.72); }
@@ -222,7 +225,7 @@ void march_clouds(vec3 W0, vec3 rd, float jit, out vec3 col, out float T, out fl
 	// one the march steps back a stride and goes over it finely): a thin
 	// cloud edge is met by several samples, not one or none, which is what
 	// leaves it grainy.
-	float fine = dt / 2.0;      // (halving again measured no smoother, and each halving costs about half a millisecond)
+	float fine = dt / 3.0;
 	bool inside = false;
 	int clear_run = 0;
 	int lit_run = 0;
@@ -242,7 +245,7 @@ void march_clouds(vec3 W0, vec3 rd, float jit, out vec3 col, out float T, out fl
 		}
 		if (base > 0.0) {
 			clear_run = 0;
-			float dens0 = cloud_detail(W, hf, base);
+			float dens0 = cloud_detail(W, hf, base, mix(1.0, 0.25, smoothstep(4.0, 18.0, t)));
 			float sw = mix(1.0, 0.03, pow(sharp, 0.6));
 			float dens = sat((dens0 - sharp * 0.05) / sw);
 			dens *= 1.0 - smoothstep(cloud_far * 0.6, cloud_far, t);
@@ -254,13 +257,17 @@ void march_clouds(vec3 W0, vec3 rd, float jit, out vec3 col, out float T, out fl
 				lit_run = (lit_run + 1) % 3;
 				vec3 sun_l = light_illum * trans_to_light(W + vec3(0.0, Rg, 0.0));
 				float beer = ph0 * exp(-od) + 0.5 * ph1 * exp(-od * 0.5) + 0.25 * ph2 * exp(-od * 0.25);
+				// Light scattered many times inside: most of what makes a sunlit cloud
+				// white. It has lost its direction and reaches far deeper than the beam.
+				// (kept apart: the creases' shade darkens it only a little)
+				float deep = MULTI * (0.65 * exp(-od * 0.3) + 0.35 * exp(-od * 0.07));
 				float powder = mix(1.0, 1.0 - exp(-sE * 0.15), powder_w);
 				float depth_p = 0.05 + pow(sat(dens0 * 1.5), clamp(remap(hf, 0.3, 0.85, 0.5, 2.0), 0.5, 2.0));
 				float vert_p = pow(clamp(remap(hf, 0.07, 0.14, 0.1, 1.0), 0.1, 1.0), 0.8);
 				float in_scat = mix(1.0, sat(depth_p * vert_p * 1.6), crease);
 				vec3 amb = mix(amb_bot, amb_top, sat(hf)) * mix(1.0, in_scat, 0.6);
 				float under = low * pow(1.0 - sat(hf), 2.0) * 2.2 * ph1 * exp(-od * 0.1);
-				vec3 S = sun_l * (beer * powder * in_scat + under) + amb;
+				vec3 S = sun_l * (beer * powder * in_scat + deep * mix(1.0, in_scat, 0.45) + under) + amb;
 				float a = 1.0 - exp(-sE * fine);
 				col += T * S * a;
 				dsum += T * a * t;
@@ -291,7 +298,7 @@ vec4 sky_color(vec3 rd, vec2 px, bool cheap) {
 	// little grain as one that changes every frame for the TAA to average, and
 	// it does not flicker; a changing one showed as the clouds jittering from
 	// frame to frame.
-	float jit = cheap ? 0.5 : ign(px);
+	float jit = cheap ? 0.5 : 0.25 + 0.5 * ign(px);
 	float t_planet = ray_sphere(P0, rd, Rg);
 	float D = t_planet > 0.0 ? t_planet : max(ray_sphere(P0, rd, Rt), 0.0);
 	vec3 L;

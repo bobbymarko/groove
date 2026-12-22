@@ -444,12 +444,13 @@ static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, need
 		wr.seed = seed_value * 7919 + w
 		var count := wr.randi_range(4, 6)
 		spin += rng.randf_range(0.4, 1.2)
-		var gap := rng.randf_range(0.42, 0.62) * (0.75 + 0.5 * (1.0 - u))
+		# (close enough that the whorls close into one ragged cone, not a stack of plates)
+		var gap := rng.randf_range(0.42, 0.62) * (0.75 + 0.5 * (1.0 - u)) * 0.7
 		for j in count:
 			var ang := spin + TAU * float(j) / float(count) + wr.randf_range(-0.4, 0.4)
 			var yb := minf(y + wr.randf_range(-0.45, 0.45) * gap, H - 0.8)
 			var dir := Vector3(cos(ang), 0.0, sin(ang))
-			var L := reach * wr.randf_range(0.72, 1.12) + 0.4
+			var L := reach * wr.randf_range(0.62, 1.15) + 0.35
 			if wr.randf() < 0.14:
 				L *= 1.25          # the odd long bough breaks the cone's outline
 			var axis := Vector3(0.0, yb, 0.0) + lean * (yb / H) * (yb / H)
@@ -537,14 +538,14 @@ static func _bough(leaf: Builder, rng: RandomNumberGenerator, origin: Vector3, d
 		u: float, lod: int, gap: float, draw: bool) -> void:
 	var side := dir.cross(Vector3.UP).normalized()
 	# Low boughs slope well down, the young ones near the top reach out and up.
-	var rise := lerpf(-0.55, 0.3, u) + rng.randf_range(-0.1, 0.1)
+	var rise := lerpf(-0.5, 0.42, u) + rng.randf_range(-0.2, 0.2)
 	var droop := rng.randf_range(0.7, 1.3) * lerpf(0.36, 0.1, u) * L
 	var upturn := rng.randf_range(0.12, 0.3) * L
 	var roll := rng.randf_range(-0.2, 0.2)
 	var col := _col(needle, rng, 0.14, 1.0)
 	var cell := SPRUCE_A if rng.randf() < 0.5 else SPRUCE_B
 	var hang_cell := HANG_A if rng.randf() < 0.5 else HANG_B
-	var hang := rng.randf_range(0.4, 0.6) * L
+	var hang := rng.randf_range(0.24, 0.42) * L
 	var at: Array[float] = [rng.randf_range(0.22, 0.4), rng.randf_range(0.3, 0.5)]
 	var turn: Array[float] = [rng.randf_range(0.55, 0.9), rng.randf_range(0.55, 0.9)]
 	var len: Array[float] = [rng.randf_range(0.48, 0.68), rng.randf_range(0.48, 0.68)]
@@ -737,7 +738,7 @@ class Crown:
 	var bare := false
 	var cells: Array = [LEAF_A, LEAF_B, LEAF_C]
 	var card_size := 1.3
-	var cards_per: Array = [6, 5, 3]   ## cards on a leafy branch, by its depth (0 the outer twigs)
+	var cards_per: Array = [4, 3, 2]   ## cards on a leafy branch, by its depth (0 the outer twigs)
 	var count := 0                     ## cards so far (lod 1 keeps every other, a little larger)
 
 
@@ -783,6 +784,32 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 	t.crown_c = Vector3(0.0, fork + (H - fork) * 0.5, 0.0) + lean * 0.5
 	var limbs := rng.randi_range(2, 3) if birch else rng.randi_range(3, 4)
 	var spin := rng.randf() * TAU
+	if not birch:
+		# The trunk carries on up through the crown as a leader, limbs leaving it
+		# all the way: long level ones low down, short steep ones at the top. A
+		# crown grown from a single fork was a few separate lumps on bare poles.
+		var top := PackedVector3Array([pts[5]])
+		var top_r := PackedFloat32Array([radii[5]])
+		var rise := (H - fork) * 0.55
+		var dir := Vector3(lean.x * 0.25, 1.0, lean.z * 0.25).normalized()
+		for i in 4:
+			dir = (dir + Vector3(rng.randf_range(-0.16, 0.16), 0.0, rng.randf_range(-0.16, 0.16))).normalized()
+			top.append(top[i] + dir * rise * 0.25)
+			top_r.append(radii[5] * (1.0 - 0.17 * float(i + 1)))
+		first = t.wood.v.size()
+		tube(t.wood, top, top_r, 7 if lod == 0 else 4, t.bark_col, 0.5, 0.1, 0.0)
+		if lod > 0:
+			t.wood.mark_solid(first)
+		var n := rng.randi_range(6, 7)
+		for i in n:
+			var u := float(i) / float(n - 1)
+			var f := minf(u * 4.0, 3.999)
+			var o := top[int(f)].lerp(top[int(f) + 1], f - floorf(f))
+			var a := spin + 2.4 * float(i) + rng.randf_range(-0.35, 0.35)
+			var out := lerpf(1.35, 0.25, u) * rng.randf_range(0.85, 1.15)
+			_branch(t, o, Vector3(cos(a) * out, 1.0, sin(a) * out).normalized(), (H - fork) * lerpf(0.52, 0.32, u) * rng.randf_range(0.88, 1.12),
+					top_r[int(f)] * lerpf(0.62, 0.75, u), 3)
+		return _mesh(t.wood if lod == 0 else null, t.leaf, bark_mat, leaf_mat)
 	for i in limbs:
 		var a := spin + TAU * float(i) / float(limbs) + rng.randf_range(-0.3, 0.3)
 		var out := rng.randf_range(0.25, 0.5) if birch else rng.randf_range(0.5, 0.85)
@@ -1282,11 +1309,11 @@ static func atlas_cells() -> Array:
 					_photo = PHOTO_NARROW
 		match cell:
 			LEAF_A:
-				b = _cell_leaves(rng, 0.62, 0.1, 0.04, 2, 3)
+				b = _cell_leaves(rng, 0.62, 0.072, 0.029, 2, 4)
 			LEAF_B:
-				b = _cell_leaves(rng, 0.7, 0.09, 0.036, 2, 3)
+				b = _cell_leaves(rng, 0.7, 0.066, 0.026, 2, 4)
 			LEAF_C:
-				b = _cell_leaves(rng, 0.55, 0.11, 0.045, 2, 2)
+				b = _cell_leaves(rng, 0.55, 0.076, 0.031, 2, 3)
 			LEAF_SMALL:
 				b = _cell_leaves(rng, 0.6, 0.045, 0.016, 3, 3)
 			BIRCH_A, BIRCH_B:
@@ -1429,8 +1456,8 @@ static func _leaf2(b: Builder, rng: RandomNumberGenerator, p: Vector2, dir: Vect
 	var nl := (n0 - Vector3(perp.x, perp.y, 0.0) * 0.4).normalized()
 	var nr := (n0 + Vector3(perp.x, perp.y, 0.0) * 0.4).normalized()
 	var z := rng.randf() * 0.08
-	var grey := rng.randf_range(0.66, 1.0) * (0.8 + 2.5 * z)
-	var a := _leaf_a(0.4 + 7.5 * z)
+	var grey := rng.randf_range(0.6, 1.0) * (0.72 + 3.5 * z)
+	var a := _leaf_a(0.15 + 10.6 * z)
 	var col := Color(grey * rng.randf_range(0.94, 1.05) * tone.r, grey * tone.g, grey * rng.randf_range(0.82, 1.0) * tone.b, a)
 	var rib := Color(minf(col.r * 1.12, 1.0), minf(col.g * 1.12, 1.0), col.b, a)
 	var edge := Color(col.r * 0.9, col.g * 0.92, col.b * 0.9, a)
@@ -1978,7 +2005,12 @@ static func _cell_litter(rng: RandomNumberGenerator) -> Builder:
 			var a := rng.randf() * TAU
 			var r := pow(rng.randf(), 0.8) * c.z
 			p = Vector2(clampf(c.x + cos(a) * r, -0.41, 0.41), clampf(c.y + sin(a) * r, 0.09, 0.91))
-		_leaf2(b, rng, p, Vector2.from_angle(rng.randf() * TAU), rng.randf_range(0.04, 0.068), rng.randf_range(0.015, 0.024), tones[rng.randi() % tones.size()])
+		# Three lobes from one stalk: a plain oval lying flat read as a coin.
+		var way := Vector2.from_angle(rng.randf() * TAU)
+		var L := rng.randf_range(0.034, 0.056)
+		var tone := tones[rng.randi() % tones.size()]
+		for lobe: float in [-0.85, 0.85, 0.0]:
+			_leaf2(b, rng, p, way.rotated(lobe + rng.randf_range(-0.15, 0.15)), L * (1.0 if lobe == 0.0 else 0.75), L * 0.24, tone)
 	return b
 
 
@@ -2164,7 +2196,9 @@ static func ribbed_tube(b: Builder, pts: PackedVector3Array, radii: PackedFloat3
 			var n := (dir - side_dir * sin(float(ribs) * a) * rib_depth * float(ribs) * 0.35).normalized()
 			var c := col
 			c.a = 0.55 + 0.45 * (rib * 0.5 + 0.5)
-			b.add(pts[i] + dir * r, n, c, Vector2(a * radii[i], along), Vector2(maxf(pts[i].y, 0.0), 0.0))
+			# UV2.y: how many ribs round, plus 10 (real_cactus draws the pleats and spines
+			# from it at every distance; a tube without it has none).
+			b.add(pts[i] + dir * r, n, c, Vector2(a * radii[i], along), Vector2(maxf(pts[i].y, 0.0), 10.0 + float(ribs) * a / TAU))
 	for i in count - 1:
 		for s in sides:
 			var r0 := first + i * (sides + 1) + s
@@ -2197,7 +2231,7 @@ static func saguaro(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 	var b := Builder.new()
 	var H := rng.randf_range(5.0, 11.0)
 	var r := rng.randf_range(0.24, 0.34)
-	var col := Color(0.28, 0.35, 0.2)
+	var col := Color(0.17, 0.245, 0.12)
 	var lean := Vector3(rng.randf_range(-0.12, 0.12), 0.0, rng.randf_range(-0.12, 0.12))
 	var trunk := _column(Vector3(0, -0.3, 0), Vector3(0, H, 0) + lean, r, 10)
 	ribbed_tube(b, trunk[0], trunk[1], 28 if lod == 0 else 13, 13, 0.07 if lod == 0 else 0.0, col)
@@ -2237,7 +2271,7 @@ static func barrel(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 	var r := rng.randf_range(0.26, 0.38)
 	var tilt := Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(0.05, 0.2))
 	var col := _column(Vector3(0, -0.1, 0), Vector3(0, h, 0) + tilt, r, 4 if lod == 0 else 1)
-	ribbed_tube(b, col[0], col[1], 32 if lod == 0 else 9, 18, 0.11 if lod == 0 else 0.0, Color(0.3, 0.36, 0.2) if lod == 0 else Color(0.27, 0.325, 0.18))
+	ribbed_tube(b, col[0], col[1], 32 if lod == 0 else 9, 18, 0.11 if lod == 0 else 0.0, Color(0.2, 0.27, 0.125))
 	var top := Vector3(0, h + r * 0.85, 0) + tilt
 	for i in (9 if lod == 0 else 3):
 		var a := TAU * float(i) / (9.0 if lod == 0 else 3.0)
@@ -2276,7 +2310,7 @@ static func prickly_pear(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 		across = (across - dir * across.dot(dir)).normalized()
 		var centre := base + dir * hh
 		pads.append([centre, dir, across, hh, hw])
-		_pad(b, centre, dir, across, hh, hw, Color(0.3, 0.42, 0.26).lightened(rng.randf_range(-0.05, 0.08)), 10 if lod == 0 else 6)
+		_pad(b, centre, dir, across, hh, hw, Color(0.2, 0.3, 0.16).lightened(rng.randf_range(-0.05, 0.08)), 10 if lod == 0 else 6)
 		if rng.randf() < 0.3:
 			for k in 3:
 				var fa := rng.randf_range(-0.9, 0.9)
@@ -2293,13 +2327,13 @@ static func prickly_pear(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 static func _pad(b: Builder, c: Vector3, up: Vector3, across: Vector3, hh: float, hw: float, col: Color, ring := 10) -> void:
 	var face := up.cross(across).normalized()
 	for side: float in [1.0, -1.0]:
-		var mid := b.add(c + face * 0.022 * side, face * side, Color(col.r, col.g, col.b, 1.0), Vector2(0, 0), Vector2(c.y, 0))
+		var mid := b.add(c + face * 0.022 * side, face * side, Color(col.r, col.g, col.b, 1.0), Vector2(0, 0), Vector2(c.y, -1.0))
 		var first := b.v.size()
 		for i in ring:
 			var a := TAU * float(i) / ring
 			var rim := up * cos(a) * hh + across * sin(a) * hw
-			b.add(c + rim + face * 0.006 * side, (face * side + rim.normalized() * 0.8).normalized(), Color(col.r, col.g, col.b, 0.8),
-					Vector2(sin(a), cos(a)), Vector2(c.y, 0))
+			b.add(c + rim + face * 0.006 * side, (face * side + rim.normalized() * 0.4).normalized(), Color(col.r, col.g, col.b, 0.8),
+					Vector2(sin(a), cos(a)), Vector2(c.y, -1.0))
 		for i in ring:
 			if side > 0.0:
 				b.tri(mid, first + i, first + (i + 1) % ring)
@@ -2313,7 +2347,7 @@ static func cholla(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var b := Builder.new()
-	var col := Color(0.5, 0.5, 0.3)
+	var col := Color(0.34, 0.36, 0.2)
 	var top := Vector3(rng.randf_range(-0.1, 0.1), rng.randf_range(0.4, 0.75), rng.randf_range(-0.1, 0.1))
 	tube(b, PackedVector3Array([Vector3(0, -0.1, 0), top * 0.5, top]), PackedFloat32Array([0.08, 0.07, 0.065]), 6 if lod == 0 else 3, col.darkened(0.25), 0.4, 0.0)
 	_joints(b, rng, top, Vector3.UP, 3, col, lod)

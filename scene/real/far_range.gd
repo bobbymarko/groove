@@ -4,8 +4,10 @@ extends MeshInstance3D
 ## built once from ridged noise, travelling with the rider (so it never gets
 ## nearer), set low enough that the near terrain always hides its foot.
 
-const RINGS := [2400.0, 2700.0, 3000.0, 3350.0, 3750.0, 4200.0, 4700.0, 5250.0, 5900.0, 6600.0, 7400.0, 8300.0, 9300.0]
-const AROUND := 480
+const NEAR_RING := 2400.0
+const FAR_RING := 9300.0
+const RING_COUNT := 34    ## closer together near the rider
+const AROUND := 1080      ## about 14 m between points at the near ring, 54 m at the far one: ridgelines stay sharp
 const REACH := 10000.0   ## the camera's far plane when the range is up: past its outer ring
 
 var _mat := ShaderMaterial.new()
@@ -13,42 +15,58 @@ var _mat := ShaderMaterial.new()
 
 ## height: tallest peaks (m); look: the biome's colours and snow line.
 func build(height: float, biome: Dictionary) -> void:
-	var fn := FastNoiseLite.new()
-	fn.seed = 31
-	fn.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	fn.fractal_octaves = 5
-	fn.frequency = 0.00045
+	var ridge := FastNoiseLite.new()
+	ridge.seed = 31
+	ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	ridge.fractal_octaves = 5
+	ridge.fractal_gain = 0.42
+	ridge.fractal_weighted_strength = 0.2      # crests stay jagged, valley floors smooth
+	ridge.frequency = 0.00031
+	ridge.domain_warp_enabled = true            # ridges wander and fork
+	ridge.domain_warp_amplitude = 420.0
+	ridge.domain_warp_frequency = 0.0005
+	ridge.domain_warp_fractal_octaves = 3
+	var massif := FastNoiseLite.new()           # where the high ground stands
+	massif.seed = 77
+	massif.frequency = 0.00016
+	massif.fractal_octaves = 2
 	var sea := str(biome.get("water", "")) == "sea"
 	var verts := PackedVector3Array()
 	var idx := PackedInt32Array()
-	for ri in RINGS.size():
-		var r: float = RINGS[ri]
-		var rise := smoothstep(2400.0, 4200.0, r)
+	verts.resize(RING_COUNT * (AROUND + 1))
+	var vi := 0
+	for ri in RING_COUNT:
+		var r := NEAR_RING * pow(FAR_RING / NEAR_RING, float(ri) / float(RING_COUNT - 1))
+		var rise := smoothstep(2400.0, 4600.0, r)
 		for a in AROUND + 1:
-			var ang := TAU * float(a) / AROUND
+			var ang := TAU * float(a % AROUND) / AROUND
 			var p := Vector3(cos(ang) * r, 0.0, sin(ang) * r)
-			var v := fn.get_noise_2d(p.x, p.z) * 0.5 + 0.5
-			p.y = -60.0 + rise * pow(v, 1.6) * height * (0.55 + 0.45 * fn.get_noise_1d(ang * 300.0) * 0.5 + 0.225)
+			var v := ridge.get_noise_2d(p.x, p.z) * 0.5 + 0.5
+			var m := smoothstep(-0.45, 0.5, massif.get_noise_2d(p.x, p.z))
+			v = v - 0.16 * smoothstep(0.7, 1.0, v)      # summits shoulder off instead of ending in needles
+			p.y = -60.0 + rise * pow(v, 1.5) * height * lerpf(0.5, 1.3, m)
 			if sea:
 				# The coast: the sea fills the right-hand side of the world (+x), mountains only inland.
 				p.y = lerpf(p.y, -600.0, smoothstep(-0.45, 0.0, cos(ang)))
-			verts.append(p)
-	for ri in RINGS.size() - 1:
+			verts[vi] = p
+			vi += 1
+	for ri in RING_COUNT - 1:
 		for a in AROUND:
 			var i0 := ri * (AROUND + 1) + a
 			var i1 := i0 + AROUND + 1
 			idx.append_array([i0, i1, i0 + 1, i0 + 1, i1, i1 + 1])
-	# Smooth normals: each vertex takes the area-weighted normals of its faces.
+	# Normals from each point's neighbours round the ring and in and out.
 	var norms := PackedVector3Array()
 	norms.resize(verts.size())
-	for t in range(0, idx.size(), 3):
-		var fnrm := (verts[idx[t + 2]] - verts[idx[t]]).cross(verts[idx[t + 1]] - verts[idx[t]])
-		for k in 3:
-			norms[idx[t + k]] += fnrm
-	for i in norms.size():
-		norms[i] = norms[i].normalized()
-		if norms[i].y < 0.0:
-			norms[i] = -norms[i]
+	for ri in RING_COUNT:
+		var row := ri * (AROUND + 1)
+		var inner := maxi(ri - 1, 0) * (AROUND + 1)
+		var outer := mini(ri + 1, RING_COUNT - 1) * (AROUND + 1)
+		for a in AROUND + 1:
+			var round_by := verts[row + (a + 1) % AROUND] - verts[row + (a + AROUND - 1) % AROUND]
+			var out_by := verts[outer + a] - verts[inner + a]
+			var nn := round_by.cross(out_by).normalized()
+			norms[row + a] = nn if nn.y > 0.0 else -nn
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -73,14 +91,19 @@ func build(height: float, biome: Dictionary) -> void:
 ## Lit by hand the way the terrain is lit by the engine: the sun (or moon) as
 ## RideScene set it, plus the sky's light in shade, so the range matches the
 ## near land at every hour.
-func set_light(sun_light: Color, daylight: float, rain: float) -> void:
-	_mat.set_shader_parameter("sun_light", Vector3(sun_light.r, sun_light.g, sun_light.b))
+func set_light(sun_light: Color, daylight: float, rain: float, mist := 0.0) -> void:
+	# After dark the moon's blue in full, as the engine takes a light's colour
+	# (linear): the plain numbers left the range cream above blue snow.
+	var c := Vector3(sun_light.r, sun_light.g, sun_light.b)
+	_mat.set_shader_parameter("sun_light", c.lerp(c * Vector3(0.55, 0.67, 1.0), 1.0 - daylight))
 	var sky := Color(0.32, 0.38, 0.5).lerp(Color(0.42, 0.44, 0.48), rain) * lerpf(0.03, 1.0, daylight)
 	_mat.set_shader_parameter("sky_light", Vector3(sky.r, sky.g, sky.b))
 	# The range is drawn without the scene's fog (whose clear-day density would
 	# bury it); rain's thick fog it takes, or it stood out dark behind woods
 	# already pale with rain, and the woods read as silver against it.
 	_mat.set_shader_parameter("murk", RealLook.RAIN_FOG * rain)
+	# Morning mist lies in the valleys: the range's foot pales into it, its tops stand clear.
+	_mat.set_shader_parameter("mist", mist)
 
 
 func follow(pos: Vector3) -> void:

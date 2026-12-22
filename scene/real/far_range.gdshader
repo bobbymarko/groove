@@ -12,6 +12,7 @@ uniform vec3 scrub = vec3(0.22, 0.24, 0.14);
 uniform float snow_line = 9999.0;
 uniform float haze = 0.5;
 uniform float murk = 0.0;             // rain's fog density (RealLook.RAIN_FOG x rain)
+uniform float mist = 0.0;             // valley mist 0..1 (RealLook.mist)
 uniform vec3 sun_light = vec3(3.0);   // sun or moon colour times energy (FarRange.set_light)
 uniform vec3 sky_light = vec3(0.3);   // the sky's light in shade
 global uniform vec3 water_sky;
@@ -60,18 +61,56 @@ vec4 woods(vec2 p, float steep, float hh, float n) {
 	return vec4(c, k);
 }
 
+// Crags and gullies finer than the mesh: a ridged height field whose slope
+// bends the normal, so the sun rakes across rock faces and couloirs. Octaves
+// smaller than a pixel are left out, so it never shimmers.
+float crag_height(vec2 p, float px) {
+	float s = 0.0, a = 1.0, w = 1.0, f = 0.0035;
+	p += (vec2(vnoise(p * 0.0022), vnoise(p * 0.0022 + 19.0)) - 0.5) * 240.0;
+	for (int i = 0; i < 6; i++) {
+		float keep = 1.0 - smoothstep(0.25, 0.6, px * f);
+		if (keep <= 0.0) break;
+		float r = 1.0 - abs(vnoise(p * f + float(i) * 7.3) * 2.0 - 1.0);
+		r *= r;
+		s += r * a * w * keep;
+		w = clamp(r * 1.6, 0.25, 1.0);
+		a *= 0.5;
+		f *= 2.07;
+		p = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p;
+	}
+	return s;
+}
+
 void fragment() {
+	float d = length(wp.xz - CAMERA_POSITION_WORLD.xz);
+	float px = max(length(dFdx(wp)), length(dFdy(wp)));
 	float n = vnoise(lp * 0.004) * 0.6 + vnoise(lp * 0.02) * 0.4;
-	float steep = 1.0 - wn.y;
-	vec3 alb = mix(scrub, rock, smoothstep(0.25, 0.55, steep + (n - 0.5) * 0.3));
-	alb = mix(alb, vec3(0.9, 0.92, 0.96), smoothstep(snow_line, snow_line + 120.0, h + (n - 0.5) * 220.0) * (1.0 - smoothstep(0.55, 0.8, steep)));
+	vec3 base_n = normalize(wn);
+	float e = max(px * 0.6, 5.0);
+	float c0 = crag_height(lp, px);
+	vec2 grad = vec2(crag_height(lp + vec2(e, 0.0), px), crag_height(lp + vec2(0.0, e), px)) - c0;
+	// Bare high ground is craggy, the lower slopes are smoothed by soil.
+	float rough = mix(0.35, 1.0, smoothstep(0.12, 0.4, 1.0 - base_n.y));
+	vec3 nn = normalize(base_n - vec3(grad.x, 0.0, grad.y) / e * 85.0 * rough);
+	float steep = 1.0 - nn.y;
+	float strata = vnoise(vec2(h * 0.045 + n * 5.0, lp.x * 0.0012));
+	vec3 stone = rock * mix(0.72, 1.22, strata) * mix(0.7, 1.15, clamp(c0 * 0.75, 0.0, 1.0));
+	vec3 alb = mix(scrub * (0.8 + 0.4 * n), stone, smoothstep(0.2, 0.42, steep + (n - 0.5) * 0.25));
+	// Snow lies on what is not too steep, reaching lower down the gullies.
+	float snow = smoothstep(snow_line - 40.0, snow_line + 160.0, h + (n - 0.5) * 260.0 - (c0 - 0.7) * 90.0);
+	snow *= 1.0 - smoothstep(0.36, 0.52, steep + (n - 0.5) * 0.12);
+	alb = mix(alb, vec3(0.9, 0.92, 0.96), snow);
 	vec4 wd = woods(lp, steep, h, n);
 	alb = mix(alb, wd.rgb, wd.a);
-	float lit = max(dot(wn, sun_dir), 0.0) * smoothstep(-0.05, 0.1, sun_dir.y);
+	float lit = max(dot(nn, sun_dir), 0.0) * smoothstep(-0.05, 0.1, sun_dir.y);
+	lit *= smoothstep(-0.12, 0.12, dot(base_n, sun_dir));   // the mountain's own shaded side stays shaded
 	lit *= 1.0 - 0.6 * wd.a;   // a canopy shades itself: lit crowns, dark gaps
-	vec3 col = alb * (sun_light * lit * shade_cloud_sun(wp) + sky_light * (1.0 - 0.3 * wd.a));
-	float d = length(wp.xz - CAMERA_POSITION_WORLD.xz);
-	float k = haze * smoothstep(1500.0, 9000.0, d) + 0.15;
-	col = mix(col, water_sky * 1.05, clamp(k, 0.0, 0.9));
+	float open_sky = mix(0.55, 1.0, clamp(c0 * 0.9, 0.0, 1.0)) * (0.6 + 0.4 * nn.y);
+	vec3 col = alb * (sun_light * lit * shade_cloud_sun(wp) + sky_light * open_sky * (1.0 - 0.3 * wd.a));
+	// Air: blue scatters in first, and more of it lies in the valleys.
+	vec3 air = vec3(0.75, 1.0, 1.3) * haze * d / 7000.0 * mix(1.35, 0.7, smoothstep(0.0, 700.0, h));
+	col = mix(water_sky * 1.05, col, exp(-air));
+	vec3 veil = water_sky * 0.6 + sun_light * vec3(0.1);
+	col = mix(col, veil, mist * mix(0.92, 0.12, smoothstep(50.0, 750.0, h)));
 	ALBEDO = mix(col, water_sky, 1.0 - exp(-murk * d));
 }

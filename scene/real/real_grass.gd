@@ -24,7 +24,10 @@ const BUDGET_USEC := 1200          ## time a frame may spend filling the field
 ## where the ring's own tufts are gone and the next ring takes over the rest
 ## (they shrink away one by one over the `fade` metres before), flower size.
 const OUTER_FADE := 0.36           ## the last ring's tufts thin away over this share of its reach
-const BLADES := 5                  ## blades a tuft, the same in every ring
+const BLADES := 5                  ## blades every ring's tuft has
+## Nearer rings add more (RealQuality's `blades`): the ones past BLADES narrow away
+## before the ring that draws them ends (VERTEX.y says which), so the near meadow
+## is thick with fine blades and nothing is swapped on the way.
 ## The far ring (24-56 m) draws each tuft as an upright card showing a stretch
 ## of many fine blades (assets/textures/grass_card.png, tools/bake_grass_card.gd):
 ## past about 30 m a blade is under a pixel, so a few broad blades a tuft read
@@ -36,8 +39,8 @@ const CARD_WIDTH := 1.5            ## metres (the far ring's tufts are a metre a
 const CARD_BAND := 3.0
 const CARD_TEX := "res://assets/textures/grass_card.png"
 const RINGS := [
-	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 3, "width": 0.011, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
-	{"tile": 10.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.028, "radius": 0.34, "out": 24.0, "fade": 13.0, "flower": 1.3},
+	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 3, "width": 0.0068, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
+	{"tile": 10.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.0155, "radius": 0.42, "out": 24.0, "fade": 13.0, "flower": 1.3},
 	{"tile": 20.0, "side": 8, "pitch": 1.0, "rows": 1, "width": 0.06, "radius": 0.6, "out": 56.0, "fade": 8.0, "flower": 0.0},
 ]
 
@@ -156,7 +159,7 @@ func _init(t: TerrainStreamer, noise: Texture2D, biomes: Array[String]) -> void:
 			mat.set_shader_parameter("card_tex", load(CARD_TEX))
 			mat.set_shader_parameter("card_width", CARD_WIDTH)
 		_materials.append(mat)
-		var mm := _slots(float(ring.tile), float(ring.pitch), _card(mat) if card else _tuft(ring, mat, r == 0))
+		var mm := _slots(float(ring.tile), float(ring.pitch), _card(mat) if card else _tuft(ring, mat, r == 0, int(ring.blades), int((_rings[mini(1, _rings.size() - 1)] as Dictionary).blades)))
 		var ring_tiles: Array[MultiMeshInstance3D] = []
 		for i in int(ring.side) * int(ring.side):
 			var mmi := MultiMeshInstance3D.new()
@@ -175,11 +178,12 @@ func _init(t: TerrainStreamer, noise: Texture2D, biomes: Array[String]) -> void:
 ## One tuft: blades fanned out from a small patch, and a flower head (shown on few).
 ## Every ring's tuft has the same blades (one seed): only the rows a blade is
 ## cut into and the flower's petals differ (fine: the nearest ring's).
-## Vertex data for the shader: VERTEX the blade's foot in the tuft (-1..1),
+## Vertex data for the shader: VERTEX xz the blade's foot in the tuft (-1..1), y the last ring
+## it is for (0 all, 1 the middle one, 2 the nearest),
 ## UV x across the blade (-1, 1; 0 at the tip) and y along it, UV2 x the way it
 ## leans (radians) and y its height share, COLOR r bend, g width share (a flower:
 ## its corner), b 1 on a flower head and 0.5 on its stalk, a a little shade of its own.
-static func _tuft(ring: Dictionary, mat: Material, fine: bool) -> ArrayMesh:
+static func _tuft(ring: Dictionary, mat: Material, fine: bool, blades := BLADES, middle := BLADES) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5154
 	var verts := PackedVector3Array()
@@ -188,9 +192,14 @@ static func _tuft(ring: Dictionary, mat: Material, fine: bool) -> ArrayMesh:
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
 	var rows := int(ring.rows)
-	for i in BLADES:
+	var extra := RandomNumberGenerator.new()     # the added blades: the shared ones and the flower keep their own numbers
+	extra.seed = 911
+	var shared := rng
+	for i in blades:
+		rng = shared if i < BLADES else extra
 		var a := rng.randf() * TAU
 		var foot := Vector3(cos(a), 0.0, sin(a)) * sqrt(rng.randf())
+		foot.y = 0.0 if i < BLADES else (1.0 if i < middle else 2.0)
 		var lean := a + rng.randf_range(-0.7, 0.7)
 		var tall := rng.randf_range(0.55, 1.15)
 		var c := Color(rng.randf_range(0.15, 0.75), rng.randf_range(0.7, 1.2), 0.0, rng.randf())
