@@ -16,6 +16,9 @@ const CACHE_PATH := "user://updates.cfg"
 const UPDATES_DIR := "user://updates"
 const CHECK_EVERY := 24 * 3600
 const PREVIOUS_BUNDLE := "Groove.previous.app"
+const CHECK_TRIES := 3
+const DOWNLOAD_TRIES := 4
+const STALL_AFTER := 20.0        ## s without a new byte: give this try up
 
 var current_version := ""
 var latest: Dictionary = {}     ## {version, url, notes, asset_name, asset_url, asset_size, sha256}
@@ -26,6 +29,10 @@ var _http: HTTPRequest
 var _download: HTTPRequest
 var _checking := false
 var _installing := false
+var _check_try := 0
+var _try := 0
+var _got_bytes := 0              ## downloaded so far this try, and how long since that last grew
+var _quiet_for := 0.0
 var _zip_path := ""              ## the download (a zip on macOS, the installer on Windows)
 
 
@@ -43,7 +50,9 @@ func _ready() -> void:
 	add_child(_http)
 	_download = HTTPRequest.new()
 	_download.timeout = 600.0
-	_download.use_threads = true
+	# Not on a thread: a threaded request to GitHub often fails to connect within
+	# milliseconds (Godot 4.7.2). A large chunk a frame keeps the speed.
+	_download.download_chunk_size = 1 << 20
 	_download.request_completed.connect(_on_download_completed)
 	add_child(_download)
 	_cleanup_previous()
@@ -64,8 +73,15 @@ func _ready() -> void:
 	check.call_deferred()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _installing and _download.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+		var bytes := _download.get_downloaded_bytes()
+		_quiet_for = 0.0 if bytes != _got_bytes else _quiet_for + minf(delta, 0.5)
+		_got_bytes = bytes
+		if _quiet_for > STALL_AFTER:
+			_download.cancel_request()
+			_retry_or_fail("Download stalled")
+			return
 		var total := maxi(_download.get_body_size(), int(latest.get("asset_size", 0)))
 		if total > 0:
 			progress.emit("Downloading", float(_download.get_downloaded_bytes()) / float(total))
@@ -103,6 +119,12 @@ func check(force := false) -> void:
 		checked.emit(update_available(), _status_text())
 		return
 	_checking = true
+	_check_try = 0
+	_ask()
+
+
+func _ask() -> void:
+	_check_try += 1
 	var headers := PackedStringArray(["Accept: application/vnd.github+json", "User-Agent: Groove/" + current_version])
 	var err := _http.request(API_URL % REPO, headers)
 	if err != OK:
@@ -112,6 +134,11 @@ func check(force := false) -> void:
 
 
 func _on_check_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if worth_retrying(result, code) and _check_try < CHECK_TRIES:
+		print("[updates] check failed (%d, HTTP %d), trying again" % [result, code])
+		await get_tree().create_timer(float(_check_try)).timeout
+		_ask()
+		return
 	_checking = false
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		last_error = "GitHub answered %d (%d)" % [code, result]
@@ -236,19 +263,50 @@ func install() -> void:
 	_installing = true
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(UPDATES_DIR))
 	_zip_path = UPDATES_DIR.path_join(str(latest.asset_name))
+	_try = 0
+	_start_download()
+
+
+func _start_download() -> void:
+	_try += 1
+	_got_bytes = 0
+	_quiet_for = 0.0
 	DirAccess.remove_absolute(_zip_path)
 	_download.download_file = _zip_path
 	progress.emit("Downloading", 0.0)
 	var err := _download.request(str(latest.asset_url), PackedStringArray(["User-Agent: Groove/" + current_version]))
 	if err != OK:
-		_fail("Download could not start: %s" % error_string(err))
+		_retry_or_fail("Download could not start: %s" % error_string(err))
+
+
+## Whether a download that ended this way may go better on another try: the
+## connection failed or broke, or the server had trouble (not a missing file, a
+## full disk or the like).
+static func worth_retrying(result: int, code: int) -> bool:
+	if result == HTTPRequest.RESULT_SUCCESS:
+		return code >= 500 or code == 429
+	return result in [HTTPRequest.RESULT_CHUNKED_BODY_SIZE_MISMATCH, HTTPRequest.RESULT_CANT_CONNECT, HTTPRequest.RESULT_CANT_RESOLVE,
+			HTTPRequest.RESULT_CONNECTION_ERROR, HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR, HTTPRequest.RESULT_NO_RESPONSE]
+
+
+func _retry_or_fail(message: String) -> void:
+	if _try >= DOWNLOAD_TRIES:
+		_fail(message)
+		return
+	print("[updates] %s, trying again (%d of %d)" % [message, _try + 1, DOWNLOAD_TRIES])
+	await get_tree().create_timer(float(_try)).timeout
+	_start_download()
 
 
 func _on_download_completed(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	if not _installing:
 		return
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		_fail("Download failed (%d, HTTP %d)" % [result, code])
+		var message := "Download failed (%d, HTTP %d)" % [result, code]
+		if worth_retrying(result, code):
+			_retry_or_fail(message)
+		else:
+			_fail(message)
 		return
 	progress.emit("Verifying", -1.0)
 	await get_tree().process_frame

@@ -52,3 +52,11 @@ func test_parse_release_without_digest_leaves_sha_empty() -> void:
 	var json := {"tag_name": "v9", "assets": [{"name": "Groove-9-macos.zip", "browser_download_url": "u", "size": 1}]}
 	assert_eq(Updater.parse_release(json, "macOS").sha256, "")
 	assert_eq(Updater.parse_release(json, "macOS").version, "9")
+
+
+func test_only_connection_and_server_trouble_is_retried() -> void:
+	assert_true(Updater.worth_retrying(HTTPRequest.RESULT_CANT_CONNECT, 0))
+	assert_true(Updater.worth_retrying(HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR, 0))
+	assert_true(Updater.worth_retrying(HTTPRequest.RESULT_SUCCESS, 503))
+	assert_false(Updater.worth_retrying(HTTPRequest.RESULT_SUCCESS, 404))
+	assert_false(Updater.worth_retrying(HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR, 200))

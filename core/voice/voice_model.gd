@@ -76,7 +76,7 @@ func download() -> void:
 	DirAccess.make_dir_recursive_absolute(path())
 	if _http == null:
 		_http = HTTPRequest.new()
-		_http.use_threads = true
+		_http.download_chunk_size = 1 << 20     # (on a thread it often could not connect: see Updates)
 		_http.timeout = 600.0
 		_http.request_completed.connect(_on_file)
 		add_child(_http)
