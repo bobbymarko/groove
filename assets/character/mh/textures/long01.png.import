@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://csqbpaax14vf4"
-path.s3tc="res://.godot/imported/long01.png-8bdd2d92fff1ced36776c3024c7d9dce.s3tc.ctex"
-path.etc2="res://.godot/imported/long01.png-8bdd2d92fff1ced36776c3024c7d9dce.etc2.ctex"
+path="res://.godot/imported/long01.png-8bdd2d92fff1ced36776c3024c7d9dce.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/character/mh/textures/long01.png"
-dest_files=["res://.godot/imported/long01.png-8bdd2d92fff1ced36776c3024c7d9dce.s3tc.ctex", "res://.godot/imported/long01.png-8bdd2d92fff1ced36776c3024c7d9dce.etc2.ctex"]
+dest_files=["res://.godot/imported/long01.png-8bdd2d92fff1ced36776c3024c7d9dce.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

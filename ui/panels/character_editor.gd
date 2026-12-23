@@ -160,6 +160,14 @@ func _build_stage() -> void:
 	sun.rotation_degrees = Vector3(-38, 35, 0)
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
+	# One small scene seen close up: all of the shadow map on it, and a fine filter (a coarse
+	# one leaves a mesh pattern on the neck). The filter is the whole game's: put back on closing.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 12.0
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+	tree_exiting.connect(func() -> void:
+		RenderingServer.directional_soft_shadow_filter_set_quality(int(ProjectSettings.get_setting(
+			"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", RenderingServer.SHADOW_QUALITY_SOFT_LOW))))
 	world.add_child(sun)
 	var fill := DirectionalLight3D.new()      # and a cool rim from behind
 	fill.rotation_degrees = Vector3(-15, -150, 0)

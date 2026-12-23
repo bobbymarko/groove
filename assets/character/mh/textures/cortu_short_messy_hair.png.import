@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ditau5dlerk0r"
-path.s3tc="res://.godot/imported/cortu_short_messy_hair.png-59bcbd8a2388bba00ac381922d40876e.s3tc.ctex"
-path.etc2="res://.godot/imported/cortu_short_messy_hair.png-59bcbd8a2388bba00ac381922d40876e.etc2.ctex"
+path="res://.godot/imported/cortu_short_messy_hair.png-59bcbd8a2388bba00ac381922d40876e.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/character/mh/textures/cortu_short_messy_hair.png"
-dest_files=["res://.godot/imported/cortu_short_messy_hair.png-59bcbd8a2388bba00ac381922d40876e.s3tc.ctex", "res://.godot/imported/cortu_short_messy_hair.png-59bcbd8a2388bba00ac381922d40876e.etc2.ctex"]
+dest_files=["res://.godot/imported/cortu_short_messy_hair.png-59bcbd8a2388bba00ac381922d40876e.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

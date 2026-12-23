@@ -21,8 +21,7 @@
      "orm": "textures/skin_male_fair_orm.jpg",
      "author": "Rashad Patterson (ZSTUDIOS), https://rpatterson-zstudios.itch.io/ (based on his Skins Vol.0/Vol.1)",
      "license": "CC BY 4.0",
-     "swatch": "#cc9080",
-     "brows": true
+     "swatch": "#cc9080"
     },
     {
      "id": "older",
@@ -33,8 +32,7 @@
      "orm": "textures/skin_male_older_orm.jpg",
      "author": "Rashad Patterson (ZSTUDIOS), https://rpatterson-zstudios.itch.io/ (based on his Skins Vol.0/Vol.1)",
      "license": "CC BY 4.0",
-     "swatch": "#f1b093",
-     "brows": true
+     "swatch": "#f1b093"
     },
     {
      "id": "tan",
@@ -45,8 +43,7 @@
      "orm": "textures/skin_male_tan_orm.jpg",
      "author": "Rashad Patterson (ZSTUDIOS), https://rpatterson-zstudios.itch.io/ (based on his Skins Vol.0/Vol.1)",
      "license": "CC BY 4.0",
-     "swatch": "#db9f81",
-     "brows": true
+     "swatch": "#db9f81"
     },
     {
      "id": "brown",
@@ -93,8 +90,7 @@
      "orm": "textures/skin_female_fair_orm.jpg",
      "author": "Rashad Patterson (ZSTUDIOS), https://rpatterson-zstudios.itch.io/ (based on his Skins Vol.0/Vol.1)",
      "license": "CC BY 4.0",
-     "swatch": "#e29c8b",
-     "brows": true
+     "swatch": "#e29c8b"
     },
     {
      "id": "tan",
@@ -123,8 +119,7 @@
      "orm": "textures/skin_female_dark_orm.jpg",
      "author": "Rashad Patterson (ZSTUDIOS), https://rpatterson-zstudios.itch.io/ (based on his Skins Vol.0/Vol.1)",
      "license": "CC BY 4.0",
-     "swatch": "#402514",
-     "brows": true
+     "swatch": "#402514"
     }
    ],
    "height_m": 1.692,
@@ -550,12 +545,14 @@
     "male": {
      "file": "male/bottom_shorts.glb",
      "tex": "textures/cortu_jeans_shorts.jpg",
-     "normal": "textures/cortu_jeans_shorts_n.jpg"
+     "normal": "textures/cortu_jeans_shorts_n.jpg",
+     "saddle_down_m": 0.03
     },
     "female": {
      "file": "female/bottom_shorts.glb",
      "tex": "textures/cortu_jeans_shorts.jpg",
-     "normal": "textures/cortu_jeans_shorts_n.jpg"
+     "normal": "textures/cortu_jeans_shorts_n.jpg",
+     "saddle_down_m": 0.08
     }
    },
    "bit": 5
@@ -571,12 +568,14 @@
     "male": {
      "file": "male/bottom_cargo.glb",
      "tex": "textures/cortu_cargo_pants.jpg",
-     "normal": "textures/cortu_cargo_pants_n.jpg"
+     "normal": "textures/cortu_cargo_pants_n.jpg",
+     "saddle_down_m": 0.03
     },
     "female": {
      "file": "female/bottom_cargo.glb",
      "tex": "textures/cortu_cargo_pants.jpg",
-     "normal": "textures/cortu_cargo_pants_n.jpg"
+     "normal": "textures/cortu_cargo_pants_n.jpg",
+     "saddle_down_m": 0.09
     }
    },
    "bit": 6
@@ -592,12 +591,14 @@
     "male": {
      "file": "male/bottom_tights.glb",
      "tex": "textures/toigo_wool_pants.jpg",
-     "normal": "textures/toigo_wool_pants_n.jpg"
+     "normal": "textures/toigo_wool_pants_n.jpg",
+     "saddle_down_m": 0.09
     },
     "female": {
      "file": "female/bottom_tights.glb",
      "tex": "textures/toigo_wool_pants.jpg",
-     "normal": "textures/toigo_wool_pants_n.jpg"
+     "normal": "textures/toigo_wool_pants_n.jpg",
+     "saddle_down_m": 0.1
     }
    },
    "bit": 7

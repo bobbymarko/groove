@@ -19,7 +19,7 @@ dest_files=["res://.godot/imported/spamrakuen_tbm_glasses_frames_01.png-3813cbbd
 
 compress/mode=2
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -19,7 +19,7 @@ dest_files=["res://.godot/imported/kwnet_at_optical_glasses.png-2f2957d031537af8
 
 compress/mode=2
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

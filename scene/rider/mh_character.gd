@@ -11,13 +11,17 @@ const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
 const HAIR_SHADER := preload("res://scene/rider/mh_hair.gdshader")
 const BROW_SHADER := preload("res://scene/rider/mh_brow.gdshader")
 ## Outer layers are drawn this many metres nearer the camera (mh_cloth.gdshader).
-const LAYER_BIAS := {"shoes": 0.004, "bottom": 0.006, "top": 0.02, "gloves": 0.012}
-## How far a part's covered vertices tuck in: a waistband under a top sits
-## thick and has to go in further than a trouser leg in a boot.
-const TUCK := {"bottom": 0.035}
+const LAYER_BIAS := {"shoes": 0.012, "bottom": 0.016, "top": 0.022, "gloves": 0.014}
+## A top hangs over the trousers and both bend at the waist, so round the hips it is
+## drawn this much nearer still; the trousers never show through it.
+const HIP_BIAS := 0.07
+## How far a part's covered vertices tuck in. Not a waistband: as the rider leans the top
+## rides up, and tucked bits would show as notches with skin between them.
+const TUCK := {"bottom": 0.0}
 
 var skeleton: Skeleton3D
 var look: Dictionary = {}
+var _top: ShaderMaterial     ## the top worn now; it is told where the hips are
 var ground_offset := 0.0    ## how far the skeleton's origin is above the soles, in metres
 
 static var _textures: Dictionary = {}
@@ -30,6 +34,7 @@ func build(new_look: Dictionary) -> bool:
 		remove_child(c)
 		c.queue_free()
 	skeleton = null
+	_top = null
 	var info := CharacterLook.body_info(look.body)
 	var scene := load(CharacterLook.DIR + str(info.get("file", ""))) as PackedScene if not info.is_empty() else null
 	if scene == null:
@@ -59,7 +64,6 @@ func build(new_look: Dictionary) -> bool:
 			"eyebrows":
 				mi.material_override = _brow_material(hair_color)
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mi.visible = not _skin_has_brows()   # else there are two pairs
 			"eyelashes":
 				mi.material_override = _card_material(CharacterLook.catalog().face.eyelashes, Color(0.08, 0.06, 0.05), false)
 	for slot: String in CharacterLook.SLOTS:
@@ -67,6 +71,13 @@ func build(new_look: Dictionary) -> bool:
 		if id != "":
 			_wear(slot, CharacterLook.part(id), CharacterLook.color_of(look, slot), worn)
 	return true
+
+
+func _process(_delta: float) -> void:
+	if _top and skeleton:
+		var b := skeleton.find_bone("pelvis")
+		if b >= 0:
+			_top.set_shader_parameter("hips", skeleton.get_bone_global_pose(b).origin)
 
 
 ## The body in the chosen skin, with the skin under what is worn tucked in (mh_skin.gdshader).
@@ -113,20 +124,12 @@ func _eye_material() -> StandardMaterial3D:
 	return m
 
 
-## Some skins come with their own eyebrows painted on.
-func _skin_has_brows() -> bool:
-	for s: Dictionary in CharacterLook.skins(look.body):
-		if s.id == look.skin:
-			return bool(s.get("brows", false))
-	return false
-
-
 ## Brows go with the hair but stay natural, also under pink or white hair.
 func _brow_material(hair_color: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = BROW_SHADER
 	m.set_shader_parameter("brow_tex", _tex(CharacterLook.catalog().face.eyebrows))
-	m.set_shader_parameter("tint", hair_color.lerp(Color(0.16, 0.1, 0.07), 0.55))
+	m.set_shader_parameter("tint", hair_color.lerp(Color(0.16, 0.1, 0.07), 0.75))
 	return m
 
 
@@ -190,6 +193,9 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		c.set_shader_parameter("sheen", 0.1 if slot == "shoes" else 0.35)
 		c.set_shader_parameter("layer_bias", LAYER_BIAS.get(slot, 0.0))
 		c.set_shader_parameter("tuck", TUCK.get(slot, 0.02))
+		if slot == "top":
+			c.set_shader_parameter("hip_bias", HIP_BIAS)
+			_top = c
 		var normal := str(entry.get("normal", ""))
 		if normal != "":
 			c.set_shader_parameter("cloth_normal", _tex(normal))

@@ -21,9 +21,9 @@ uniform float cavity = 0.35;     // pores and fine creases a little darker
 uniform sampler2D orm : filter_linear_mipmap_anisotropic;
 uniform bool has_orm = false;
 uniform int worn = 0;            // bits of the parts worn now (CharacterLook part "bit")
-uniform float tuck = 0.02;       // metres
+uniform float tuck = 0.004;      // metres; little, so skin and cloth meet at a collar or cuff (the cloth is drawn in front)
 uniform int deep = 0;            // bits of the bottoms: skin under them tucks in further,
-uniform float tuck_deep = 0.045; // deeper than a waistband tucks under a top (mh_cloth), so it never pokes out over one
+uniform float tuck_deep = 0.015; // as trouser legs and seats bend more
 
 void vertex() {
 	int lo = int(round(UV2.x));

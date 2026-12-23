@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfxoxnyn5xcul"
-path.s3tc="res://.godot/imported/culturalibre_hair_05.png-5dda6c4ce5aad515dd2101c6b49a9cb1.s3tc.ctex"
-path.etc2="res://.godot/imported/culturalibre_hair_05.png-5dda6c4ce5aad515dd2101c6b49a9cb1.etc2.ctex"
+path="res://.godot/imported/culturalibre_hair_05.png-5dda6c4ce5aad515dd2101c6b49a9cb1.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/character/mh/textures/culturalibre_hair_05.png"
-dest_files=["res://.godot/imported/culturalibre_hair_05.png-5dda6c4ce5aad515dd2101c6b49a9cb1.s3tc.ctex", "res://.godot/imported/culturalibre_hair_05.png-5dda6c4ce5aad515dd2101c6b49a9cb1.etc2.ctex"]
+dest_files=["res://.godot/imported/culturalibre_hair_05.png-5dda6c4ce5aad515dd2101c6b49a9cb1.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

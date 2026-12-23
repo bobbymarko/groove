@@ -11,7 +11,7 @@
 #   alpha, alpha_grey  keep transparency (brows, lashes; hair, beards, glasses)
 import sys, json, os
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageDraw
 jobs = json.load(open(sys.argv[1], encoding="utf-8")); out = sys.argv[2]
 
 
@@ -75,15 +75,34 @@ def hair_mask(a):
     s = max(1, H // 512)     # work at 512 for the big shapes
     small = img(head < ref * 0.55).resize((hw // s, hh // s), Image.BILINEAR)
     core = small.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(7))   # big patches only
+    n = core.size[1]; u0 = lambda u: int((u - 0.62) / 0.38 * core.size[0])
+    core.paste(0, (u0(0.86), int(n * .42), u0(0.95), int(n * .61)))      # the open mouth is dark too, but not hair
+    # The soft edge of the hairline across the forehead goes completely, or a line of it stays.
+    edge = Image.new("L", core.size, 0); front = (0, int(n * .378), u0(0.812), int(n * .657))
+    edge.paste(core.filter(ImageFilter.MaxFilter(11)).crop(front), front[:2])
+    edge = edge.filter(ImageFilter.GaussianBlur(1.5))
     zone = arr(core.filter(ImageFilter.MaxFilter(13)).filter(ImageFilter.GaussianBlur(3)))
     core = arr(core.filter(ImageFilter.GaussianBlur(1.5)))
     soft = np.asarray(img(head).filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255.0
     dark = np.clip((ref * 0.97 - soft) / (ref * 0.18), 0, 1)
-    hm = np.maximum(core, dark * np.clip(zone * 1.5, 0, 1))
+    hm = np.maximum(np.maximum(core, arr(edge)), dark * np.clip(zone * 1.5, 0, 1))
     hm = np.asarray(img(hm).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255.0
     m = np.zeros_like(lum)
     m[:, x0:] = hm
-    return m
+    # The brows' own band goes whole; just below it, towards the nose, only the dark hairs.
+    def smooth(b): return np.asarray(Image.fromarray((b * 255).clip(0, 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(3))).astype(np.float32) / 255.0
+    hairs = np.clip((ref * 0.8 - lum) / (ref * 0.15), 0, 1) * (brow_mask(W, H, 0.8325) > 0.5)
+    return np.maximum(np.maximum(m, brow_mask(W, H)), smooth(hairs))
+
+
+def brow_mask(W, H, low=0.8265):
+    """Where the eyebrows are on MakeHuman's face, 0..1. The game lays its own over them,
+    in the colour of the hair, so painted ones would make a second pair."""
+    im = Image.new("L", (1024, 1024), 0); d = ImageDraw.Draw(im)
+    for top, bottom in ((0.436, 0.509), (0.524, 0.597)):
+        d.rounded_rectangle((0.805 * 1024, top * 1024, low * 1024, bottom * 1024), 9, fill=255)
+    im = im.filter(ImageFilter.GaussianBlur(2.5)).resize((W, H), Image.BILINEAR)
+    return np.asarray(im).astype(np.float32) / 255.0
 
 
 GRAIN = [0, 0, 0, 0]    # y, x, size, picture size: the clean patch of the skin being worked on
@@ -197,6 +216,18 @@ for name, (src, mode) in jobs.items():
         im = im.convert("RGB"); im.thumbnail((2048, 2048), Image.LANCZOS)
         m = base_mask(name)
         if m is not None: im = dehair(im, name, m)     # no hair strands left in the bumps
+        # Only the pores: broad shapes (kneecaps, collarbones) are in the body already, and
+        # drawn a second time they come out as dark outlines.
+        im = im.resize((1024, 1024), Image.LANCZOS)
+        f = np.asarray(im).astype(np.float32); broad = np.asarray(im.filter(ImageFilter.GaussianBlur(3))).astype(np.float32)
+        # Strokes on the elbows and throat stand far out of the pores around them: capped to pore size.
+        pore = f - broad; cap = 2.0 * np.median(np.abs(pore[..., :2])) + 2.0
+        pore = np.clip(pore, -cap, cap)
+        strong = np.abs(f - broad)[..., :2].max(-1) > cap * 1.6
+        many = np.asarray(Image.fromarray((strong * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4))).astype(np.float32) / 255.0
+        pore *= 1.0 - np.clip(many * 4.0 - 0.3, 0, 0.9)[..., None]      # where they crowd together, nearly flat
+        print(name, "cap", round(float(cap), 2), "strong", round(float(strong.mean()), 4))
+        im = Image.fromarray((pore + np.array([128, 128, 255], np.float32)).clip(0, 255).astype(np.uint8))
         im.save(dest, quality=92)
     elif mode == "orm":        # red: shadow in folds, green: roughness
         im = im.convert("RGB"); im.thumbnail((1024, 1024), Image.LANCZOS)

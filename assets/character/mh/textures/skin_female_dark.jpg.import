@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://clhwee43a4k1g"
-path.s3tc="res://.godot/imported/skin_female_dark.jpg-52c47a2c176aa7a1dc57c7d3eaaa7334.s3tc.ctex"
-path.etc2="res://.godot/imported/skin_female_dark.jpg-52c47a2c176aa7a1dc57c7d3eaaa7334.etc2.ctex"
+path="res://.godot/imported/skin_female_dark.jpg-52c47a2c176aa7a1dc57c7d3eaaa7334.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/character/mh/textures/skin_female_dark.jpg"
-dest_files=["res://.godot/imported/skin_female_dark.jpg-52c47a2c176aa7a1dc57c7d3eaaa7334.s3tc.ctex", "res://.godot/imported/skin_female_dark.jpg-52c47a2c176aa7a1dc57c7d3eaaa7334.etc2.ctex"]
+dest_files=["res://.godot/imported/skin_female_dark.jpg-52c47a2c176aa7a1dc57c7d3eaaa7334.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

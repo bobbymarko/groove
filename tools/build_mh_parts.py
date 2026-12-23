@@ -31,6 +31,10 @@ BODIES = {
 ## its middle, in metres (RiderBody). The woman is shorter, so she sits lower and further
 ## forward to reach the pedals and bars (measured on the city bike).
 SEAT = {"male": (0.07, 0.06), "female": (0.0, 0.01)}
+## How far the saddle is slid down for each body and bottom, in metres (Rider), so it never
+## comes through the seat (measured on the city bike).
+SADDLE_DOWN = {"bottom_shorts": {"male": 0.03, "female": 0.08}, "bottom_cargo": {"male": 0.03, "female": 0.09},
+               "bottom_tights": {"male": 0.09, "female": 0.10}}
 # id, kind, display name, source (str, or {body: str}), folder, default colour
 PARTS = [
     ("hair_short_a", "hair", "Short", "short02", "hair", "#3a2a1e"),
@@ -386,6 +390,8 @@ def main():
             if pid in COVER_PARTS:
                 meta["bit"] = COVER_PARTS.index(pid)
             meta["bodies"][body_id] = {"file": "%s/%s.glb" % (body_id, pid), "tex": "textures/" + tname}
+            if pid in SADDLE_DOWN:
+                meta["bodies"][body_id]["saddle_down_m"] = SADDLE_DOWN[pid][body_id]
             if nname:
                 meta["bodies"][body_id]["normal"] = "textures/" + nname
             if pid in COVER_PARTS:

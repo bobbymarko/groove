@@ -25,6 +25,7 @@ const CITY_BB := Vector3(0.0, 0.27, 0.0)
 const CITY_WHEEL_R := 0.34
 const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer (measured on the model)
 const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light sits
+const SADDLE_FROM := Vector3(0.0, 0.9, 0.05)  ## the saddle is what is above and behind this (measured on the model)
 var _bb := BB                ## bottom bracket of the bike in use
 var _bar_at := BAR           ## handlebar of the bike in use (where the hands go)
 var _wheel_r := WHEEL_R      ## wheel radius of the bike in use (how fast the wheels turn)
@@ -66,8 +67,10 @@ func _ready() -> void:
 	if bike_id == "fat":
 		fat_bike = true        # picked in the Character screen; the city bike follows the scene (fat in the snow)
 	# Bike: the city bike model everywhere but the snow, else the fat bike from primitives.
-	var city := not fat_bike and _build_city_bike()
+	var drop := _saddle_drop()
+	var city := not fat_bike and _build_city_bike(drop)
 	if not city:
+		drop += 0.04   # its saddle is a plain box, wide at the front too
 		_rear_wheel = _wheel(Vector3(0.0, WHEEL_R, -0.55))
 	# Bar light: a spot from the stem, forward and a little down. Off by day.
 	_headlight = SpotLight3D.new()
@@ -84,13 +87,13 @@ func _ready() -> void:
 	if not city:
 		_front_wheel = _wheel(Vector3(0.0, WHEEL_R, 0.62))
 		_bar(Vector3(0.0, WHEEL_R, -0.55), BB, 0.05, Palette.BIKE)                 # chainstay
-		_bar(BB, Vector3(0.0, 0.95, -0.12), 0.06, Palette.BIKE)                     # seat tube
-		_bar(Vector3(0.0, 0.95, -0.12), Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE) # top tube
+		_bar(BB, Vector3(0.0, 0.95 - drop, -0.12), 0.06, Palette.BIKE)                     # seat tube
+		_bar(Vector3(0.0, 0.95 - drop, -0.12), Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE) # top tube
 		_bar(BB, Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE)                        # down tube
 		_bar(Vector3(0.0, 1.0, 0.5), Vector3(0.0, WHEEL_R, 0.62), 0.05, Palette.BIKE) # fork
 		_bar(Vector3(0.0, 1.0, 0.5), BAR, 0.05, Palette.BIKE)                       # stem
 		_box(Vector3(0.0, 1.05, 0.56), Vector3(0.62, 0.04, 0.04), Palette.HELMET)   # handlebar
-		_box(Vector3(0.0, 1.0, -0.12), Vector3(0.14, 0.05, 0.26), Palette.HELMET)   # saddle
+		_box(Vector3(0.0, 1.0 - drop, -0.12), Vector3(0.14, 0.05, 0.26), Palette.HELMET)   # saddle
 	# Cranks and pedals are the game's on either bike, so they turn with the legs.
 	_crank_l = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
 	_crank_r = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
@@ -127,7 +130,7 @@ func _ready() -> void:
 ## tools/slim_bike.py into a frame and two wheels whose origins are their hubs.
 ## Drawn with the cel shader and its own colour textures, like the imported props.
 ## False if the model is missing (the fat bike is built instead).
-func _build_city_bike() -> bool:
+func _build_city_bike(drop: float) -> bool:
 	if not ResourceLoader.exists(CITY_BIKE):
 		return false
 	var scene := load(CITY_BIKE) as PackedScene
@@ -140,6 +143,9 @@ func _build_city_bike() -> bool:
 		root.free()
 		return false
 	root.name = "CityBike"
+	var frame := root.find_child("Frame", true, false) as MeshInstance3D
+	if frame and drop > 0.0:
+		frame.mesh = _lower_saddle(frame.mesh, drop)
 	add_child(root)
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
@@ -150,6 +156,36 @@ func _build_city_bike() -> bool:
 	_bar_at = CITY_BAR
 	_wheel_r = CITY_WHEEL_R
 	return true
+
+
+## How far this rider's saddle is slid down its post: riders sit at the same height
+## whatever they wear, so a rounder seat or thicker trousers need a lower saddle.
+func _saddle_drop() -> float:
+	if not CharacterLook.available():
+		return 0.0
+	var l := CharacterLook.sanitize(look)
+	var bottom := CharacterLook.part(str(l.parts.bottom.id))
+	return float(((bottom.get("bodies", {}) as Dictionary).get(l.body, {}) as Dictionary).get("saddle_down_m", 0.0))
+
+
+static var _lowered: Dictionary = {}   # cm -> the frame with its saddle that much lower
+
+## The city bike's frame with the saddle and the top of its post `drop` metres lower.
+static func _lower_saddle(mesh: Mesh, drop: float) -> Mesh:
+	var key := roundi(drop * 100.0)
+	if not _lowered.has(key):
+		var res := ArrayMesh.new()
+		for s in mesh.get_surface_count():
+			var arr := mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			for i in v.size():
+				if v[i].y > SADDLE_FROM.y and v[i].z < SADDLE_FROM.z:
+					v[i].y -= drop
+			arr[Mesh.ARRAY_VERTEX] = v
+			res.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			res.surface_set_material(s, mesh.surface_get_material(s))
+		_lowered[key] = res
+	return _lowered[key]
 
 
 static func _city_material(src: Material) -> ShaderMaterial:

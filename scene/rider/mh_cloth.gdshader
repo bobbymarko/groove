@@ -17,6 +17,8 @@ uniform float tuck = 0.02;
 uniform float roughness = 0.85;
 uniform float sheen = 0.35;      // the soft bright edge of fabric, 0 for leather and rubber
 uniform float layer_bias = 0.0;  // metres toward the camera: more for outer layers
+uniform float hip_bias = 0.0;    // the same near the hips, where a top hangs over the trousers and bends most
+uniform vec3 hips = vec3(0.0, -1000.0, 0.0);   // the pelvis now, in the skeleton's space (MhCharacter keeps it up to date)
 
 void vertex() {
 	int lo = int(round(UV2.x));
@@ -27,7 +29,8 @@ void vertex() {
 		VERTEX -= NORMAL * ((mask & 0x8000) != 0 ? -tuck : tuck);
 	}
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	view.xyz += normalize(-view.xyz) * layer_bias;
+	float bias = max(layer_bias, hip_bias * (1.0 - smoothstep(0.26, 0.36, distance(VERTEX, hips))));
+	view.xyz += normalize(-view.xyz) * bias;
 	POSITION = PROJECTION_MATRIX * view;
 }
 

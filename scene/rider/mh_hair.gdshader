@@ -9,7 +9,7 @@ render_mode cull_disabled, depth_prepass_alpha;
 // (depth prepass); its thin edges are then blended in, so the hairline and the tips
 // fade out softly instead of ending in a jagged cut.
 
-uniform sampler2D hair_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D hair_tex : filter_linear_mipmap_anisotropic;
 uniform sampler2D hair_normal : hint_normal, filter_linear_mipmap_anisotropic;
 uniform bool has_normal = false;
 uniform vec4 tint : source_color = vec4(0.3, 0.2, 0.12, 1.0);
@@ -18,7 +18,9 @@ uniform float normal_depth = 0.7;
 
 void fragment() {
 	vec4 t = texture(hair_tex, UV);
-	float g = clamp(t.r, 0.0, 1.0);          // strand brightness, 0..1
+	// Strand brightness, 0..1. Made linear here: a grey picture with transparency that is not
+	// VRAM compressed has no sRGB format, so source_color would leave it too bright.
+	float g = pow(clamp(t.r, 0.0, 1.0), 2.2);
 	float s = pow(g, strand_contrast);
 	// Gaps between strands are a darker shade of the hair; lit strands a lighter one.
 	vec3 dark = tint.rgb * 0.16;
