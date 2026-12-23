@@ -28,11 +28,6 @@ const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light s
 var _bb := BB                ## bottom bracket of the bike in use
 var _bar_at := BAR           ## handlebar of the bike in use (where the hands go)
 var _wheel_r := WHEEL_R      ## wheel radius of the bike in use (how fast the wheels turn)
-## The saddle the rider sits on: top height, rear end and nose (z), and its half
-## width at the back and the nose. The fat bike's is a box; the city bike's was
-## measured on the model. The skin and clothes squash onto it (MhCharacter.set_saddle).
-var _saddle := Vector3(1.025, -0.25, 0.01)
-var _saddle_half := Vector2(0.07, 0.07)
 
 var _front_wheel: MeshInstance3D
 var _rear_wheel: MeshInstance3D
@@ -154,8 +149,6 @@ func _build_city_bike() -> bool:
 	_bb = CITY_BB
 	_bar_at = CITY_BAR
 	_wheel_r = CITY_WHEEL_R
-	_saddle = Vector3(1.012, -0.33, -0.06)
-	_saddle_half = Vector2(0.058, 0.015)
 	return true
 
 
@@ -210,8 +203,6 @@ func _pose_mixamo() -> void:
 		var strike := sin(PI * clampf(_swing * 2.0, 0.0, 1.0)) * (1.0 if _swing < 0.5 else 0.0)
 		grip_nx = grip_nx.lerp(SWING_HIGH, wind).lerp(SWING_STRIKE, strike)
 	_mixamo.pose(Vector3(0.0, 1.0, -0.14), lean_amount, pedal_px, pedal_nx, _bar_at + Vector3(0.27, 0.0, 0.0) + grip_off, grip_nx)
-	if _mixamo.character:
-		_mixamo.character.set_saddle(self, _saddle.x, _saddle.y, _saddle.z, _saddle_half)
 	if _helmet:
 		var head_idx: int = _mixamo._bones.get("Head", -1)
 		if head_idx >= 0:

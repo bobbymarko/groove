@@ -21,6 +21,7 @@ var _child_dir: Dictionary = {}  ## bone -> unit direction to its child, in the 
 var _len: Dictionary = {}
 var _feet: Dictionary = {}       ## side -> {ankle, toe}: where the feet stand, skeleton space
 var _fingers: Array[int] = []
+var _finger_sign: Array[float] = []   ## the right hand mirrors the left: it curls the other way
 
 
 func _init(sk: Skeleton3D) -> void:
@@ -35,6 +36,7 @@ func _init(sk: Skeleton3D) -> void:
 				var i := sk.find_bone("%s_%02d%s" % [f, j, s])
 				if i >= 0:
 					_fingers.append(i)
+					_finger_sign.append(1.0 if s == "_l" else -1.0)
 	for pair in [["upperarm", "lowerarm"], ["lowerarm", "hand"], ["thigh", "calf"], ["calf", "foot"], ["foot", "ball"]]:
 		for s in ["_l", "_r"]:
 			var a: int = _b[pair[0] + s]
@@ -95,7 +97,7 @@ func apply(delta: float) -> void:
 	for i in _fingers.size():
 		var b := _fingers[i]
 		var rest_rot := skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
-		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(Vector3.BACK, [0.25, 0.35, 0.25][i % 3]))
+		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(Vector3.BACK, [0.25, 0.35, 0.25][i % 3] * _finger_sign[i]))
 
 
 ## Turn a bone by `by` (in skeleton space) about where it is.
