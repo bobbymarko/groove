@@ -722,16 +722,10 @@ func open_about() -> void:
 		p.show_about()
 
 
-## Character: what the rider looks like and which bike (CharacterPanel).
+## Character: what the rider looks like and which bike, full screen (CharacterEditor).
 func open_character() -> void:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	_side.header(v, "Character")
-	var p := CharacterPanel.new()
-	p.name = "CharacterPanel"
-	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(p)
-	_side.show_content(v)
+	if get_node_or_null("CharacterEditor") == null:
+		CharacterEditor.open(self)
 
 
 func open_devices() -> void:
