@@ -41,7 +41,9 @@ func build(new_look: Dictionary) -> bool:
 	var worn := 0
 	for slot: String in CharacterLook.SLOTS:
 		var id := str(look.parts[slot].id)
-		if id != "" and CharacterLook.part(id).has("bit"):
+		# Not under hair or a beard: the head never bends, and tucked skin there would
+		# leave a step across the forehead and cheeks where the hair ends.
+		if id != "" and CharacterLook.part(id).has("bit") and not slot in ["hair", "beard"]:
 			worn |= 1 << int(CharacterLook.part(id).bit)
 	var hair_color := CharacterLook.color_of(look, "hair", Color("3a2a1e"))
 	for mi: MeshInstance3D in skeleton.find_children("*", "MeshInstance3D", true, false):

@@ -59,40 +59,118 @@ def pores(size=512, seed=7):
     return normal_from_height(h, 3.0, wrap=True)
 
 
-def dehair(im, keep=0.18):
-    """Paints the dark hair a Smokeworks skin has on its scalp over with the skin around
-    it (keeping a faint shadow), so it never shows under lighter hair. MakeHuman UVs:
-    the head is the right part of the picture, face on its side."""
-    im = im.convert("RGB"); W, H = im.size
-    a = np.asarray(im).astype(np.float32) / 255.0
+def hair_mask(a):
+    """Where a Smokeworks skin has hair painted on its scalp, 0..1, the size of the picture.
+    MakeHuman UVs: the head is the right part of the picture, face on its side. The big
+    dark patch is the hair; near it, every darker-than-skin speck counts too (the wispy
+    hairline), but only as much as it is darker, so nothing else on the face is touched."""
+    H, W = a.shape[:2]
     lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
     x0 = int(W * 0.62)
     head = lum[:, x0:]
-    # skin brightness: a cheek patch
-    cheek = lum[int(H * .44):int(H * .52), int(W * .86):int(W * .92)]
-    ref = np.median(cheek)
-    dark = (head < ref * 0.55).astype(np.uint8) * 255
-    m = Image.fromarray(dark).resize((head.shape[1] // 2, H // 2), Image.BILINEAR)
-    m = m.filter(ImageFilter.MinFilter(21)).filter(ImageFilter.MaxFilter(31))    # big patches only
-    m = m.filter(ImageFilter.GaussianBlur(6)).resize((head.shape[1], H), Image.BILINEAR)
-    mask = np.asarray(m).astype(np.float32) / 255.0
-    mask = np.minimum(mask, np.clip((ref * 0.8 - head) / (ref * 0.4), 0, 1) * 0 + 1) * mask
-    # colour to fill with: skin around it, spread in with a masked blur
-    part = a[:, x0:]
-    good = (1.0 - (mask > 0.05)).astype(np.float32)
-    def blur(arr, r):
-        h, w = arr.shape    # blur by shrinking and growing again
-        small = Image.fromarray(arr.astype(np.float32), "F").resize((max(1, w // r), max(1, h // r)), Image.BOX)
-        return np.asarray(small.resize((w, h), Image.BILINEAR))
-    fill = np.zeros_like(part)
-    for r in (8, 32, 128):
-        g = blur(good, r)
-        f = np.stack([blur(part[..., c] * good, r) for c in range(3)], -1) / np.maximum(g, 1e-4)[..., None]
-        fill = np.where((fill.sum(-1) == 0)[..., None] & (g[..., None] > 0.05), f, fill)
-    fill = np.where(fill.sum(-1, keepdims=True) == 0, np.median(part[good > 0], 0), fill)
-    k = (mask * (1 - keep))[..., None]
-    a[:, x0:] = part * (1 - k) + fill * k
-    return Image.fromarray((a.clip(0, 1) * 255).astype(np.uint8))
+    ref = np.median(lum[int(H * .44):int(H * .52), int(W * .86):int(W * .92)])    # a cheek
+    hw, hh = head.shape[1], H
+    def img(arr): return Image.fromarray((arr.clip(0, 1) * 255).astype(np.uint8))
+    def arr(im): return np.asarray(im.resize((hw, hh), Image.BILINEAR)).astype(np.float32) / 255.0
+    s = max(1, H // 512)     # work at 512 for the big shapes
+    small = img(head < ref * 0.55).resize((hw // s, hh // s), Image.BILINEAR)
+    core = small.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(7))   # big patches only
+    zone = arr(core.filter(ImageFilter.MaxFilter(13)).filter(ImageFilter.GaussianBlur(3)))
+    core = arr(core.filter(ImageFilter.GaussianBlur(1.5)))
+    soft = np.asarray(img(head).filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255.0
+    dark = np.clip((ref * 0.97 - soft) / (ref * 0.18), 0, 1)
+    hm = np.maximum(core, dark * np.clip(zone * 1.5, 0, 1))
+    hm = np.asarray(img(hm).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255.0
+    m = np.zeros_like(lum)
+    m[:, x0:] = hm
+    return m
+
+
+GRAIN = [0, 0, 0, 0]    # y, x, size, picture size: the clean patch of the skin being worked on
+
+
+def find_grain(a, ref):
+    """A plain patch of face skin: no eye, brow, lip or nostril in it (all darker), even light."""
+    H, W = a.shape[:2]; n = H // 14
+    lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
+    best = None
+    for y in range(int(H * .2), int(H * .8) - n, n // 4):
+        for x in range(int(W * .66), W - n, n // 4):
+            b = lum[y:y + n, x:x + n]
+            if b.min() < ref * 0.8 or abs(b.mean() - ref) > ref * 0.1: continue
+            score = b.std() + abs(b[: n // 2].mean() - b[n // 2:].mean()) + abs(b[:, : n // 2].mean() - b[:, n // 2:].mean())
+            if best is None or score < best[0]: best = (score, y, x)
+    if best: GRAIN[:] = [best[1], best[2], n, H]
+
+
+def skin_grain(a, flat):
+    """Fine grain (pores, specks) like a clean patch of the face's, over the whole picture:
+    random noise with that patch's mix of fine and coarse detail, so a filled scalp has the
+    same texture as the face (no smooth smear) and no copied pattern repeats. flat is what
+    "no grain" is (0 for colour)."""
+    H, W = a.shape[:2]
+    if a.shape[0] == GRAIN[3]: src = a
+    else: src = np.asarray(Image.fromarray((a * 255).clip(0, 255).astype(np.uint8)).resize((GRAIN[3], GRAIN[3]), Image.LANCZOS)).astype(np.float32) / 255.0
+    n = GRAIN[2]; p = src[GRAIN[0]:GRAIN[0] + n, GRAIN[1]:GRAIN[1] + n]
+    p = p - p.mean((0, 1))
+    win = np.outer(np.hanning(n), np.hanning(n))[..., None]
+    spec = np.abs(np.fft.fft2(p * win, axes=(0, 1))) ** 2 / (win ** 2).sum()
+    k = np.hypot(*np.meshgrid(np.fft.fftfreq(n), np.fft.fftfreq(n)))
+    bins = np.linspace(0, 0.71, 40); idx = np.digitize(k, bins)
+    prof = np.stack([[spec[..., c][idx == i].mean() if (idx == i).any() else 0 for i in range(len(bins) + 1)] for c in range(3)], 1)
+    prof[: 3] = 0       # nothing broad: only grain (the fill gives the broad colour)
+    scale = GRAIN[3] / H     # this picture may be smaller than the colour picture
+    K = np.hypot(*np.meshgrid(np.fft.fftfreq(W), np.fft.fftfreq(H))) * scale
+    I = np.clip(np.digitize(K, bins), 0, len(bins))
+    rng = np.random.default_rng(3)
+    ph = np.fft.fft2(rng.standard_normal((H, W)))
+    out = np.stack([np.real(np.fft.ifft2(ph * np.sqrt(prof[I, c]))) for c in range(3)], -1)
+    return out.astype(np.float32) + flat
+
+def push_pull(a, w):
+    """Fills where the weight w is low with a smooth blend of the good colour around it."""
+    levels = [(a * w[..., None], w)]
+    while min(levels[-1][1].shape) > 2:
+        ca, cw = levels[-1]; h, wd = cw.shape
+        def down(x): return x[: h // 2 * 2, : wd // 2 * 2].reshape(h // 2, 2, wd // 2, 2, *x.shape[2:]).mean((1, 3))
+        levels.append((down(ca), down(cw)))
+    ca, cw = levels[-1]
+    col = ca / np.maximum(cw, 1e-6)[..., None]
+    for ca, cw in reversed(levels[:-1]):
+        h, wd = cw.shape
+        up = np.stack([np.asarray(Image.fromarray(col[..., c].astype(np.float32), "F").resize((wd, h), Image.BILINEAR))
+                       for c in range(col.shape[2])], -1)
+        k = np.clip(cw * 4.0, 0, 1)[..., None]
+        col = k * (ca / np.maximum(cw, 1e-6)[..., None]) + (1 - k) * up
+    return col
+
+
+MASKS = {}
+
+
+def dehair(im, key, mask=None):
+    """Paints the hair a Smokeworks map has on its scalp over with what is around it, so
+    it never shows under lighter hair or on the forehead. The skin's colour picture makes
+    the mask (kept under key); its bump and shine maps reuse it at their own size."""
+    a = np.asarray(im.convert("RGB")).astype(np.float32) / 255.0
+    H, W = a.shape[:2]
+    if mask is None:
+        mask = hair_mask(a); MASKS[key] = mask
+        lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
+        find_grain(a, np.median(lum[int(H * .44):int(H * .52), int(W * .86):int(W * .92)]))
+    m = np.asarray(Image.fromarray(mask.astype(np.float32), "F").resize((W, H), Image.BILINEAR)).clip(0, 1)
+    fill = push_pull(a, 1.0 - m) + (skin_grain(a, 0.0) * 0.8 if GRAIN[2] else 0.0)
+    out = a * (1 - m[..., None]) + fill * m[..., None]
+    return Image.fromarray((out.clip(0, 1) * 255).astype(np.uint8))
+
+
+def base_mask(name):
+    """The hair mask of the skin a _d or _orm picture belongs to (made from its colour picture)."""
+    key = name.rsplit("_", 1)[0] + ".jpg"
+    if key not in MASKS and key in jobs and jobs[key][0] and os.path.exists(jobs[key][0]):
+        im = Image.open(jobs[key][0]).convert("RGB").resize((2048, 2048), Image.LANCZOS)
+        dehair(im, key)
+    return MASKS.get(key)
 
 
 for name, (src, mode) in jobs.items():
@@ -113,13 +191,17 @@ for name, (src, mode) in jobs.items():
         im = normal_from_height(detail_height(im, 1024, 4.0), 5.0)
         im.save(dest, quality=92)
     elif mode == "skin_smoke":
-        im = dehair(im.convert("RGB").resize((2048, 2048), Image.LANCZOS))
+        im = dehair(im.convert("RGB").resize((2048, 2048), Image.LANCZOS), name)
         im.save(dest, quality=90)
     elif mode == "detail":     # a skin's own fine bumps (pores), kept sharp
         im = im.convert("RGB"); im.thumbnail((2048, 2048), Image.LANCZOS)
+        m = base_mask(name)
+        if m is not None: im = dehair(im, name, m)     # no hair strands left in the bumps
         im.save(dest, quality=92)
     elif mode == "orm":        # red: shadow in folds, green: roughness
         im = im.convert("RGB"); im.thumbnail((1024, 1024), Image.LANCZOS)
+        m = base_mask(name)
+        if m is not None: im = dehair(im, name, m)     # the scalp's shine like the forehead's
         im.save(dest, quality=90)
     elif mode == "normal":
         im = im.convert("RGB"); im.thumbnail((1024, 1024), Image.LANCZOS)
