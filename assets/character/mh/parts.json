@@ -135,11 +135,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_short_a.glb",
-     "tex": "textures/short02.png"
+     "tex": "textures/short02.png",
+     "normal": "textures/short02_n.jpg"
     },
     "female": {
      "file": "female/hair_short_a.glb",
-     "tex": "textures/short02.png"
+     "tex": "textures/short02.png",
+     "normal": "textures/short02_n.jpg"
     }
    }
   },
@@ -153,11 +155,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_short_b.glb",
-     "tex": "textures/short04.png"
+     "tex": "textures/short04.png",
+     "normal": "textures/short04_n.jpg"
     },
     "female": {
      "file": "female/hair_short_b.glb",
-     "tex": "textures/short04.png"
+     "tex": "textures/short04.png",
+     "normal": "textures/short04_n.jpg"
     }
    }
   },
@@ -171,11 +175,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_short_c.glb",
-     "tex": "textures/short01.png"
+     "tex": "textures/short01.png",
+     "normal": "textures/short01_n.jpg"
     },
     "female": {
      "file": "female/hair_short_c.glb",
-     "tex": "textures/short01.png"
+     "tex": "textures/short01.png",
+     "normal": "textures/short01_n.jpg"
     }
    }
   },
@@ -189,11 +195,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_crop.glb",
-     "tex": "textures/short03.png"
+     "tex": "textures/short03.png",
+     "normal": "textures/short03_n.jpg"
     },
     "female": {
      "file": "female/hair_crop.glb",
-     "tex": "textures/short03.png"
+     "tex": "textures/short03.png",
+     "normal": "textures/short03_n.jpg"
     }
    }
   },
@@ -207,11 +215,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_messy.glb",
-     "tex": "textures/cortu_short_messy_hair.png"
+     "tex": "textures/cortu_short_messy_hair.png",
+     "normal": "textures/cortu_short_messy_hair_n.jpg"
     },
     "female": {
      "file": "female/hair_messy.glb",
-     "tex": "textures/cortu_short_messy_hair.png"
+     "tex": "textures/cortu_short_messy_hair.png",
+     "normal": "textures/cortu_short_messy_hair_n.jpg"
     }
    }
   },
@@ -225,11 +235,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_afro.glb",
-     "tex": "textures/afro01.png"
+     "tex": "textures/afro01.png",
+     "normal": "textures/afro01_n.jpg"
     },
     "female": {
      "file": "female/hair_afro.glb",
-     "tex": "textures/afro01.png"
+     "tex": "textures/afro01.png",
+     "normal": "textures/afro01_n.jpg"
     }
    }
   },
@@ -243,11 +255,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_bob.glb",
-     "tex": "textures/toigo_blunt_bob.png"
+     "tex": "textures/toigo_blunt_bob.png",
+     "normal": "textures/toigo_blunt_bob_n.jpg"
     },
     "female": {
      "file": "female/hair_bob.glb",
-     "tex": "textures/toigo_blunt_bob.png"
+     "tex": "textures/toigo_blunt_bob.png",
+     "normal": "textures/toigo_blunt_bob_n.jpg"
     }
    }
   },
@@ -261,11 +275,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_ponytail.glb",
-     "tex": "textures/ponytail01.png"
+     "tex": "textures/ponytail01.png",
+     "normal": "textures/ponytail01_n.jpg"
     },
     "female": {
      "file": "female/hair_ponytail.glb",
-     "tex": "textures/ponytail01.png"
+     "tex": "textures/ponytail01.png",
+     "normal": "textures/ponytail01_n.jpg"
     }
    }
   },
@@ -279,11 +295,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_long.glb",
-     "tex": "textures/long01.png"
+     "tex": "textures/long01.png",
+     "normal": "textures/long01_n.jpg"
     },
     "female": {
      "file": "female/hair_long.glb",
-     "tex": "textures/long01.png"
+     "tex": "textures/long01.png",
+     "normal": "textures/long01_n.jpg"
     }
    }
   },
@@ -297,11 +315,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_braid.glb",
-     "tex": "textures/braid01.png"
+     "tex": "textures/braid01.png",
+     "normal": "textures/braid01_n.jpg"
     },
     "female": {
      "file": "female/hair_braid.glb",
-     "tex": "textures/braid01.png"
+     "tex": "textures/braid01.png",
+     "normal": "textures/braid01_n.jpg"
     }
    }
   },
@@ -315,11 +335,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_bun.glb",
-     "tex": "textures/rehmanpolanski_hair_bun_brown.png"
+     "tex": "textures/rehmanpolanski_hair_bun_brown.png",
+     "normal": "textures/rehmanpolanski_hair_bun_brown_n.jpg"
     },
     "female": {
      "file": "female/hair_bun.glb",
-     "tex": "textures/rehmanpolanski_hair_bun_brown.png"
+     "tex": "textures/rehmanpolanski_hair_bun_brown.png",
+     "normal": "textures/rehmanpolanski_hair_bun_brown_n.jpg"
     }
    }
   },
@@ -333,11 +355,13 @@
    "bodies": {
     "male": {
      "file": "male/hair_wavy.glb",
-     "tex": "textures/culturalibre_hair_05.png"
+     "tex": "textures/culturalibre_hair_05.png",
+     "normal": "textures/culturalibre_hair_05_n.jpg"
     },
     "female": {
      "file": "female/hair_wavy.glb",
-     "tex": "textures/culturalibre_hair_05.png"
+     "tex": "textures/culturalibre_hair_05.png",
+     "normal": "textures/culturalibre_hair_05_n.jpg"
     }
    }
   },
@@ -351,11 +375,13 @@
    "bodies": {
     "male": {
      "file": "male/beard_scruffy.glb",
-     "tex": "textures/wdg_scruffy_beard.png"
+     "tex": "textures/wdg_scruffy_beard.png",
+     "normal": "textures/wdg_scruffy_beard_n.jpg"
     },
     "female": {
      "file": "female/beard_scruffy.glb",
-     "tex": "textures/wdg_scruffy_beard.png"
+     "tex": "textures/wdg_scruffy_beard.png",
+     "normal": "textures/wdg_scruffy_beard_n.jpg"
     }
    }
   },
@@ -369,11 +395,13 @@
    "bodies": {
     "male": {
      "file": "male/beard_full.glb",
-     "tex": "textures/rehmanpolanski_beard_viking.png"
+     "tex": "textures/rehmanpolanski_beard_viking.png",
+     "normal": "textures/rehmanpolanski_beard_viking_n.jpg"
     },
     "female": {
      "file": "female/beard_full.glb",
-     "tex": "textures/rehmanpolanski_beard_viking.png"
+     "tex": "textures/rehmanpolanski_beard_viking.png",
+     "normal": "textures/rehmanpolanski_beard_viking_n.jpg"
     }
    }
   },
@@ -387,11 +415,13 @@
    "bodies": {
     "male": {
      "file": "male/beard_moustache.glb",
-     "tex": "textures/rehmanpolanski_moustache_viking.png"
+     "tex": "textures/rehmanpolanski_moustache_viking.png",
+     "normal": "textures/rehmanpolanski_moustache_viking_n.jpg"
     },
     "female": {
      "file": "female/beard_moustache.glb",
-     "tex": "textures/rehmanpolanski_moustache_viking.png"
+     "tex": "textures/rehmanpolanski_moustache_viking.png",
+     "normal": "textures/rehmanpolanski_moustache_viking_n.jpg"
     }
    }
   },

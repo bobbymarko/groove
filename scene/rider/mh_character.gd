@@ -8,6 +8,7 @@ extends Node3D
 
 const SKIN_SHADER := preload("res://scene/rider/mh_skin.gdshader")
 const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
+const HAIR_SHADER := preload("res://scene/rider/mh_hair.gdshader")
 ## Outer layers are drawn this many metres nearer the camera (mh_cloth.gdshader).
 const LAYER_BIAS := {"shoes": 0.004, "bottom": 0.006, "top": 0.02, "gloves": 0.012}
 ## How far a part's covered vertices tuck in: a waistband under a top sits
@@ -123,6 +124,19 @@ func _card_material(tex_path: String, color: Color, grey_tex: bool) -> StandardM
 	return m
 
 
+## Hair and beards: strands with their own light and shade (mh_hair.gdshader).
+func _hair_material(entry: Dictionary, color: Color) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = HAIR_SHADER
+	m.set_shader_parameter("hair_tex", _tex(entry.tex))
+	m.set_shader_parameter("tint", color)
+	var normal := str(entry.get("normal", ""))
+	if normal != "":
+		m.set_shader_parameter("hair_normal", _tex(normal))
+		m.set_shader_parameter("has_normal", true)
+	return m
+
+
 func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 	var entry: Dictionary = p.bodies[look.body]
 	var scene := load(CharacterLook.DIR + str(entry.file)) as PackedScene
@@ -131,7 +145,7 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 	var root := scene.instantiate()
 	var m: Material
 	if slot in ["hair", "beard"]:
-		m = _card_material(entry.tex, color, true)
+		m = _hair_material(entry, color)
 	elif slot == "glasses":
 		var g := StandardMaterial3D.new()
 		g.albedo_texture = _tex(entry.tex)

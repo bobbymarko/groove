@@ -370,6 +370,9 @@ def main():
                 own = normal_of(mhmat_of(folder, s))
                 nname = "%s_n.jpg" % s
                 texjobs[nname] = (own, "normal") if own else (tex, "normal_from")
+            elif kind in ("hair", "beard"):    # a bump for every strand
+                nname = "%s_n.jpg" % s
+                texjobs[nname] = (tex, "hair_normal")
             meta = part_meta.setdefault(pid, {"id": pid, "kind": kind, "name": pname, "color": colour, "license": "CC0",
                                               "author": author_of(folder, s), "bodies": {}})
             if pid in COVER_PARTS:

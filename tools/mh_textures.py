@@ -106,6 +106,9 @@ for name, (src, mode) in jobs.items():
     if mode == "skin_normal":
         im = normal_from_height(detail_height(im, 1024, 3.0), 6.0)
         im.save(dest, quality=92)
+    elif mode == "hair_normal":     # strands as ridges: fine detail only, strong
+        im = normal_from_height(detail_height(im.convert("RGB"), 1024, 2.5), 9.0)
+        im.save(dest, quality=92)
     elif mode == "normal_from":
         im = normal_from_height(detail_height(im, 1024, 4.0), 5.0)
         im.save(dest, quality=92)
