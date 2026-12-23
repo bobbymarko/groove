@@ -59,6 +59,42 @@ def pores(size=512, seed=7):
     return normal_from_height(h, 3.0, wrap=True)
 
 
+def dehair(im, keep=0.18):
+    """Paints the dark hair a Smokeworks skin has on its scalp over with the skin around
+    it (keeping a faint shadow), so it never shows under lighter hair. MakeHuman UVs:
+    the head is the right part of the picture, face on its side."""
+    im = im.convert("RGB"); W, H = im.size
+    a = np.asarray(im).astype(np.float32) / 255.0
+    lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
+    x0 = int(W * 0.62)
+    head = lum[:, x0:]
+    # skin brightness: a cheek patch
+    cheek = lum[int(H * .44):int(H * .52), int(W * .86):int(W * .92)]
+    ref = np.median(cheek)
+    dark = (head < ref * 0.55).astype(np.uint8) * 255
+    m = Image.fromarray(dark).resize((head.shape[1] // 2, H // 2), Image.BILINEAR)
+    m = m.filter(ImageFilter.MinFilter(21)).filter(ImageFilter.MaxFilter(31))    # big patches only
+    m = m.filter(ImageFilter.GaussianBlur(6)).resize((head.shape[1], H), Image.BILINEAR)
+    mask = np.asarray(m).astype(np.float32) / 255.0
+    mask = np.minimum(mask, np.clip((ref * 0.8 - head) / (ref * 0.4), 0, 1) * 0 + 1) * mask
+    # colour to fill with: skin around it, spread in with a masked blur
+    part = a[:, x0:]
+    good = (1.0 - (mask > 0.05)).astype(np.float32)
+    def blur(arr, r):
+        h, w = arr.shape    # blur by shrinking and growing again
+        small = Image.fromarray(arr.astype(np.float32), "F").resize((max(1, w // r), max(1, h // r)), Image.BOX)
+        return np.asarray(small.resize((w, h), Image.BILINEAR))
+    fill = np.zeros_like(part)
+    for r in (8, 32, 128):
+        g = blur(good, r)
+        f = np.stack([blur(part[..., c] * good, r) for c in range(3)], -1) / np.maximum(g, 1e-4)[..., None]
+        fill = np.where((fill.sum(-1) == 0)[..., None] & (g[..., None] > 0.05), f, fill)
+    fill = np.where(fill.sum(-1, keepdims=True) == 0, np.median(part[good > 0], 0), fill)
+    k = (mask * (1 - keep))[..., None]
+    a[:, x0:] = part * (1 - k) + fill * k
+    return Image.fromarray((a.clip(0, 1) * 255).astype(np.uint8))
+
+
 for name, (src, mode) in jobs.items():
     dest = os.path.join(out, name)
     if mode == "pores":
@@ -73,6 +109,15 @@ for name, (src, mode) in jobs.items():
     elif mode == "normal_from":
         im = normal_from_height(detail_height(im, 1024, 4.0), 5.0)
         im.save(dest, quality=92)
+    elif mode == "skin_smoke":
+        im = dehair(im.convert("RGB").resize((2048, 2048), Image.LANCZOS))
+        im.save(dest, quality=90)
+    elif mode == "detail":     # a skin's own fine bumps (pores), kept sharp
+        im = im.convert("RGB"); im.thumbnail((2048, 2048), Image.LANCZOS)
+        im.save(dest, quality=92)
+    elif mode == "orm":        # red: shadow in folds, green: roughness
+        im = im.convert("RGB"); im.thumbnail((1024, 1024), Image.LANCZOS)
+        im.save(dest, quality=90)
     elif mode == "normal":
         im = im.convert("RGB"); im.thumbnail((1024, 1024), Image.LANCZOS)
         im.save(dest, quality=92)

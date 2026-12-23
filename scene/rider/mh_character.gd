@@ -64,10 +64,14 @@ func build(new_look: Dictionary) -> bool:
 func _dress_body(mi: MeshInstance3D, worn: int) -> void:
 	var skin_tex := ""
 	var skin_normal := ""
+	var skin_detail := ""
+	var skin_orm := ""
 	for s: Dictionary in CharacterLook.skins(look.body):
 		if s.id == look.skin:
 			skin_tex = s.tex
 			skin_normal = str(s.get("normal", ""))
+			skin_detail = str(s.get("detail", ""))
+			skin_orm = str(s.get("orm", ""))
 	var m := ShaderMaterial.new()
 	m.shader = SKIN_SHADER
 	m.set_shader_parameter("skin_tex", _tex(skin_tex))
@@ -75,6 +79,12 @@ func _dress_body(mi: MeshInstance3D, worn: int) -> void:
 	m.set_shader_parameter("pores", _tex(str(CharacterLook.catalog().face.get("pores", ""))))
 	if skin_normal == "":
 		m.set_shader_parameter("crease_strength", 0.0)
+	if skin_detail != "":     # the skin's own painted pores, in place of the tiled ones
+		m.set_shader_parameter("detail", _tex(skin_detail))
+		m.set_shader_parameter("has_detail", true)
+	if skin_orm != "":
+		m.set_shader_parameter("orm", _tex(skin_orm))
+		m.set_shader_parameter("has_orm", true)
 	m.set_shader_parameter("worn", worn)
 	mi.material_override = m
 

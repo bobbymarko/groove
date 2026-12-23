@@ -62,14 +62,37 @@ PARTS = [
     ("glasses_frames", "glasses", "Thick frames", "spamrakuen_tbm_glasses_frames_01", "clothes", "#111111"),
     ("glasses_shades", "glasses", "Shades", "frankyaye_glasses_library_male", "clothes", "#111111"),
 ]
+# A source "smoke:<Name>" is a 4K skin from Smokeworks' Skins Vol.0/Vol.1 (CC BY 4.0, by
+# Rashad Patterson, ZSTUDIOS), which fit MakeHuman's body. Unpack both packs into one
+# folder and set GROOVE_SMOKE_SKINS to it; without it the MakeHuman skin after "|" is used.
 SKINS = {
-    "male": [("light", "Light", "toigo_light_skin_male_freckles"), ("fair", "Fair", "young_caucasian_male"),
-             ("tan", "Tan", "young_asian_male"), ("brown", "Brown", "middleage_african_male"),
+    "male": [("light", "Light", "toigo_light_skin_male_freckles"), ("fair", "Fair", "smoke:Mike|young_caucasian_male"),
+             ("older", "Older", "smoke:dave|middleage_caucasian_male"),
+             ("tan", "Tan", "smoke:Hwang|young_asian_male"), ("brown", "Brown", "middleage_african_male"),
              ("dark", "Dark", "young_african_male")],
-    "female": [("light", "Light", "toigo_light_skin_female_freckles"), ("fair", "Fair", "young_caucasian_female"),
+    "female": [("light", "Light", "toigo_light_skin_female_freckles"), ("fair", "Fair", "smoke:Hannah|young_caucasian_female"),
                ("tan", "Tan", "young_asian_female"), ("brown", "Brown", "middleage_african_female"),
-               ("dark", "Dark", "young_african_female")],
+               ("dark", "Dark", "smoke:tinasia|young_african_female")],
 }
+SMOKE = os.environ.get("GROOVE_SMOKE_SKINS", "")
+SMOKE_AUTHOR = "Rashad Patterson (ZSTUDIOS), https://rpatterson-zstudios.itch.io/ (based on his Skins Vol.0/Vol.1)"
+
+
+def smoke_maps(name):
+    """The colour, normal and occlusion/roughness PNGs of a Smokeworks skin, or None."""
+    if not SMOKE:
+        return None
+    found = {}
+    for root, _dirs, files in os.walk(SMOKE):
+        if os.path.basename(root) != "PNG":
+            continue
+        for f in files:
+            if ("_%s_" % name) not in f:
+                continue
+            for key, tag in (("color", "BaseColor"), ("normal", "Normal"), ("orm", "OcclusionRoughness")):
+                if tag in f:
+                    found[key] = os.path.join(root, f)
+    return found if len(found) == 3 else None
 EYES = [("brown", "Brown"), ("brownlight", "Hazel"), ("blue", "Blue"), ("green", "Green"), ("grey", "Grey")]
 EYE_SWATCH = {"brown": "#4a2e1c", "brownlight": "#8a6436", "blue": "#3f6fae", "green": "#4c7f4e", "grey": "#7d8792"}
 FACE = {"eyebrows": "eyebrow001", "eyelashes": "eyelashes01"}
@@ -298,15 +321,25 @@ def main():
         skin, co, nrm = body_vertices(body)
         mask = {}
         skins = []
+        ndest = "skin_%s_n.jpg" % body_id    # one per body: the skins share their UVs and creases
+        texjobs[ndest] = (tex_of(os.path.join(DATA, "skins", "young_caucasian_" + body_id, "young_caucasian_%s.mhmat" % body_id)),
+                          "skin_normal")      # wrinkles and creases, from a skin picture
         for sid, sname, src in SKINS[body_id]:
-            t = tex_of(os.path.join(DATA, "skins", src, src + ".mhmat"))
             dest = "skin_%s_%s.jpg" % (body_id, sid)
-            texjobs[dest] = (t, "skin")
-            ndest = "skin_%s_n.jpg" % body_id    # one per body: the skins share their UVs and creases
-            if sid == "fair":
-                texjobs[ndest] = (t, "skin_normal")   # wrinkles and creases, from the skin picture
-            skins.append({"id": sid, "name": sname, "tex": "textures/" + dest, "normal": "textures/" + ndest,
-                          "author": author_of("skins", src), "license": "CC0"})
+            entry = {"id": sid, "name": sname, "tex": "textures/" + dest, "normal": "textures/" + ndest}
+            smoke = smoke_maps(src.split("|")[0][6:]) if src.startswith("smoke:") else None
+            if smoke:
+                texjobs[dest] = (smoke["color"], "skin_smoke")
+                texjobs["skin_%s_%s_d.jpg" % (body_id, sid)] = (smoke["normal"], "detail")
+                texjobs["skin_%s_%s_orm.jpg" % (body_id, sid)] = (smoke["orm"], "orm")
+                entry.update({"detail": "textures/skin_%s_%s_d.jpg" % (body_id, sid),
+                              "orm": "textures/skin_%s_%s_orm.jpg" % (body_id, sid),
+                              "author": SMOKE_AUTHOR, "license": "CC BY 4.0"})
+            else:
+                mh = src.split("|")[-1]
+                texjobs[dest] = (tex_of(os.path.join(DATA, "skins", mh, mh + ".mhmat")), "skin")
+                entry.update({"author": author_of("skins", mh), "license": "CC0"})
+            skins.append(entry)
         zs = [co[i].z for i in skin]
         catalog["bodies"][body_id] = {"file": body_id + "/body.glb", "skins": skins,
                                       "height_m": round(max(zs) - min(zs), 3), "ground_m": round(-min(zs), 4)}
