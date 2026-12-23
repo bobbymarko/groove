@@ -157,6 +157,14 @@ static func unfinished_journals() -> Array[String]:
 
 
 ## Read a journal back: {meta, samples, end?}. Tolerates a truncated last line.
+## When a ride started, as the rider's own clock showed it: "2026-12-20 20:43".
+## Unix time counts from UTC, and Time turns it into a date and hour at UTC, so
+## the time zone's offset (minutes; this computer's by default) goes on first.
+static func started_text(unix: int, bias_minutes: Variant = null) -> String:
+	var bias: int = Time.get_time_zone_from_system().bias if bias_minutes == null else int(bias_minutes)
+	return Time.get_datetime_string_from_unix_time(unix + bias * 60, true).left(16)
+
+
 static func load_journal(path: String) -> Dictionary:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:

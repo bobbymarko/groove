@@ -56,7 +56,7 @@ static func _row(list: Control, r: Dictionary, sheet: SideSheet) -> void:
 
 
 static func _when(r: Dictionary) -> String:
-	return Time.get_datetime_string_from_unix_time(int(r.meta.get("started_at", 0)), true).left(16).replace(" ", "   ")
+	return RideRecorder.started_text(int(r.meta.get("started_at", 0))).replace(" ", "   ")
 
 
 ## One ride's details in the sheet.
