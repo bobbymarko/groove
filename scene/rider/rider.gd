@@ -202,9 +202,7 @@ func animate(cadence_rpm: float, speed_mps: float, delta: float) -> void:
 	_swing = move_toward(_swing, 0.0, delta * 2.0)
 	var standing := cadence_rpm < 5.0 and speed_mps < 0.3
 	_stopped = move_toward(_stopped, 1.0 if standing else 0.0, delta * 2.5)
-	var wheel_delta := speed_mps / _wheel_r * delta
-	_front_wheel.rotate_x(-wheel_delta)
-	_rear_wheel.rotate_x(-wheel_delta)
+	_roll_wheels(speed_mps * delta)
 	if _mixamo:
 		_update_cranks()
 		_pose_mixamo()
@@ -212,6 +210,12 @@ func animate(cadence_rpm: float, speed_mps: float, delta: float) -> void:
 		_update_legs()
 	# Rider and bike lean together so hands stay on the grips through turns.
 	rotation.z = lerpf(rotation.z, -lean, clampf(delta * 3.0, 0.0, 1.0))
+
+
+## Turn the wheels for `metres` ridden: forward is +Z, so the tops go that way.
+func _roll_wheels(metres: float) -> void:
+	_front_wheel.rotate_x(metres / _wheel_r)
+	_rear_wheel.rotate_x(metres / _wheel_r)
 
 
 ## Pedal position relative to the bottom bracket: angle 0 is top dead centre and
