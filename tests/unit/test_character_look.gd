@@ -75,5 +75,11 @@ func test_mod_bike_needs_the_mod() -> void:
 	look.bike = id
 	assert_eq(CharacterLook.sanitize(look).bike, id, "installed: kept")
 	assert_true(CharacterLook.bikes().any(func(b: Dictionary) -> bool: return b.id == id), "listed with the bikes")
+	assert_eq(CharacterLook.bike_to_build(look), id, "installed: ridden")
 	CharacterLook.unregister_mod("test-mod")
-	assert_eq(CharacterLook.sanitize(look).bike, CharacterLook.DEFAULT_BIKE, "not installed: the default bike")
+	assert_eq(CharacterLook.sanitize(look).bike, id, "not installed (yet): still saved, so a mod that loads later finds it")
+	assert_eq(CharacterLook.bike_to_build(look), CharacterLook.DEFAULT_BIKE, "not installed: the default bike is ridden")
+	look.bike = "../../etc/passwd"
+	assert_eq(CharacterLook.sanitize(look).bike, CharacterLook.DEFAULT_BIKE, "junk is not a mod's id")
+	look.bike = "dragon"
+	assert_eq(CharacterLook.sanitize(look).bike, CharacterLook.DEFAULT_BIKE, "an unknown game bike is the default")

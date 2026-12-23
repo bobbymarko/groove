@@ -101,6 +101,23 @@ static func unregister_mod(mod_id: String) -> void:
 			mod_bikes.erase(id)
 
 
+## "<mod id>/<name>", as register_mod_bike makes them: short, one slash, no odd characters.
+static func is_mod_bike_id(id: String) -> bool:
+	if id.length() > 80 or id.count("/") != 1 or id.begins_with("/") or id.ends_with("/"):
+		return false
+	for ch in id:
+		if not (ch.is_valid_ascii_identifier() or ch.is_valid_int() or ch in "/-_."):
+			return false
+	return true
+
+
+## The bike a rider actually gets for a look: its own, or the default when
+## that is a mod's bike that is not installed here.
+static func bike_to_build(look: Dictionary) -> String:
+	var id := str(look.get("bike", DEFAULT_BIKE))
+	return id if _has_id(bikes(), id) else DEFAULT_BIKE
+
+
 static func default_look() -> Dictionary:
 	var look := {"v": VERSION, "body": "male", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "parts": {}}
 	var defaults := {"hair": "hair_short_a", "beard": "", "top": "top_tshirt", "bottom": "bottom_shorts",
@@ -128,7 +145,10 @@ static func sanitize(raw: Variant) -> Dictionary:
 	var eye := str(r.get("eyes", d.eyes))
 	d.eyes = eye if _has_id(eyes(), eye) else d.eyes
 	var bike := str(r.get("bike", d.bike))
-	d.bike = bike if _has_id(bikes(), bike) else DEFAULT_BIKE
+	# A mod's bike is kept even when the mod is not here (yet): mods register
+	# after the settings load, and a look from another rider names theirs.
+	# Building falls back instead (bike_to_build).
+	d.bike = bike if _has_id(bikes(), bike) or is_mod_bike_id(bike) else DEFAULT_BIKE
 	var rp: Variant = r.get("parts", {})
 	for slot: String in SLOTS:
 		var want: Variant = rp.get(slot, null) if rp is Dictionary else null
