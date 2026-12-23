@@ -20,6 +20,8 @@ const TIERS := ["low", "medium", "high"]
 ##  grass_pitch    tuft slot spacing multiplier (1.22 leaves two thirds of the tufts)
 ##  grass_reach    multiplier on where the middle and far grass rings end
 ##  grass_rings    how many of the grass rings are made (3 = all)
+##  blades         blades a tuft in each grass ring (the ones past RealGrass.BLADES narrow away before the ring ends)
+##  blade_width    blade width multiplier (fewer blades, each a little broader)
 ##  under_density  share of the undergrowth that is planted (ferns, herbs, saplings, deadwood, stones)
 ##  under_reach    multiplier on how far off the low undergrowth is drawn (RealFlora.UNDER_FAR)
 ##  shadow_splits  sun shadow cascades (Godot has 2 or 4); shadow_dist their reach in metres; shadow_atlas map size
@@ -30,6 +32,7 @@ const TABLE := {
 	"low": {
 		"scale_max": 0.5, "scale_max_pc": 0.75, "range_mult": 0.7, "forest_density": 0.5, "forest_reach": 0.7,
 		"grass_pitch": 1.25, "grass_reach": 1.25, "grass_rings": 2,
+		"blades": [6, 5, 5], "blade_width": 1.6,
 		"under_density": 0.4, "under_reach": 0.7,
 		"shadow_splits": 2, "shadow_dist": 70.0, "shadow_atlas": 2048,
 		"split_1": 0.2, "split_2": 0.5, "split_3": 0.8,
@@ -38,14 +41,16 @@ const TABLE := {
 	"medium": {
 		"scale_max": 0.59, "scale_max_pc": 1.0, "range_mult": 0.85, "forest_density": 0.67, "forest_reach": 0.85,
 		"grass_pitch": 1.22, "grass_reach": 0.85, "grass_rings": 3,
+		"blades": [10, 6, 5], "blade_width": 1.25,
 		"under_density": 0.7, "under_reach": 0.85,
 		"shadow_splits": 4, "shadow_dist": 110.0, "shadow_atlas": 4096,
 		"split_1": 0.07, "split_2": 0.2, "split_3": 0.5,
 		"ssao": true, "vfog": true, "ssr": true, "cloud_steps": 48,
 	},
 	"high": {
-		"scale_max": 0.67, "scale_max_pc": 1.0, "range_mult": 1.0, "forest_density": 1.0, "forest_reach": 1.0,
+		"scale_max": 0.77, "scale_max_pc": 1.0, "range_mult": 1.0, "forest_density": 1.0, "forest_reach": 1.0,
 		"grass_pitch": 1.0, "grass_reach": 1.0, "grass_rings": 3,
+		"blades": [15, 11, 5], "blade_width": 1.0,
 		"under_density": 1.0, "under_reach": 1.0,
 		"shadow_splits": 4, "shadow_dist": 140.0, "shadow_atlas": 4096,
 		"split_1": 0.06, "split_2": 0.18, "split_3": 0.45,
@@ -98,9 +103,9 @@ static func scale_max() -> float:
 
 
 ## Where a ride's render scale starts before the governor has measured anything:
-## half on macOS (MetalFX hides it), two thirds elsewhere (FSR 1 at half is blurry).
+## two thirds (half smears leaves and grass into brush strokes, on MetalFX too), or the tier's ceiling.
 static func scale_start() -> float:
-	return minf(0.5 if OS.get_name() == "macOS" else 0.67, scale_max())
+	return minf(0.67, scale_max())
 
 
 ## The default tier for a GPU name (first run): Apple M-series Pro, Max or Ultra
@@ -121,6 +126,9 @@ static func grass_rings(base: Array) -> Array:
 	for r in mini(n, base.size()):
 		var ring: Dictionary = (base[r] as Dictionary).duplicate()
 		ring["pitch"] = float(ring.pitch) * pitch
+		ring["blades"] = int((get_value("blades") as Array)[r])
+		if r < 2:
+			ring["width"] = float(ring.width) * float(get_value("blade_width"))
 		if r >= 1:
 			ring["out"] = float(ring.out) * reach
 		out.append(ring)

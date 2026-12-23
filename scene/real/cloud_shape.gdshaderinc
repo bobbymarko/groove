@@ -39,7 +39,11 @@ vec4 profile(float type) {
 }
 
 float cloud_base(vec3 W, float h, vec2 wt, float lod) {
-	if (wt.x <= 0.001 || h < 0.0 || h > 1.0) return 0.0;
+	if (wt.x <= 0.03 || h < 0.0 || h > 1.0) return 0.0;
+	// A cloud is a dome, not a slab: where its cell is weak (the rim) it tops
+	// out low, so the sides lean in and the middle towers.
+	h /= mix(0.22, 1.0, smoothstep(0.0, 0.9, wt.x));
+	if (h > 1.0) return 0.0;
 	vec3 p = W - wind + wind_dir * h * 0.6;
 	vec4 n = textureLod(shape_tex, p / SHAPE_SCALE, lod);
 	float fbm = dot(n.gba, vec3(0.625, 0.25, 0.125));
@@ -47,7 +51,7 @@ float cloud_base(vec3 W, float h, vec2 wt, float lod) {
 	vec4 g = profile(wt.y);
 	base *= smoothstep(g.x, g.y, h) * (1.0 - smoothstep(g.z, g.w, h));
 	float hn = sat((h - g.y) / max(g.w - g.y, 1e-3));
-	float cov = wt.x * mix(1.0, 0.5, hn * hn);
+	float cov = wt.x * mix(1.0, 0.42, hn);
 	base = remap(base, 1.0 - cov, 1.0, 0.0, 1.0) * cov;
 	return sat(base);
 }

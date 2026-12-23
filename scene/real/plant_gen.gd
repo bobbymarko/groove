@@ -20,7 +20,7 @@ extends RefCounted
 
 ## The leaf atlas: 4 x 6 square cells.
 const ATLAS_COLS := 4
-const ATLAS_ROWS := 6
+const ATLAS_ROWS := 7
 const LEAF_A := 0        ## broadleaf clusters, three arrangements
 const LEAF_B := 1
 const LEAF_C := 2
@@ -45,6 +45,8 @@ const SEED_A := 20       ## dry stalks with their seed heads, from the side
 const THORN_A := 21      ## a tangle of thorny twigs with a few small leaves
 const HERB_C := 22       ## a low leafy herb from the side (dock, nettle, bilberry: broad leaves, no flowers)
 const PALM_A := 23       ## a coconut palm's frond from above
+const BLOSSOM_A := 24    ## twigs thick with small five-petalled flowers (cherry, hawthorn), a few young leaves
+const BLOSSOM_B := 25
 ## The photographed leaves (assets/textures/leaves, tools/cut_leaves.gd), in
 ## its order: a cell's leaves are drawn from one of these (atlas_cells).
 const PHOTO_HEART := 0   ## broad, heart-shaped (lilac), long stalks
@@ -408,7 +410,7 @@ const FAR_WOOD := Color(0.87, 0.93, 0.96)
 const FAR_NEEDLES := 0.12        ## how much darker a far spruce's boughs are drawn
 const FAR_LEAVES := 0.07         ## and a far broadleaf's cards
 
-static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, needle := Color(0.06, 0.14, 0.07), lod := 0) -> ArrayMesh:
+static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, needle := Color(0.06, 0.14, 0.07), lod := 0, snow := false) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var leaf := _cards()
@@ -444,12 +446,13 @@ static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, need
 		wr.seed = seed_value * 7919 + w
 		var count := wr.randi_range(4, 6)
 		spin += rng.randf_range(0.4, 1.2)
-		var gap := rng.randf_range(0.42, 0.62) * (0.75 + 0.5 * (1.0 - u))
+		# (close enough that the whorls close into one ragged cone, not a stack of plates)
+		var gap := rng.randf_range(0.42, 0.62) * (0.75 + 0.5 * (1.0 - u)) * 0.7
 		for j in count:
 			var ang := spin + TAU * float(j) / float(count) + wr.randf_range(-0.4, 0.4)
 			var yb := minf(y + wr.randf_range(-0.45, 0.45) * gap, H - 0.8)
 			var dir := Vector3(cos(ang), 0.0, sin(ang))
-			var L := reach * wr.randf_range(0.72, 1.12) + 0.4
+			var L := reach * wr.randf_range(0.62, 1.15) + 0.35
 			if wr.randf() < 0.14:
 				L *= 1.25          # the odd long bough breaks the cone's outline
 			var axis := Vector3(0.0, yb, 0.0) + lean * (yb / H) * (yb / H)
@@ -458,7 +461,7 @@ static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, need
 			# the next. The shadow caster makes do with a few broad boughs of
 			# every third whorl (and the core).
 			var keep := lod < 2 or (w % 3 == 0 and j % 2 == 0)
-			_bough(leaf, wr, axis, dir, L * (1.1 if lod == 2 else 1.0), needle, u, lod, gap * (2.3 if lod == 2 else 1.0), keep)
+			_bough(leaf, wr, axis, dir, L * (1.1 if lod == 2 else 1.0), needle, u, lod, gap * (2.3 if lod == 2 else 1.0), keep, snow)
 		if lod == 0 and u < 0.85:
 			# Close up, shorter boughs between the whorls fill the inside, so the eye
 			# meets needles, not a bare pole, when it looks in under the big boughs.
@@ -534,17 +537,17 @@ static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, need
 ## short inner bough (the tent alone). Every die is thrown whether or not the
 ## bough is drawn, so each version of a tree throws the same ones.
 static func _bough(leaf: Builder, rng: RandomNumberGenerator, origin: Vector3, dir: Vector3, L: float, needle: Color,
-		u: float, lod: int, gap: float, draw: bool) -> void:
+		u: float, lod: int, gap: float, draw: bool, snow := false) -> void:
 	var side := dir.cross(Vector3.UP).normalized()
 	# Low boughs slope well down, the young ones near the top reach out and up.
-	var rise := lerpf(-0.55, 0.3, u) + rng.randf_range(-0.1, 0.1)
+	var rise := lerpf(-0.5, 0.42, u) + rng.randf_range(-0.2, 0.2)
 	var droop := rng.randf_range(0.7, 1.3) * lerpf(0.36, 0.1, u) * L
 	var upturn := rng.randf_range(0.12, 0.3) * L
 	var roll := rng.randf_range(-0.2, 0.2)
 	var col := _col(needle, rng, 0.14, 1.0)
 	var cell := SPRUCE_A if rng.randf() < 0.5 else SPRUCE_B
 	var hang_cell := HANG_A if rng.randf() < 0.5 else HANG_B
-	var hang := rng.randf_range(0.4, 0.6) * L
+	var hang := rng.randf_range(0.24, 0.42) * L
 	var at: Array[float] = [rng.randf_range(0.22, 0.4), rng.randf_range(0.3, 0.5)]
 	var turn: Array[float] = [rng.randf_range(0.55, 0.9), rng.randf_range(0.55, 0.9)]
 	var len: Array[float] = [rng.randf_range(0.48, 0.68), rng.randf_range(0.48, 0.68)]
@@ -558,8 +561,13 @@ static func _bough(leaf: Builder, rng: RandomNumberGenerator, origin: Vector3, d
 	var line := func(k: float) -> Vector3:
 		var sag := droop * (0.25 * k + 0.75 * k * k) - upturn * k * k * k * 0.6   # sags, then flicks up a little at the tip
 		return origin + dir * L * k + Vector3.UP * (rise * L * k - sag)
+	if snow and lod != 2 and L > 0.5:
+		var load := PackedVector3Array()
+		for i in 7:
+			load.append(line.call(lerpf(0.3, 0.97, float(i) / 6.0)))
+		_snow_load(leaf, load, (side + Vector3.UP * roll).normalized(), minf(L * 0.13, 0.25), 0.41, lod == 1, hash(origin + dir * L))
 	if lod == 0 and L > LONG_BOUGH:
-		_bough_long(leaf, line, dir, L, col, cell, hang_cell, hang, roll, ao0, bend, gap)
+		_bough_long(leaf, line, dir, L, col, cell, hang_cell, hang, roll, ao0, bend, gap, snow)
 		return
 	var close := lod == 0 or lod == 3
 	var segs := 3 if lod == 0 else 2
@@ -607,6 +615,60 @@ static func _bough(leaf: Builder, rng: RandomNumberGenerator, origin: Vector3, d
 		ribbon(leaf, sp, ss, L * 0.2, 0.0, SPRUCE_B if cell == SPRUCE_A else SPRUCE_A, col.darkened(0.06), ao1, 1.0, bend, 0.3, 1.0)
 
 
+## Snow lying along a bough: a soft mound over its middle, broken into lumps of
+## uneven length with bare needles between, thick where the bough is broad and
+## thin at its ends. `pts` the bough's line, `side` across it, `hw` half its
+## width, `slope` how fast the needles under it fall away to the sides. UV.x -2
+## marks it for real_leaf, and COLOR.a is 0 at its rim, where it frays. It throws its own dice (`seed_value`), so the tree's
+## other versions keep theirs; `cheap`: the middle version's, fewer corners.
+static func _snow_load(b: Builder, pts: PackedVector3Array, side: Vector3, hw: float, slope: float, cheap: bool, seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var at := rng.randf_range(0.0, 0.12)
+	var last := float(pts.size() - 1)
+	while at < 0.86:
+		var stop := minf(at + rng.randf_range(0.28, 0.55), 1.0)
+		var w := hw * rng.randf_range(0.7, 1.15) * lerpf(1.0, 0.65, at)
+		var thick := minf(w * rng.randf_range(0.45, 0.75), 0.13)
+		var shift := rng.randf_range(-0.25, 0.25) * hw
+		var rows := 4 if cheap else 5
+		var across := 3 if cheap else 5
+		# Snow slides off where the bough hangs too steeply (or is turned on its side).
+		var m0 := mini(int((at + stop) * 0.5 * last), pts.size() - 2)
+		var fall := (pts[m0 + 1] - pts[m0]).normalized()
+		if absf(side.cross(fall).normalized().y) < 0.72:
+			at = stop
+			continue
+		var first := b.v.size()
+		for i in rows:
+			var k := float(i) / float(rows - 1)
+			var t := lerpf(at, stop, k) * last
+			var i0 := mini(int(t), pts.size() - 2)
+			var tg := (pts[i0 + 1] - pts[i0]).normalized()
+			var up := side.cross(tg).normalized()
+			if up.y < 0.0:
+				up = -up
+			var mid := pts[i0].lerp(pts[i0 + 1], t - float(i0)) + side * shift
+			# (blunt round ends: full width most of the way)
+			var full := pow(maxf(1.0 - pow(absf(k * 2.0 - 1.0), 3.0), 0.0), 0.6)
+			var lump := 1.0 if cheap else rng.randf_range(0.78, 1.15)
+			for j in across:
+				var x := float(j) / float(across - 1) * 2.0 - 1.0
+				var ww := w * full * lump
+				var lift := thick * full * lump * (1.0 - x * x) - absf(x * ww + shift) * slope - 0.015 * absf(x)
+				var nrm := (up + side * x * 0.85 + tg * (k * 2.0 - 1.0) * absf(k * 2.0 - 1.0) * 0.7).normalized()
+				var v := b.add(mid + side * x * ww + up * (lift + 0.012), nrm, Color(1.0, 1.0, 1.0, minf(1.0 - absf(x), full)), Vector2(-2.0, 0.0),
+						Vector2(maxf(mid.y, 0.0), t / last))
+				b.tg[v * 4] = side.x; b.tg[v * 4 + 1] = side.y; b.tg[v * 4 + 2] = side.z
+		for i in rows - 1:
+			for j in across - 1:
+				var p0 := first + i * across + j
+				var p1 := p0 + across
+				b.tri_facing(p0, p1, p0 + 1, Vector3.UP)
+				b.tri_facing(p0 + 1, p1, p1 + 1, Vector3.UP)
+		at = stop + rng.randf_range(0.04, 0.16)
+
+
 const LONG_BOUGH := 1.7          ## a bough longer than this is built of smaller pieces close up (metres)
 
 ## A long bough close up, as a real one grows: a bare woody axis out from the
@@ -618,7 +680,7 @@ const LONG_BOUGH := 1.7          ## a bough longer than this is built of smaller
 ## than about two metres across. `line`: the bough's line (0 trunk .. 1 tip).
 ## It throws its own dice (the far versions of the tree throw none of them).
 static func _bough_long(leaf: Builder, line: Callable, dir: Vector3, L: float, col: Color, cell: int, hang_cell: int,
-		hang: float, roll: float, ao0: float, bend: Vector3, gap: float) -> void:
+		hang: float, roll: float, ao0: float, bend: Vector3, gap: float, snow := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3(L, hang, roll))
 	var side := dir.cross(Vector3.UP).normalized()
@@ -653,6 +715,8 @@ static func _bough_long(leaf: Builder, line: Callable, dir: Vector3, L: float, c
 		var ss := (sdir.cross(Vector3.UP).normalized() + Vector3.UP * sgn * rng.randf_range(0.15, 0.75)).normalized()
 		ribbon(leaf, sp, ss, ls * rng.randf_range(0.3, 0.38), 0.0, other if s % 2 == 0 else cell, _col(col.darkened(0.05), rng, 0.08, 1.0),
 				lerpf(ao0, 1.0, k * 0.7), 1.0, bend, k, 1.0)
+		if snow and s % 3 != 2:
+			_snow_load(leaf, PackedVector3Array([sp[0].lerp(sp[1], 0.4), sp[1], sp[1].lerp(sp[2], 0.5), sp[2]]), ss, ls * 0.13, 0.1, true, hash(o))
 	# Curtains of hanging twigs under the axis.
 	var hb := (dir * 0.8 + Vector3.UP * 0.3).normalized()
 	var hung := clampi(int(ceil(L * 0.78 / 1.5)), 2, 3)
@@ -677,7 +741,7 @@ static func _bough_long(leaf: Builder, line: Callable, dir: Vector3, L: float, c
 
 ## A young spruce, 1 to 3.5 m: bushy, boughs to the ground, a long leader.
 ## lod 1 (far off): three crossed upright cards.
-static func young_spruce(seed_value: int, leaf_mat: Material, needle: Color, lod := 0) -> ArrayMesh:
+static func young_spruce(seed_value: int, leaf_mat: Material, needle: Color, lod := 0, snow := false) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var leaf := _cards()
@@ -712,7 +776,7 @@ static func young_spruce(seed_value: int, leaf_mat: Material, needle: Color, lod
 			# A young tree's boughs reach up and out (u past 1 is _bough's steepest
 			# rise and least droop); each a tent of needles, never a flat plate.
 			_bough(leaf, rng, Vector3(0.0, y + rng.randf_range(-0.4, 0.4) * gap, 0.0), Vector3(cos(ang), 0.0, sin(ang)), reach * rng.randf_range(0.85, 1.2),
-					needle, 1.05 + 0.3 * u, 3, 0.0, true)
+					needle, 1.05 + 0.3 * u, 3, 0.0, true, snow)
 		y += gap
 	var lc := _col(needle, rng, 0.1, 1.0)
 	for s in 2:
@@ -736,7 +800,8 @@ class Crown:
 	var birch := false
 	var bare := false
 	var cells: Array = [LEAF_A, LEAF_B, LEAF_C]
-	var card_size := 1.3
+	var card_size := 1.05
+	var blossom := false
 	var cards_per: Array = [6, 5, 3]   ## cards on a leafy branch, by its depth (0 the outer twigs)
 	var count := 0                     ## cards so far (lod 1 keeps every other, a little larger)
 
@@ -745,7 +810,7 @@ class Crown:
 ## limbs, branches recursing three levels, cards of leaf clusters around the
 ## outer branches (bare: sprays of twigs instead).
 static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, leaf_col: Color, bark_col: Color,
-		birch := false, bare := false, lod := 0) -> ArrayMesh:
+		birch := false, bare := false, lod := 0, blossom := false) -> ArrayMesh:
 	var t := Crown.new()
 	t.rng = RandomNumberGenerator.new()
 	t.rng.seed = seed_value
@@ -760,6 +825,9 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 		t.cells = [BIRCH_A, BIRCH_B]
 		t.card_size = 1.3
 		t.cards_per = [8, 6, 3]
+	t.blossom = blossom
+	if blossom:
+		t.cells = [BLOSSOM_A, BLOSSOM_B]
 	if bare:
 		t.cells = [TWIG_A, TWIG_B]
 		t.cards_per = [2, 1, 0]
@@ -783,6 +851,32 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 	t.crown_c = Vector3(0.0, fork + (H - fork) * 0.5, 0.0) + lean * 0.5
 	var limbs := rng.randi_range(2, 3) if birch else rng.randi_range(3, 4)
 	var spin := rng.randf() * TAU
+	if not birch:
+		# The trunk carries on up through the crown as a leader, limbs leaving it
+		# all the way: long level ones low down, short steep ones at the top. A
+		# crown grown from a single fork was a few separate lumps on bare poles.
+		var top := PackedVector3Array([pts[5]])
+		var top_r := PackedFloat32Array([radii[5]])
+		var rise := (H - fork) * 0.55
+		var dir := Vector3(lean.x * 0.25, 1.0, lean.z * 0.25).normalized()
+		for i in 4:
+			dir = (dir + Vector3(rng.randf_range(-0.16, 0.16), 0.0, rng.randf_range(-0.16, 0.16))).normalized()
+			top.append(top[i] + dir * rise * 0.25)
+			top_r.append(radii[5] * (1.0 - 0.17 * float(i + 1)))
+		first = t.wood.v.size()
+		tube(t.wood, top, top_r, 7 if lod == 0 else 4, t.bark_col, 0.5, 0.1, 0.0)
+		if lod > 0:
+			t.wood.mark_solid(first)
+		var n := rng.randi_range(6, 7)
+		for i in n:
+			var u := float(i) / float(n - 1)
+			var f := minf(u * 4.0, 3.999)
+			var o := top[int(f)].lerp(top[int(f) + 1], f - floorf(f))
+			var a := spin + 2.4 * float(i) + rng.randf_range(-0.35, 0.35)
+			var out := lerpf(1.35, 0.25, u) * rng.randf_range(0.85, 1.15)
+			_branch(t, o, Vector3(cos(a) * out, 1.0, sin(a) * out).normalized(), (H - fork) * lerpf(0.52, 0.32, u) * rng.randf_range(0.88, 1.12),
+					top_r[int(f)] * lerpf(0.62, 0.75, u), 3)
+		return _mesh(t.wood if lod == 0 else null, t.leaf, bark_mat, leaf_mat)
 	for i in limbs:
 		var a := spin + TAU * float(i) / float(limbs) + rng.randf_range(-0.3, 0.3)
 		var out := rng.randf_range(0.25, 0.5) if birch else rng.randf_range(0.5, 0.85)
@@ -807,7 +901,8 @@ static func _branch(t: Crown, start: Vector3, dir: Vector3, L: float, r: float, 
 		radii.append(r * (1.0 - 0.3 * float(i + 1) / float(segs)))
 	# The finest twigs are drawn in the cards; the shadow caster keeps only the limbs.
 	# (and the middle version of a tree in leaf, whose twigs its leaves hide)
-	if depth >= (1 if t.lod == 0 or (t.lod == 1 and t.bare) else 2):
+	# (close up a tree in leaf shows its last twigs too, among the sprays)
+	if depth >= (0 if t.lod == 0 and not t.bare and not t.birch else (1 if t.lod == 0 or (t.lod == 1 and t.bare) else 2)):
 		var sides: int = [3, 3, 4, 6][depth] if t.lod == 0 else maxi(depth + 1, 3)
 		var first := t.wood.v.size()
 		tube(t.wood, pts, radii, sides, t.bark_col, 0.5, 0.15 * float(3 - depth), 0.0)
@@ -847,7 +942,11 @@ static func _leaf_cards(t: Crown, twig: PackedVector3Array, depth: int) -> void:
 		var rnd2 := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 		var cell: int = t.cells[rng.randi() % t.cells.size()]
 		var col := _col(t.leaf_col, rng, 0.13, 1.0)
-		if rng.randf() < 0.12:
+		if t.blossom:
+			# One tree's flowers are one colour, a little lighter or darker (each channel on its own dice made confetti).
+			var g := lerpf(0.92, 1.08, clampf((col.r / t.leaf_col.r - 0.87) / 0.26, 0.0, 1.0))
+			col = Color(minf(t.leaf_col.r * g, 1.0), t.leaf_col.g * g, t.leaf_col.b * g, 1.0)
+		if rng.randf() < 0.12 and not t.blossom:
 			col = col.lerp(Color(col.r * 1.5 + 0.03, col.g * 1.35 + 0.02, col.b, 1.0), 0.5)    # the odd paler, sunnier spray
 		# A birch: airy masses of small leaves on the branches, and fine twigs
 		# hanging from their outer parts (more of them the further out the branch).
@@ -886,51 +985,74 @@ static func _leaf_cards(t: Crown, twig: PackedVector3Array, depth: int) -> void:
 
 # ---- small plants -----------------------------------------------------------------
 
-## A bush: stems from the ground, cards of leaves bunched over them (one surface).
+## A bush: stems from the ground, each forking into side twigs with a spray of
+## leaves at every end and a few along it (one surface), so the outline breaks
+## up into shoots of different heights with gaps and wood between them; big
+## cards bunched round the stems made a ball of a few huge leaves.
 ## form 0: a small upright bush; 1: a broad rounded shrub (hazel, willow), its
-## stems spreading. lod 1 (far off): no stems, half the cards, larger.
+## stems spreading. lod 1 (far off): no wood, half the sprays, larger; the same dice.
 static func bush(seed_value: int, leaf_mat: Material, leaf_col: Color, cells: Array = [LEAF_A, LEAF_B, LEAF_C], card_size := 0.85,
 		form := 0, lod := 0) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var b := _cards()
 	var H := rng.randf_range(0.7, 1.5) if form == 0 else rng.randf_range(1.4, 2.3)
-	var spread := 0.5 if form == 0 else rng.randf_range(0.85, 1.2)
-	var c := Vector3(0.0, H * 0.45, 0.0)
+	var spread := 0.55 if form == 0 else rng.randf_range(0.85, 1.2)
+	var c := Vector3(0.0, H * 0.4, 0.0)
+	var wood := Color(0.25, 0.2, 0.15)
+	var thick := 0.014 + 0.009 * H
 	var n := 0
-	for i in (rng.randi_range(4, 7) if form == 0 else rng.randi_range(8, 11)):
+	for i in (rng.randi_range(6, 8) if form == 0 else rng.randi_range(9, 12)):
 		var a := rng.randf() * TAU
-		var lean := spread * (1.0 if form == 0 else rng.randf_range(0.35, 1.0))
+		var lean := spread * rng.randf_range(0.25, 1.0)
 		var d := Vector3(cos(a) * lean, 1.0, sin(a) * lean).normalized()
-		var reach := H * (1.0 if form == 0 else rng.randf_range(0.8, 1.1))
-		# A shrub's stems bow outward and lift again at their ends.
-		var pts := PackedVector3Array([Vector3.ZERO, d * reach * 0.5 + Vector3(rng.randf_range(-0.1, 0.1), -0.08 * float(form) * lean, 0.0), d * reach + Vector3.UP * 0.12 * float(form) * lean])
+		var reach := H * rng.randf_range(0.6, 1.1)
+		# Its stems bow outward and lift again at their ends.
+		var pts := PackedVector3Array([d * 0.02 - Vector3.UP * 0.05, d * reach * 0.5 + Vector3(rng.randf_range(-0.1, 0.1), -0.08 * lean, rng.randf_range(-0.1, 0.1)) * H,
+				d * reach + Vector3.UP * 0.1 * lean])
 		if lod == 0:
 			var first := b.v.size()
-			tube(b, pts, PackedFloat32Array([0.025, 0.018, 0.008]) if form == 0 else PackedFloat32Array([0.035, 0.024, 0.01]), 3, Color(0.25, 0.2, 0.15), 0.4, 0.3)
+			tube(b, pts, PackedFloat32Array([thick, thick * 0.65, thick * 0.22]), 4, wood, 0.35, 0.3)
 			b.mark_solid(first)
-		for k in (3 if form == 0 else 4):
-			var s := card_size * (H / 1.1 if form == 0 else 1.1) * rng.randf_range(0.8, 1.25)
-			var p := pts[1].lerp(pts[2], rng.randf_range(0.0, 1.0)) + Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(-0.2, 0.15), rng.randf_range(-0.25, 0.25)) * s
-			var outward := (p - c).normalized()
-			var up := (d * 0.6 + outward * 0.5 + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.0, 0.5), rng.randf_range(-0.5, 0.5))).normalized()
-			var face := (outward * 0.6 + Vector3.UP * 0.6 + Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.4, 0.8), rng.randf_range(-0.8, 0.8))).normalized()
-			var cell: int = cells[rng.randi() % cells.size()]
-			var col := _col(leaf_col, rng, 0.15, 1.0)
-			n += 1
-			if lod > 0:
-				if n % 2 == 0:
-					continue
-				s *= 1.5
-			var right := up.cross(face)
-			if right.length() < 0.1:
-				right = up.cross(Vector3.RIGHT)
-			right = right.normalized() * s * 0.5
-			var o := p - up * s * 0.45
-			var aos := []
-			for cp: Vector3 in [o - right, o + right, o - right + up * s, o + right + up * s]:
-				aos.append(clampf(0.35 + 0.65 * (cp.y / H), 0.25, 1.0))
-			card(b, o, right, up * s, cell, col, aos, c, 1.0)
+		# Each stem's leaves have a tone of their own: young shoots yellower, old ones deep.
+		var own := _col(leaf_col, rng, 0.16, 1.0) * rng.randf_range(0.82, 1.12)
+		var twigs := 5 if form == 0 else 7
+		for t in twigs:
+			var k := lerpf(0.3, 1.0, (float(t) + rng.randf()) / float(twigs))
+			if t == twigs - 1:
+				k = 1.0
+			var o := (pts[0].lerp(pts[1], k * 2.0) if k < 0.5 else pts[1].lerp(pts[2], k * 2.0 - 1.0))
+			var td := (d * (1.2 if t == twigs - 1 else 0.5) + Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.05, 0.8), rng.randf_range(-1.0, 1.0))).normalized()
+			var tl := H * rng.randf_range(0.12, 0.28) * (1.25 - 0.5 * k)
+			var tip := o + td * tl
+			if lod == 0:
+				var first := b.v.size()
+				tube(b, PackedVector3Array([o, tip]), PackedFloat32Array([thick * 0.3, thick * 0.12]), 3, wood, 0.5, 0.6)
+				b.mark_solid(first)
+			for e in 2:
+				var s := card_size * (0.36 + 0.24 * H) * rng.randf_range(0.7, 1.15)
+				var p := o.lerp(tip, 1.0 if e == 0 else rng.randf_range(0.1, 0.7))
+				var outward := (p - c).normalized()
+				var up := (td + outward * 0.35 + Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.1, 0.5), rng.randf_range(-0.6, 0.6))).normalized()
+				var face := (outward * 0.7 + Vector3.UP * 0.5 + Vector3(rng.randf_range(-0.7, 0.7), rng.randf_range(-0.4, 0.7), rng.randf_range(-0.7, 0.7))).normalized()
+				var cell: int = cells[rng.randi() % cells.size()]
+				var col := _col(own, rng, 0.07, 1.0)
+				n += 1
+				if lod > 0:
+					if n % 2 == 0:
+						continue
+					s *= 1.45
+				var right := up.cross(face)
+				if right.length() < 0.1:
+					right = up.cross(Vector3.RIGHT)
+				right = right.normalized() * s * 0.5
+				var q := p - up * s * 0.3
+				var aos := []
+				for cp: Vector3 in [q - right, q + right, q - right + up * s, q + right + up * s]:
+					# Dark in its heart and at its foot, open at its shell.
+					var out := clampf((cp - c).length() / (H * 0.62), 0.0, 1.0)
+					aos.append(clampf((0.2 + 0.8 * out * out) * (0.55 + 0.45 * clampf(cp.y / (H * 0.6), 0.0, 1.0)), 0.12, 1.0))
+				card(b, q, right, up * s, cell, col, aos, c, 1.0)
 	return _mesh(null, b, null, leaf_mat)
 
 
@@ -1075,6 +1197,25 @@ static func herb(seed_value: int, leaf_mat: Material, cells: Array, H: float, st
 		var right := Vector3(cos(yaw), 0.0, sin(yaw)) * h * wide * 0.5
 		# Lit like the ground they stand on (bent normals nearly straight up), dark at the foot.
 		card(b, pos - Vector3.UP * 0.03, right, up, cells[rng.randi() % cells.size()], _col(col, rng, 0.08, 1.0), [foot, foot, 1.0, 1.0], pos - Vector3.UP * H * 3.0, 1.0)
+	return _mesh(null, b, null, leaf_mat)
+
+
+## A low leafy herb: small sprays leaning out of one root all round, the outer
+## ones lower, so it is a clump with a dark heart from any side (one big
+## upright card of leaves stood in the grass like a sign).
+static func leafy_herb(seed_value: int, leaf_mat: Material, cells: Array, H: float, sprays: int, col: Color) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var b := _cards()
+	var turn := rng.randf() * TAU
+	for i in sprays:
+		var a := turn + TAU * float(i) * 0.382 + rng.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(a), 0.0, sin(a))
+		var k := float(i) / float(sprays - 1)       # 0 the upright middle .. 1 the lowest outer ones
+		var up := (Vector3.UP + out * (0.15 + 0.85 * k) + Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(-0.15, 0.15))).normalized()
+		var h := H * lerpf(1.0, 0.62, k) * rng.randf_range(0.85, 1.12)
+		var right := (out.cross(Vector3.UP) + Vector3.UP * rng.randf_range(-0.25, 0.25)).normalized() * h * 0.36
+		card(b, out * H * 0.1 * k - Vector3.UP * 0.03, right, up * h, cells[i % cells.size()], _col(col, rng, 0.12, 1.0), [0.25, 0.25, 0.9, 0.9], Vector3.DOWN * H, 1.0)
 	return _mesh(null, b, null, leaf_mat)
 
 
@@ -1282,11 +1423,11 @@ static func atlas_cells() -> Array:
 					_photo = PHOTO_NARROW
 		match cell:
 			LEAF_A:
-				b = _cell_leaves(rng, 0.62, 0.1, 0.04, 2, 3)
+				b = _cell_leaves(rng, 0.62, 0.072, 0.029, 2, 4)
 			LEAF_B:
-				b = _cell_leaves(rng, 0.7, 0.09, 0.036, 2, 3)
+				b = _cell_leaves(rng, 0.7, 0.066, 0.026, 2, 4)
 			LEAF_C:
-				b = _cell_leaves(rng, 0.55, 0.11, 0.045, 2, 2)
+				b = _cell_leaves(rng, 0.55, 0.076, 0.031, 2, 3)
 			LEAF_SMALL:
 				b = _cell_leaves(rng, 0.6, 0.045, 0.016, 3, 3)
 			BIRCH_A, BIRCH_B:
@@ -1319,14 +1460,16 @@ static func atlas_cells() -> Array:
 				b = _cell_fireweed(rng)
 			HERB_C:
 				b = Builder.new()
-				for i in 5:
-					var d := Vector2(0.0, 1.0).rotated((float(i) - 2.0) * 0.3 + rng.randf_range(-0.1, 0.1))
-					_spray(b, rng, Vector2(rng.randf_range(-0.03, 0.03), 0.0), d, rng.randf_range(0.5, 0.85), 0, 0.17, 0.05, 0, 0.12)
+				for i in 7:
+					var d := Vector2(0.0, 1.0).rotated((float(i) - 3.0) * 0.22 + rng.randf_range(-0.1, 0.1))
+					_spray(b, rng, Vector2(rng.randf_range(-0.04, 0.04), 0.0), d, rng.randf_range(0.45, 0.88), 0, 0.09, 0.026, 0, 0.12)
 				_fit(b)
 			LITTER_A, LITTER_B:
 				b = _cell_litter(rng)
 			SEED_A:
 				b = _cell_seed(rng)
+			BLOSSOM_A, BLOSSOM_B:
+				b = _cell_blossom(rng)
 			THORN_A:
 				b = Builder.new()
 				for i in 3:
@@ -1429,8 +1572,8 @@ static func _leaf2(b: Builder, rng: RandomNumberGenerator, p: Vector2, dir: Vect
 	var nl := (n0 - Vector3(perp.x, perp.y, 0.0) * 0.4).normalized()
 	var nr := (n0 + Vector3(perp.x, perp.y, 0.0) * 0.4).normalized()
 	var z := rng.randf() * 0.08
-	var grey := rng.randf_range(0.66, 1.0) * (0.8 + 2.5 * z)
-	var a := _leaf_a(0.4 + 7.5 * z)
+	var grey := rng.randf_range(0.6, 1.0) * (0.72 + 3.5 * z)
+	var a := _leaf_a(0.15 + 10.6 * z)
 	var col := Color(grey * rng.randf_range(0.94, 1.05) * tone.r, grey * tone.g, grey * rng.randf_range(0.82, 1.0) * tone.b, a)
 	var rib := Color(minf(col.r * 1.12, 1.0), minf(col.g * 1.12, 1.0), col.b, a)
 	var edge := Color(col.r * 0.9, col.g * 0.92, col.b * 0.9, a)
@@ -1978,7 +2121,12 @@ static func _cell_litter(rng: RandomNumberGenerator) -> Builder:
 			var a := rng.randf() * TAU
 			var r := pow(rng.randf(), 0.8) * c.z
 			p = Vector2(clampf(c.x + cos(a) * r, -0.41, 0.41), clampf(c.y + sin(a) * r, 0.09, 0.91))
-		_leaf2(b, rng, p, Vector2.from_angle(rng.randf() * TAU), rng.randf_range(0.04, 0.068), rng.randf_range(0.015, 0.024), tones[rng.randi() % tones.size()])
+		# Three lobes from one stalk: a plain oval lying flat read as a coin.
+		var way := Vector2.from_angle(rng.randf() * TAU)
+		var L := rng.randf_range(0.034, 0.056)
+		var tone := tones[rng.randi() % tones.size()]
+		for lobe: float in [-0.85, 0.85, 0.0]:
+			_leaf2(b, rng, p, way.rotated(lobe + rng.randf_range(-0.15, 0.15)), L * (1.0 if lobe == 0.0 else 0.75), L * 0.24, tone)
 	return b
 
 
@@ -2010,6 +2158,47 @@ static func _cell_seed(rng: RandomNumberGenerator) -> Builder:
 	return b
 
 
+## Flowering twigs: bunches of small open flowers all along them. Petals are
+## near white (the card's colour tints them), the hearts yellow, the odd young leaf.
+static func _cell_blossom(rng: RandomNumberGenerator) -> Builder:
+	var b := Builder.new()
+	var twigs: Array = [[Vector2.ZERO, Vector2(0.0, 1.0), 0.8]]
+	for i in 8:
+		var s := 1.0 if i % 2 == 0 else -1.0
+		twigs.append([Vector2(0.0, 0.08 + 0.075 * float(i)), Vector2(0.0, 1.0).rotated(s * rng.randf_range(0.6, 1.1)), rng.randf_range(0.3, 0.5) * (1.1 - 0.06 * float(i))])
+	for tw: Array in twigs:
+		var pts := PackedVector2Array([tw[0]])
+		var d: Vector2 = tw[1]
+		for k in 4:
+			d = d.rotated(rng.randf_range(-0.14, 0.14))
+			pts.append(pts[k] + d * float(tw[2]) * 0.25)
+		_twig2(b, pts, 0.007, 0.003, -0.01, 0.7)
+		var n := int(float(tw[2]) / 0.03)
+		for i in n:
+			var f := (float(i) + 0.5) / float(n) * 4.0
+			var o := pts[int(f)].lerp(pts[mini(int(f) + 1, 4)], f - floorf(f))
+			if rng.randf() < 0.1:
+				_leaf2(b, rng, o, d.rotated(rng.randf_range(-1.2, 1.2)), 0.06, 0.014, Color(0.6, 0.72, 0.3))
+			for j in rng.randi_range(2, 4):
+				var c := o + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 0.034)
+				var z := rng.randf_range(0.0, 0.08)
+				var r := rng.randf_range(0.016, 0.023)
+				var turn := rng.randf() * TAU
+				var face := Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.3, 0.6), 1.0).normalized()
+				var g := rng.randf_range(0.86, 1.0) * (0.84 + 2.0 * z)
+				for k in 5:
+					var a := turn + TAU * float(k) / 5.0
+					var tip := c + Vector2.from_angle(a) * r
+					var l := c + Vector2.from_angle(a - 0.55) * r * 0.78
+					var q := c + Vector2.from_angle(a + 0.55) * r * 0.78
+					var col := Color(g, g * 0.97, g * 0.98, _leaf_a(0.45 + 6.5 * z))
+					_tri2(b, c, l, tip, z, col, face)
+					_tri2(b, c, tip, q, z, col, face)
+				_dot2(b, c, r * 0.24, z + 0.002, Color(0.95, 0.75, 0.35, _leaf_a(0.8)))
+	_fit(b)
+	return b
+
+
 ## The plain colour behind a cell in the atlas (its edges blur into it in the small copies).
 static func atlas_backdrop(cell: int) -> Color:
 	match cell:
@@ -2017,6 +2206,8 @@ static func atlas_backdrop(cell: int) -> Color:
 			return Color(0.3, 0.4, 0.2)
 		HERB_B:
 			return Color(0.3, 0.26, 0.2)
+		BLOSSOM_A, BLOSSOM_B:
+			return Color(0.88, 0.84, 0.84)
 	return Color(0.62, 0.62, 0.56)
 
 
@@ -2164,7 +2355,9 @@ static func ribbed_tube(b: Builder, pts: PackedVector3Array, radii: PackedFloat3
 			var n := (dir - side_dir * sin(float(ribs) * a) * rib_depth * float(ribs) * 0.35).normalized()
 			var c := col
 			c.a = 0.55 + 0.45 * (rib * 0.5 + 0.5)
-			b.add(pts[i] + dir * r, n, c, Vector2(a * radii[i], along), Vector2(maxf(pts[i].y, 0.0), 0.0))
+			# UV2.y: how many ribs round, plus 10 (real_cactus draws the pleats and spines
+			# from it at every distance; a tube without it has none).
+			b.add(pts[i] + dir * r, n, c, Vector2(a * radii[i], along), Vector2(maxf(pts[i].y, 0.0), 10.0 + float(ribs) * a / TAU))
 	for i in count - 1:
 		for s in sides:
 			var r0 := first + i * (sides + 1) + s
@@ -2197,7 +2390,7 @@ static func saguaro(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 	var b := Builder.new()
 	var H := rng.randf_range(5.0, 11.0)
 	var r := rng.randf_range(0.24, 0.34)
-	var col := Color(0.28, 0.35, 0.2)
+	var col := Color(0.17, 0.245, 0.12)
 	var lean := Vector3(rng.randf_range(-0.12, 0.12), 0.0, rng.randf_range(-0.12, 0.12))
 	var trunk := _column(Vector3(0, -0.3, 0), Vector3(0, H, 0) + lean, r, 10)
 	ribbed_tube(b, trunk[0], trunk[1], 28 if lod == 0 else 13, 13, 0.07 if lod == 0 else 0.0, col)
@@ -2237,7 +2430,7 @@ static func barrel(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 	var r := rng.randf_range(0.26, 0.38)
 	var tilt := Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(0.05, 0.2))
 	var col := _column(Vector3(0, -0.1, 0), Vector3(0, h, 0) + tilt, r, 4 if lod == 0 else 1)
-	ribbed_tube(b, col[0], col[1], 32 if lod == 0 else 9, 18, 0.11 if lod == 0 else 0.0, Color(0.3, 0.36, 0.2) if lod == 0 else Color(0.27, 0.325, 0.18))
+	ribbed_tube(b, col[0], col[1], 32 if lod == 0 else 9, 18, 0.11 if lod == 0 else 0.0, Color(0.2, 0.27, 0.125))
 	var top := Vector3(0, h + r * 0.85, 0) + tilt
 	for i in (9 if lod == 0 else 3):
 		var a := TAU * float(i) / (9.0 if lod == 0 else 3.0)
@@ -2276,7 +2469,7 @@ static func prickly_pear(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 		across = (across - dir * across.dot(dir)).normalized()
 		var centre := base + dir * hh
 		pads.append([centre, dir, across, hh, hw])
-		_pad(b, centre, dir, across, hh, hw, Color(0.3, 0.42, 0.26).lightened(rng.randf_range(-0.05, 0.08)), 10 if lod == 0 else 6)
+		_pad(b, centre, dir, across, hh, hw, Color(0.2, 0.3, 0.16).lightened(rng.randf_range(-0.05, 0.08)), 10 if lod == 0 else 6)
 		if rng.randf() < 0.3:
 			for k in 3:
 				var fa := rng.randf_range(-0.9, 0.9)
@@ -2293,13 +2486,13 @@ static func prickly_pear(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 static func _pad(b: Builder, c: Vector3, up: Vector3, across: Vector3, hh: float, hw: float, col: Color, ring := 10) -> void:
 	var face := up.cross(across).normalized()
 	for side: float in [1.0, -1.0]:
-		var mid := b.add(c + face * 0.022 * side, face * side, Color(col.r, col.g, col.b, 1.0), Vector2(0, 0), Vector2(c.y, 0))
+		var mid := b.add(c + face * 0.022 * side, face * side, Color(col.r, col.g, col.b, 1.0), Vector2(0, 0), Vector2(c.y, -1.0))
 		var first := b.v.size()
 		for i in ring:
 			var a := TAU * float(i) / ring
 			var rim := up * cos(a) * hh + across * sin(a) * hw
-			b.add(c + rim + face * 0.006 * side, (face * side + rim.normalized() * 0.8).normalized(), Color(col.r, col.g, col.b, 0.8),
-					Vector2(sin(a), cos(a)), Vector2(c.y, 0))
+			b.add(c + rim + face * 0.006 * side, (face * side + rim.normalized() * 0.4).normalized(), Color(col.r, col.g, col.b, 0.8),
+					Vector2(sin(a), cos(a)), Vector2(c.y, -1.0))
 		for i in ring:
 			if side > 0.0:
 				b.tri(mid, first + i, first + (i + 1) % ring)
@@ -2313,7 +2506,7 @@ static func cholla(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var b := Builder.new()
-	var col := Color(0.5, 0.5, 0.3)
+	var col := Color(0.34, 0.36, 0.2)
 	var top := Vector3(rng.randf_range(-0.1, 0.1), rng.randf_range(0.4, 0.75), rng.randf_range(-0.1, 0.1))
 	tube(b, PackedVector3Array([Vector3(0, -0.1, 0), top * 0.5, top]), PackedFloat32Array([0.08, 0.07, 0.065]), 6 if lod == 0 else 3, col.darkened(0.25), 0.4, 0.0)
 	_joints(b, rng, top, Vector3.UP, 3, col, lod)

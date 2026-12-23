@@ -13,6 +13,16 @@ func teardown() -> void:
 	rec.free()
 
 
+## The summary and Recent rides show the rider's own clock, not UTC's (0.0.17
+## showed an 8:43 pm ride in Chicago as 02:43 the next day).
+func test_started_text_is_local_time() -> void:
+	var t := 1797820980                      # 2026-12-21 02:43 UTC
+	assert_eq(RideRecorder.started_text(t, 0), "2026-12-21 02:43")
+	assert_eq(RideRecorder.started_text(t, -360), "2026-12-20 20:43", "Chicago in winter: UTC-6, the day before")
+	assert_eq(RideRecorder.started_text(t, 60), "2026-12-21 03:43", "Paris in winter: UTC+1")
+	assert_eq(RideRecorder.started_text(t, 330), "2026-12-21 08:13", "India: half-hour offsets too")
+
+
 func test_journal_roundtrip() -> void:
 	rec.begin("Test workout", 250, 1756800000)
 	rec.on_power(200)

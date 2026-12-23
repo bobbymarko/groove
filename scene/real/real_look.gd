@@ -11,10 +11,10 @@ extends Node
 ## ground. The sky's own light is turned down for the ambient term (it alone
 ## lights what is in shade) and the sun up; the exposure brings lit ground back
 ## to a natural brightness, with snow in full sun the case that must not clip.
-const SUN_ENERGY := 3.2
-const SKY_AMBIENT := 0.62          ## share of the sky's light that reaches the shade (ambient_light_sky_contribution)
+const SUN_ENERGY := 4.0
+const SKY_AMBIENT := 0.72          ## share of the sky's light that reaches the shade (ambient_light_sky_contribution)
 const EXPOSURE := 0.6              ## tone map exposure before the camera's automatic adjustment
-const MOON_ENERGY := 0.22
+const MOON_ENERGY := 0.4
 ## The sun's path for this look: the biome's noon height scaled down, and the
 ## arc flattened (sin^shape) so more of the day has long raking shadows.
 const NOON_SCALE := 0.8
@@ -32,12 +32,12 @@ const SUN_ARC_SHAPE := 1.15
 ## nearly three times brighter and left it at a different brightness (R43).
 const METER_SIZE := Vector2i(32, 18)
 const METER_EVERY := 6            ## frames between readings
-const METER_TARGET := 0.125       ## the mean brightness held (linear, of the tone-mapped picture; lower rows count more)
+const METER_TARGET := 0.175       ## the mean brightness held (linear, of the tone-mapped picture; lower rows count more)
 const EXPOSE_MIN := 0.71          ## half a stop down
 const EXPOSE_MAX := 2.8           ## 1.5 stops up
 const EXPOSE_TIME := 4.0          ## seconds (time constant)
 const WIND_KMPS := 0.008          ## cloud drift, km per second
-const RAIN_FOG := 0.006           ## fog density rain adds (per metre, at full rain); FarRange takes the same
+const RAIN_FOG := 0.0032           ## fog density rain adds (per metre, at full rain); FarRange takes the same
 
 var env: Environment
 var sun: DirectionalLight3D
@@ -64,7 +64,7 @@ var _meter_at := 1.0               ## the exposure the reading on its way was ta
 var _exposure := 1.0
 var _exposure_want := 1.0
 var _exposure_age := -1.0          ## seconds since the first reading (-1: none yet)
-var _mist := 0.0          ## valley mist 0..1 (mornings)
+var mist := 0.0          ## valley mist 0..1 (mornings)
 ## The render-scale governor (RealQuality.next_scale): off for profiling
 ## (the `fixedscale` switch, or governor_enabled = false set by a tool).
 var governor_enabled := true
@@ -131,7 +131,7 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	env.ssr_fade_out = 2.0
 	env.ssao_enabled = true
 	env.ssao_radius = 1.2
-	env.ssao_intensity = 1.6
+	env.ssao_intensity = 1.4
 	# Aerial perspective: thin enough that the near and middle ground stay
 	# crisp, so only far hills go blue. Below the mist floor the air thickens
 	# (valley mist, mornings), set by apply_daylight.
@@ -159,8 +159,8 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	# over cool shadows (see _grade_lut).
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.0
-	env.adjustment_contrast = 1.04
-	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.16
 	env.adjustment_color_correction = _grade_lut()
 	camera_attributes.exposure_multiplier = 1.0
 	camera_attributes.auto_exposure_enabled = false
@@ -307,7 +307,7 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 	RenderingServer.global_shader_parameter_set("water_sky", Vector3(sky.r, sky.g, sky.b))
 	_sky("sun_disk", 0.0 if night else 1.0)
 	_sky("stars", clampf(1.0 - daylight * 1.5, 0.0, 1.0) * (1.0 - rain))
-	var illum := Vector3.ONE * (0.012 if night else 1.0)
+	var illum := Vector3(0.016, 0.021, 0.031) if night else Vector3.ONE
 	_sky("light_illum", illum)
 	var cover := float(flora.biome.get("clouds", 0.5)) if _clouds_override < 0.0 else _clouds_override
 	_sky("coverage", lerpf(cover, 1.0, rain))
@@ -333,10 +333,13 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 	var hour := float(st.hour)
 	var morning := clampf(1.0 - absf(hour - 7.0) / 2.5, 0.0, 1.0)
 	var dusk := clampf(1.0 - absf(hour - 19.0) / 2.0, 0.0, 1.0) * 0.4
-	_mist = maxf(morning, dusk) * (1.0 - rain)
-	env.fog_density = 0.00035 + 0.0004 * _mist + RAIN_FOG * rain
-	env.fog_height_density = 0.045 * _mist
-	env.volumetric_fog_density = 0.0016 + 0.0035 * _mist + 0.01 * rain
+	# The contrast step turns about mid grey and clips what lies under a few percent
+	# to black: none of it in the dark, where that is the whole land.
+	env.adjustment_contrast = lerpf(1.0, 1.08, clampf(float(st.daylight), 0.0, 1.0))
+	mist = maxf(morning, dusk) * (1.0 - rain)
+	env.fog_density = 0.00035 + 0.0004 * mist + RAIN_FOG * rain
+	env.fog_height_density = 0.045 * mist
+	env.volumetric_fog_density = 0.0016 + 0.0028 * mist + 0.005 * rain
 	shade.set_light(rain, leaf_green(), sun.directional_shadow_max_distance)
 
 

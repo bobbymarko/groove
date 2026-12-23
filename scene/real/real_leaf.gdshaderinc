@@ -9,10 +9,19 @@
 #include "res://scene/real/wind.gdshaderinc"
 #include "res://scene/real/bake.gdshaderinc"
 
-uniform sampler2D leaf_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D leaf_data : filter_linear_mipmap_anisotropic, repeat_disable;   // rg normal, b shade (wood under 0.5), a cover
+uniform sampler2D leaf_albedo : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D leaf_data : filter_linear_mipmap, repeat_disable;   // rg normal, b shade (wood under 0.5), a cover
+uniform float far_cut = 0.3;                     // the cover a far card keeps leaves at (needles more: a low one ran boughs together into drips)
+#ifdef BAKE
+const float LEAF_SHARP = 0.0;
+#else
+const float LEAF_SHARP = -0.6;                   // read a little sharper than the screen asks; the TAA smooths it
+#endif
 uniform float snow = 0.0;
-uniform float translucency = 0.55;
+uniform float edge_fade = 0.0;                   // 1: a card seen edge-on dissolves (it showed as a long streak of smeared leaves)
+uniform float skyward = 0.0;                     // how far normals turn to the sky, as the grass's do: thin upright stalks, black under a high sun without it
+uniform float petals = 0.0;                      // 1: blossom, whose colour holds in the shade and on top (leaves go cooler and yellower)
+uniform float translucency = 0.75;
 uniform float roundness = 0.6;                   // how far the cards' normals bend to the crown's
 uniform vec3 wood_color = vec3(0.2, 0.16, 0.12);  // twigs drawn in a cluster
 uniform float shade_own = 0.9;                   // a tree's own crown in the canopy map (0: a bush, which adds none)
@@ -65,28 +74,64 @@ void fragment() {
 	vec3 n;
 	float shade = ao;
 	float leafy = 1.0;
-	if (UV.x < -0.5) {
+	float heap = 0.0;
+	if (UV.x < -1.5) {
+		// Snow lying on a bough (PlantGen._snow_load).
+		heap = 1.0;
+		vec2 q = wp.xz + wp.y * vec2(0.6, 0.8);
+		float fine = vnoise(q * 34.0);
+		float soft = vnoise(q * 12.0 + 7.3);
+		if (ao < 0.34 * fine + 0.2 * soft - 0.06) {
+			discard;      // its rim frays into the needles
+		}
+		alb = vec3(0.88, 0.9, 0.95);
+		vec3 rough = vec3(soft - 0.5, 0.0, vnoise(q * 12.0 + 31.7) - 0.5) * 0.7 + vec3(fine - 0.5, 0.0, vnoise(q * 34.0 + 11.0) - 0.5) * 0.3;
+#ifndef BAKE
+		rough *= 1.0 - smoothstep(10.0, 30.0, plant_d);     // (finer than a pixel further off)
+#endif
+		n = normalize(normalize(v_face) * (FRONT_FACING ? 1.0 : -1.0) + (VIEW_MATRIX * vec4(rough, 0.0)).xyz);
+		shade = mix(0.72, 1.0, smoothstep(0.0, 0.5, ao));
+		leafy = 0.0;
+	} else if (UV.x < -0.5) {
 		// Solid wood.
 		alb = COLOR.rgb * (0.7 + 0.5 * vnoise(wp.xy * vec2(9.0, 2.0) + wp.z * 5.0));
 		n = normalize(v_face) * (FRONT_FACING ? 1.0 : -1.0);
 		leafy = 0.0;
 	} else {
-		vec4 data = texture(leaf_data, UV);
+		vec4 data = texture(leaf_data, UV, LEAF_SHARP);
 #ifdef BAKE
 		float cut = 0.5;
 #else
 		// Far off the atlas's small copies blur thin leaves to a faint haze: keep
 		// more of it, so a crown holds its mass instead of thinning away.
-		float cut = mix(0.5, 0.28, smoothstep(12.0, 70.0, plant_d));
+		float cut = mix(0.5, far_cut, smoothstep(12.0, 70.0, plant_d));
 #endif
 		if (data.a < cut) {
 			discard;
 		}
-		vec3 tex = texture(leaf_albedo, UV).rgb;
+#ifndef BAKE
+		if (edge_fade > 0.0 && PROJECTION_MATRIX[3][3] < 0.5) {
+			float facing = abs(dot(normalize(v_face), VIEW));
+			if (dither_moving(FRAGCOORD.xy + vec2(11.0, 5.0), TIME, false) >= smoothstep(0.06, 0.26, facing) * edge_fade + 1.0 - edge_fade) {
+				discard;
+			}
+		}
+#endif
+		vec3 tex = texture(leaf_albedo, UV, LEAF_SHARP).rgb;
 		float wood = step(data.b, 0.47);
 		float tex_shade = wood > 0.5 ? clamp(data.b * 2.1, 0.0, 1.0) : clamp((data.b - 0.5) * 2.0, 0.0, 1.0);
 		alb = tex * mix(COLOR.rgb * tint, wood_color, wood);
-		shade *= mix(0.45, 1.0, tex_shade);
+		// Close by, leaves lying under others are properly dark and each leaf turns
+		// its own way to the light; further off (and in the pictures) the crown
+		// shades as a mass. Eased with distance, so nothing changes in a step.
+#ifdef BAKE
+		float close = 0.0;
+#else
+		float close = 1.0 - smoothstep(7.0, 26.0, plant_d);
+#endif
+		shade *= mix(mix(mix(0.45, 0.22, close), 0.6, petals), 1.0, tex_shade);
+		// Shaded leaves are deeper and cooler, the top ones paler and yellower.
+		alb *= mix(vec3(1.0), mix(vec3(0.8, 0.92, 1.0), vec3(1.1, 1.05, 0.86), tex_shade), (1.0 - wood) * mix(0.5, 1.0, close) * (1.0 - petals));
 		leafy = 1.0 - wood;
 		vec3 t = data.rgb * 2.0 - 1.0;
 		t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
@@ -94,18 +139,22 @@ void fragment() {
 		if (!FRONT_FACING) {
 			nc = -nc;
 		}
-		n = normalize(mix(nc, normalize(v_bent), roundness));
+		n = normalize(mix(nc, normalize(v_bent), roundness * mix(1.0, 0.5, close)));
+		n = normalize(mix(n, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, skyward));
 	}
 	vec3 wn = (INV_VIEW_MATRIX * vec4(n, 0.0)).xyz;
 	// Snow lies in clumps on the upper faces of the outer branches.
 	float s = 0.0;
-	if (snow > 0.0) {
-		float clumps = smoothstep(0.3, 0.62, vnoise(wp.xz * 2.3 + wp.y * 1.7));
+	if (snow > 0.0 && heap < 0.5) {
+		// (small ragged clumps caught among the needles: one wash over a whole card read as grey paper)
+		float clumps = smoothstep(0.42, 0.62, vnoise(wp.xz * 2.3 + wp.y * 1.7) * 0.45 + vnoise(wp.xz * 11.0 + wp.y * 7.0) * 0.55);
 		s = snow * 1.6 * smoothstep(0.4, 0.8, wn.y) * smoothstep(0.3, 0.7, ao) * clumps;
 		s = min(s, 1.0);
 		alb = mix(alb, vec3(0.88, 0.9, 0.95), s);
+		shade = mix(shade, max(shade, ao), s);     // it lies on top of the needles, out of the shade between them
 	}
-	vec3 lit = alb * mix(0.3, 1.0, shade);
+	s = max(s, heap);
+	vec3 lit = alb * mix(0.42, 1.0, shade);
 #ifdef BAKE
 	ALBEDO = bake_out(lit, n, shade, leafy * (1.0 - s));
 #else

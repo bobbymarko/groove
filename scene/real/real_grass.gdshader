@@ -5,8 +5,8 @@ render_mode cull_disabled;
 // it roots (jittered), how tall, which way it leans, whether it carries a
 // flower. The ground comes from the "field" texture RealGrass keeps round the
 // eye (height, distance from the trail, how thick grass grows, which biome).
-// Blades take the ground's normal, not their own, so the meadow is lit like
-// the land under it; their roots take the ground shader's colour at that spot,
+// Blades take the ground's normal, bent a little along their own curve close up,
+// so the meadow is lit like the land under it but each blade catches the sun; their roots take the ground shader's colour at that spot,
 // so gaps between tufts vanish; wind crosses the field as gusts of a
 // scrolling noise.
 // The rings of tufts are one meadow. The finest ring's grid holds every tuft;
@@ -207,8 +207,8 @@ void vertex() {
 		float edge = trail_half_width + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.25;
 		// Thinning out over the worn verge, broken up as the ground's edge is (real_ground's spill).
 		float spill = n_at(root * 1.3 + 0.4);
-		float off_trail = smoothstep(edge - 0.15, edge + 0.7, lat + (spill - 0.5) * 0.3);     // (a stray tuft in the gravel's margin)
-		float steep = 1.0 - smoothstep(0.3, 0.45, 1.0 - gn.y + (n2 - 0.5) * 0.25);     // rock shows on steep ground
+		float off_trail = smoothstep(edge - 0.2, edge + 0.35, lat + (spill - 0.5) * 0.3);     // (a stray tuft in the gravel's margin)
+		float steep = 1.0 - smoothstep(0.4, 0.54, 1.0 - gn.y + (n2 - 0.5) * 0.25);     // rock shows on steep ground (real_ground starts it at the same slope: a gap between the two was a bare strip)
 		// Under thick leaf cover grass grows thin, and none at a trunk's or rock's foot.
 		vec2 cover = shade_cover(root);
 		float density = f.b * off_trail * steep * (1.0 - 0.3 * (1.0 - exp(-cover.x))) * (1.0 - 0.3 * min(cover.y, 1.0));
@@ -226,7 +226,7 @@ void vertex() {
 		}
 		float tuft_radius = ring_radius[reach];
 		float patchy = 0.75 + 0.5 * n_at(root * 0.13 + 3.0);          // taller and shorter stretches
-		float size = grow * mix(0.7, 1.25, r5) * patchy * mix(0.55, 1.0, smoothstep(edge - 0.1, edge + 2.2, lat + (spill - 0.5) * 0.4));
+		float size = grow * mix(0.7, 1.25, r5) * patchy * mix(0.6, 1.0, smoothstep(edge - 0.1, edge + 1.6, lat + (spill - 0.5) * 0.4));
 		float H = blade_height[biome] * UV2.y * size;
 		// The blade (or flower) within its tuft.
 		float turn = r5 * TAU * 7.0;
@@ -241,7 +241,8 @@ void vertex() {
 		float gust = n_at(root * 0.013 - TIME * wind_dir * 0.035);
 		gust = smoothstep(0.3, 0.8, gust);
 		vec2 push = wind_dir * (0.06 + 0.42 * gust) + lean * 0.05 * sin(TIME * (2.0 + 3.0 * r1) + r2 * TAU) * (0.4 + gust);
-		vec3 p = vec3(root.x + base.x, f.r + groove(lat) - 0.03, root.y + base.y);
+		// (out of snow or sand it stands deeper: a cut foot shows there)
+		vec3 p = vec3(root.x + base.x, f.r + groove(lat) - mix(0.1, 0.03, on_grass[biome]), root.y + base.y);
 		bool flower = COLOR.b > 0.75 && !card;
 		v_flower = vec3(-1.0);
 		float fc = flower_count[biome];
@@ -286,14 +287,19 @@ void vertex() {
 			vec2 to_eye = normalize(eye_pos.xz - root + vec2(1e-4));
 			vec2 facing = vec2(-to_eye.y, to_eye.x);
 			side = normalize(mix(side, facing * sign(dot(side, facing) + 1e-4), 0.6));
+			// Blades only this ring and nearer ones have narrow to nothing before it ends.
+			blade_width *= mix(0.5, 1.0, on_grass[biome]);       // dry blades are wires
+			blade_width *= VERTEX.y > 1.5 ? 1.0 - s0 : (VERTEX.y > 0.5 ? 1.0 - smoothstep(ring_out[1] - min(ring_fade[1], 6.0), ring_out[1], d) : 1.0);
+			gn = normalize(gn + (vec3(lean.x, 0.0, lean.y) * (0.15 + 0.45 * k) + vec3(side.x, 0.0, side.y) * UV.x * 0.35) * (1.0 - smoothstep(8.0, 22.0, d)));
 			p.xz += side * UV.x * blade_width * COLOR.g * (1.0 - pow(k, 1.4) * 0.92) * min(size * 1.5, 1.0) * (0.6 + 0.8 * r2);
 		}
 		wpos = p;
 		VERTEX = p - slot;
 		NORMAL = gn;
 		v_k = k;
-		v_tip = tip_color[biome] * mix(0.86, 1.16, r1) * mix(vec3(1.0), vec3(1.12, 1.04, 0.86), r3)
-				* meadow_patch(n_at(root * 0.045 + 5.3));
+		// (dry grass standing out of snow or sand keeps its own straw: the meadow's yellow patches turned it orange)
+		v_tip = tip_color[biome] * mix(0.86, 1.16, r1) * mix(vec3(1.0), mix(vec3(1.12, 1.04, 0.86), vec3(0.82, 0.84, 0.9), 1.0 - on_grass[biome]), r3)
+				* mix(vec3(1.0), meadow_patch(n_at(root * 0.045 + 5.3)), on_grass[biome]);
 		v_gust = gust;
 		// One blade in twenty or so has died back to straw (each tuft its own).
 		v_dead = COLOR.b < 0.25 && fract(COLOR.a * 3.7 + r6 * 5.3) < 0.05 ? 1.0 : 0.0;
@@ -343,9 +349,9 @@ void fragment() {
 	} else {
 		float n2 = texture(noise_tex, p * 0.07 + 0.3).r;
 		ground = v_ground.rgb * ground_macro(1, n1, n2);
-		ground = mix(ground, meadow_tone(v_blades, n3), meadow_share(length(VERTEX), v_ground.a, meadow_end, meadow_thin));
+		ground = mix(ground, meadow_tone(v_blades, n3) * meadow_deep(length(VERTEX)), meadow_share(length(VERTEX), v_ground.a, meadow_end, meadow_thin));
 	}
-	vec3 tip = v_tip * mix(vec3(1.0), vec3(1.3, 1.08, 0.75), dryness * 0.6) * (0.8 + 0.4 * n3);
+	vec3 tip = v_tip * mix(vec3(1.0), vec3(1.3, 1.08, 0.75), dryness * 0.6 * v_matched) * (0.8 + 0.4 * n3);
 	tip = mix(tip, vec3(0.27, 0.23, 0.12) * (0.85 + 0.3 * n3), dead);     // (darker than straw looks: lit from behind it glows)
 	// Root to tip: the foot in the meadow's own shade (the ground's colour, a
 	// little deeper), the blade lightening up its length, the tip palest.
@@ -354,7 +360,7 @@ void fragment() {
 	col *= mix(0.92, 1.08, var) * mix(1.0, 1.1, smoothstep(0.6, 1.0, k));
 	// A gust bends the blades over and their paler sides catch the light: waves run across the field.
 	col *= 1.0 + 0.16 * v_gust * smoothstep(0.2, 0.8, k);
-	float back = 0.35 * min(k, 1.0);
+	float back = 0.5 * min(k, 1.0);
 	if (v_flower.r >= 0.0) {
 		// Petals: the flower's colour as a matt surface (pale petals reflect
 		// about two thirds of the light, not all of it: at full strength they
@@ -369,7 +375,8 @@ void fragment() {
 	ALBEDO = col * mix(1.0, 0.8, rain_wet);
 	// A soft sheen toward the tips (blades are waxy), more when wet.
 	ROUGHNESS = mix(mix(0.8, 0.55, smoothstep(0.4, 1.0, k)), 0.4, rain_wet);
-	SPECULAR = mix(0.25, 0.4, smoothstep(0.4, 1.0, k));
+	// (low: against a low sun a stronger one turned the whole meadow chalky)
+	SPECULAR = mix(0.08, 0.16, smoothstep(0.4, 1.0, k));
 	BACKLIGHT = col * back;
 	Shade sh;
 	sh.amb = v_shade.rgb;

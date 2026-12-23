@@ -38,3 +38,9 @@ vec3 meadow_patch(float np) {
 vec3 meadow_tone(vec3 blades, float n3) {
 	return blades * 0.78 * (0.88 + 0.24 * n3);
 }
+
+// Close by, the eye looks down between the blades into their shade; further off
+// it meets only their tops. Without it the near meadow is blades on a lawn.
+float meadow_deep(float dist) {
+	return mix(0.5, 1.0, smoothstep(3.0, 26.0, dist));
+}

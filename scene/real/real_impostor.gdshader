@@ -51,6 +51,16 @@ void vertex() {
 	frame0 = floor(ff);
 	frame_t = ff - frame0;
 	vec3 wpos = origin + right * (UV.x - 0.5) * sz.x * s + vec3(0.0, (1.0 - UV.y) * sz.y + sz.z, 0.0) * s;
+	if (shadow_pass) {
+		// The caster faces the sun and the picture faces the eye, so they cross at
+		// the trunk, and half of every distant tree stood in its own shadow behind
+		// a dead straight line. Slid back along the light, behind the crown, the
+		// caster throws the same shadow on the ground and none on its own tree
+		// (never so far that its foot goes under the ground, which would lose it).
+		vec3 sun = normalize(INV_VIEW_MATRIX[2].xyz);
+		float lift = max(wpos.y - origin.y, 0.0);
+		wpos -= sun * min(0.55 * sz.x * s, 0.8 * lift / max(sun.y, 0.05));
+	}
 	if (lod_gone(plant_d, gone)) {
 		wpos = origin;
 	}

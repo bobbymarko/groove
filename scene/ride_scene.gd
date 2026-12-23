@@ -341,6 +341,10 @@ func set_look_mode(mode: String) -> void:
 	look_mode = mode
 	pixel_filter = mode != "off" and mode != "real"
 	_screen.material = _post if pixel_filter else null
+	if real != null:
+		var present := ShaderMaterial.new()
+		present.shader = load("res://scene/post/real_present.gdshader")
+		_screen.material = present
 	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if pixel_filter else CanvasItem.TEXTURE_FILTER_LINEAR
 	_post.set_shader_parameter("mode", 1 if mode == "16bit" else 0)
 	RenderingServer.global_shader_parameter_set("cel_bands", float(_tuning.get("shade_bands", 6.0)))
@@ -422,7 +426,7 @@ func _apply_daylight() -> void:
 	if real:
 		real.apply_daylight(st, _rain)
 		if far_range:
-			far_range.set_light(_sun.light_color * _sun.light_energy, float(st.daylight), _rain)
+			far_range.set_light(_sun.light_color * _sun.light_energy, float(st.daylight), _rain, real.mist)
 
 
 ## Kept for callers that only know the on/off toggle.
