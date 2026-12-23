@@ -9,6 +9,7 @@ extends Node3D
 const SKIN_SHADER := preload("res://scene/rider/mh_skin.gdshader")
 const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
 const HAIR_SHADER := preload("res://scene/rider/mh_hair.gdshader")
+const BROW_SHADER := preload("res://scene/rider/mh_brow.gdshader")
 ## Outer layers are drawn this many metres nearer the camera (mh_cloth.gdshader).
 const LAYER_BIAS := {"shoes": 0.004, "bottom": 0.006, "top": 0.02, "gloves": 0.012}
 ## How far a part's covered vertices tuck in: a waistband under a top sits
@@ -56,7 +57,9 @@ func build(new_look: Dictionary) -> bool:
 			"eyes":
 				mi.material_override = _eye_material()
 			"eyebrows":
-				mi.material_override = _card_material(CharacterLook.catalog().face.eyebrows, hair_color.darkened(0.2), true)
+				mi.material_override = _brow_material(hair_color)
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visible = not _skin_has_brows()   # else there are two pairs
 			"eyelashes":
 				mi.material_override = _card_material(CharacterLook.catalog().face.eyelashes, Color(0.08, 0.06, 0.05), false)
 	for slot: String in CharacterLook.SLOTS:
@@ -110,7 +113,24 @@ func _eye_material() -> StandardMaterial3D:
 	return m
 
 
-## Hair, brows and lashes are cards with see-through gaps.
+## Some skins come with their own eyebrows painted on.
+func _skin_has_brows() -> bool:
+	for s: Dictionary in CharacterLook.skins(look.body):
+		if s.id == look.skin:
+			return bool(s.get("brows", false))
+	return false
+
+
+## Brows go with the hair but stay natural, also under pink or white hair.
+func _brow_material(hair_color: Color) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = BROW_SHADER
+	m.set_shader_parameter("brow_tex", _tex(CharacterLook.catalog().face.eyebrows))
+	m.set_shader_parameter("tint", hair_color.lerp(Color(0.16, 0.1, 0.07), 0.55))
+	return m
+
+
+## Lashes are cards with see-through gaps.
 func _card_material(tex_path: String, color: Color, grey_tex: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = _tex(tex_path)
