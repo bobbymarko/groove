@@ -55,8 +55,9 @@ func _ready() -> void:
 		add_child(character)
 		if character.build(look):
 			skeleton = character.skeleton
-			seat_lift = float(CharacterLook.body_info(character.look.body).get("seat_m", SEAT_LIFT))
-			seat_back = SEAT_BACK
+			var info := CharacterLook.body_info(character.look.body)
+			seat_lift = float(info.get("seat_m", SEAT_LIFT))
+			seat_back = float(info.get("seat_back_m", SEAT_BACK))
 		else:
 			character.queue_free()
 			character = null

@@ -17,6 +17,7 @@ uniform float tuck = 0.02;
 uniform float roughness = 0.85;
 uniform float sheen = 0.35;      // the soft bright edge of fabric, 0 for leather and rubber
 uniform float layer_bias = 0.0;  // metres toward the camera: more for outer layers
+#include "res://scene/rider/mh_saddle.gdshaderinc"
 
 void vertex() {
 	int lo = int(round(UV2.x));
@@ -26,6 +27,7 @@ void vertex() {
 		// The top bit: an inner layer, whose normal points into the body.
 		VERTEX -= NORMAL * ((mask & 0x8000) != 0 ? -tuck : tuck);
 	}
+	VERTEX = sit_on_saddle(VERTEX);
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	view.xyz += normalize(-view.xyz) * layer_bias;
 	POSITION = PROJECTION_MATRIX * view;

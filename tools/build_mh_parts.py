@@ -24,9 +24,13 @@ DATA = LocationService.get_user_data()
 BODIES = {
     "male": {"gender": 1.0, "age": 0.5, "muscle": 0.6, "weight": 0.45, "proportions": 0.6, "height": 0.5,
              "cupsize": 0.5, "firmness": 0.5, "race": {"asian": 0.33, "caucasian": 0.34, "african": 0.33}},
-    "female": {"gender": 0.0, "age": 0.5, "muscle": 0.55, "weight": 0.45, "proportions": 0.6, "height": 0.5,
+    "female": {"gender": 0.0, "age": 0.5, "muscle": 0.55, "weight": 0.45, "proportions": 0.6, "height": 0.58,
                "cupsize": 0.45, "firmness": 0.6, "race": {"asian": 0.33, "caucasian": 0.34, "african": 0.33}},
 }
+## Where each body sits on the saddle: the hip bone this far above it and this far behind
+## its middle, in metres (RiderBody). The woman is shorter, so she sits lower and further
+## forward to reach the pedals and bars (measured on the city bike).
+SEAT = {"male": (0.07, 0.06), "female": (0.0, 0.01)}
 # id, kind, display name, source (str, or {body: str}), folder, default colour
 PARTS = [
     ("hair_short_a", "hair", "Short", "short02", "hair", "#3a2a1e"),
@@ -302,7 +306,10 @@ def main():
         clear()
         os.makedirs(os.path.join(OUT, body_id), exist_ok=True)
         # Not moved to the floor: MPFB fits the rig to the body only where it was made.
-        body = HumanService.create_human(macro_detail_dict=macro, detailed_helpers=False, extra_vertex_groups=False,
+        # The helpers (joint markers) and their vertex groups must be there: without them
+        # MPFB leaves every joint where its default body has it, so both bodies would get
+        # the same skeleton and bend in the wrong places (saddle and clothes poking through).
+        body = HumanService.create_human(macro_detail_dict=macro, detailed_helpers=True, extra_vertex_groups=True,
                                          scale=0.1, feet_on_ground=False)
         bpy.context.view_layer.update()
         HumanService.add_builtin_rig(body, "game_engine")
@@ -342,7 +349,8 @@ def main():
             skins.append(entry)
         zs = [co[i].z for i in skin]
         catalog["bodies"][body_id] = {"file": body_id + "/body.glb", "skins": skins,
-                                      "height_m": round(max(zs) - min(zs), 3), "ground_m": round(-min(zs), 4)}
+                                      "height_m": round(max(zs) - min(zs), 3), "ground_m": round(-min(zs), 4),
+                                      "seat_m": SEAT[body_id][0], "seat_back_m": SEAT[body_id][1]}
         worn = {}   # pid -> (object, kind) for the parts that cover
         for pid, kind, pname, src, folder, colour in PARTS:
             s = src[body_id] if isinstance(src, dict) else src

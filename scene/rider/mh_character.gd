@@ -14,10 +14,13 @@ const LAYER_BIAS := {"shoes": 0.004, "bottom": 0.006, "top": 0.02, "gloves": 0.0
 ## How far a part's covered vertices tuck in: a waistband under a top sits
 ## thick and has to go in further than a trouser leg in a boot.
 const TUCK := {"bottom": 0.035}
+## Where each layer rests above the saddle top when sat on it (mh_saddle.gdshaderinc).
+const SADDLE_GAP := {"bottom": 0.006, "top": 0.01}
 
 var skeleton: Skeleton3D
 var look: Dictionary = {}
 var ground_offset := 0.0    ## how far the skeleton's origin is above the soles, in metres
+var _sitters: Array = []    ## [MeshInstance3D, ShaderMaterial]: the skin and clothes that sit on the saddle
 
 static var _textures: Dictionary = {}
 
@@ -25,6 +28,7 @@ static var _textures: Dictionary = {}
 ## Build (or rebuild) for a look. False if the parts are missing.
 func build(new_look: Dictionary) -> bool:
 	look = CharacterLook.sanitize(new_look)
+	_sitters.clear()
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
@@ -90,6 +94,7 @@ func _dress_body(mi: MeshInstance3D, worn: int) -> void:
 		m.set_shader_parameter("has_orm", true)
 	m.set_shader_parameter("worn", worn)
 	mi.material_override = m
+	_sitters.append([mi, m])
 
 
 func _eye_material() -> StandardMaterial3D:
@@ -180,7 +185,25 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		mi.skin = skin
 		mi.skeleton = NodePath("..")
 		mi.material_override = m
+		if m is ShaderMaterial and slot in ["top", "bottom"]:
+			(m as ShaderMaterial).set_shader_parameter("saddle_gap", SADDLE_GAP[slot])
+			_sitters.append([mi, m])
 	root.free()
+
+
+## The saddle, in the rider's space, for the skin and clothes to sit on (they are
+## squashed onto its top instead of letting it poke through). top: its height;
+## rear_z and nose_z: its ends; half: its half width at the back and at the nose.
+func set_saddle(rider: Node3D, top: float, rear_z: float, nose_z: float, half: Vector2) -> void:
+	var inv := rider.global_transform.affine_inverse()
+	for e: Array in _sitters:
+		var mi: MeshInstance3D = e[0]
+		var m: ShaderMaterial = e[1]
+		var to_rider := inv * mi.global_transform
+		m.set_shader_parameter("model_to_rider", Projection(to_rider))
+		m.set_shader_parameter("rider_to_model", Projection(to_rider.affine_inverse()))
+		m.set_shader_parameter("saddle", Vector4(top, rear_z, nose_z, 1.0))
+		m.set_shader_parameter("saddle_half", half)
 
 
 static func _tex(path: String) -> Texture2D:

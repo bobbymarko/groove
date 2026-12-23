@@ -21,7 +21,8 @@ uniform float cavity = 0.35;     // pores and fine creases a little darker
 uniform sampler2D orm : filter_linear_mipmap_anisotropic;
 uniform bool has_orm = false;
 uniform int worn = 0;            // bits of the parts worn now (CharacterLook part "bit")
-uniform float tuck = 0.02;       // metres
+uniform float tuck = 0.045;      // metres: deeper than any garment tucks (mh_cloth), so skin never pokes out over one
+#include "res://scene/rider/mh_saddle.gdshaderinc"
 
 void vertex() {
 	int lo = int(round(UV2.x));
@@ -29,6 +30,7 @@ void vertex() {
 	if (((lo | (hi << 8)) & worn) != 0) {
 		VERTEX -= NORMAL * tuck;
 	}
+	VERTEX = sit_on_saddle(VERTEX);
 }
 
 // Two normal maps as one: add their slopes ("whiteout" blend). Only .xy are
