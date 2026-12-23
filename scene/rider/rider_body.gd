@@ -28,9 +28,10 @@ var _hip_offset_l: Vector3           # hip joint relative to the Hips bone origi
 var _hip_offset_r: Vector3
 var _ready_ok := false
 var lean_sign := 1.0   # positive rotation about X tilts the spine toward +Z (forward)
-## Finger curl in radians per joint (knuckle, middle, tip) and the local axis to curl around.
-var finger_curl := Vector3(1.35, 1.3, 0.9)
-var finger_axis := Vector3.BACK      # this rig's finger bones curl about their local Z
+## Finger curl in radians per joint (knuckle, middle, tip), toward the palm.
+var finger_curl := Vector3(0.95, 1.15, 0.75)
+var _curl_axis: Dictionary = {}      # finger or thumb bone -> its own local axis that curls it toward the palm
+var _hand_rest: Dictionary = {}      # "Left"/"Right" -> hand-local basis (to the thumb side, out of the back, along the fingers)
 var sway_phase := 0.0                ## crank angle while pedalling; 0 when still (drives the body rock)
 var sway_amount := 1.0
 var _fingers: Array[int] = []       # finger joint bones, thumbs excluded
@@ -101,6 +102,7 @@ func _ready() -> void:
 			var idx := skeleton.find_bone("thumb_%02d%s" % [j, suffix])
 			if idx >= 0:
 				_thumbs.append(idx)
+	_find_palms()
 	var rest := func(n: String) -> Vector3: return skeleton.get_bone_global_rest(_bones[n]).origin
 	_len["thigh"] = rest.call("LeftUpLeg").distance_to(rest.call("LeftLeg"))
 	_len["shin"] = rest.call("LeftLeg").distance_to(rest.call("LeftFoot"))
@@ -160,20 +162,55 @@ func pose(saddle: Vector3, lean_pitch: float, pedal_l: Vector3, pedal_r: Vector3
 	_grip()
 
 
-## Hands wrap the grips: each hand pitches down over the bar and the fingers curl.
-func _grip() -> void:
+## Which way each palm faces, from where the knuckles are: the two hands mirror
+## each other, and so do their bones' own axes, so neither can be assumed.
+func _find_palms() -> void:
 	for side in ["Left", "Right"]:
+		var suffix := "_l" if side == "Left" else "_r"
+		var index := skeleton.find_bone("index_01" + suffix)
+		var middle := skeleton.find_bone("middle_01" + suffix)
+		var pinky := skeleton.find_bone("pinky_01" + suffix)
+		if index < 0 or middle < 0 or pinky < 0:
+			continue
+		var hand := skeleton.get_bone_global_rest(_bones[side + "Hand"])
+		var along := (skeleton.get_bone_global_rest(middle).origin - hand.origin).normalized()
+		var across := skeleton.get_bone_global_rest(index).origin - skeleton.get_bone_global_rest(pinky).origin
+		across = (across - along * across.dot(along)).normalized()
+		var palm := along.cross(across) if side == "Left" else across.cross(along)
+		_hand_rest[side] = hand.basis.orthonormalized().inverse() * Basis(across, -palm, along)
+		var axis := along.cross(palm)
+		for b in _fingers + _thumbs:
+			if skeleton.get_bone_name(b).ends_with(suffix):
+				_curl_axis[b] = (skeleton.get_bone_global_rest(b).basis.orthonormalized().inverse() * axis).normalized()
+
+
+## Hands wrap the grips: palm down on the bar, thumb side inward, the fingers
+## over the front and curled back under. The forearm takes half of the turn.
+func _grip() -> void:
+	for side in _hand_rest:
 		var hand: int = _bones[side + "Hand"]
-		var pos := skeleton.get_bone_global_pose(hand).origin
-		_aim(hand, pos, pos + Vector3(0.0, -0.55, 0.8))   # knuckles forward, fingers drop over the bar
+		var fore: int = _bones[side + "ForeArm"]
+		var pose := skeleton.get_bone_global_pose(hand)
+		var along := Vector3(0.0, -0.55, 0.8).normalized()
+		var inward := Vector3(-1.0 if side == "Left" else 1.0, 0.0, 0.0)
+		var palm := along.cross(inward) if side == "Left" else inward.cross(along)
+		var want: Basis = Basis(inward, -palm, along) * (_hand_rest[side] as Basis).inverse()
+		var fore_pose := skeleton.get_bone_global_pose(fore)
+		var down_arm := (pose.origin - fore_pose.origin).normalized()
+		var turn := Quaternion((want * pose.basis.orthonormalized().inverse()).orthonormalized())
+		var twist := wrapf(2.0 * atan2(Vector3(turn.x, turn.y, turn.z).dot(down_arm), turn.w), -PI, PI)
+		skeleton.set_bone_global_pose(fore, Transform3D(Basis(down_arm, twist * 0.5) * fore_pose.basis, fore_pose.origin))
+		skeleton.set_bone_global_pose(hand, Transform3D(want, pose.origin))
 	for i in _fingers.size():
-		var joint := i % 3   # 0 knuckle, 1 middle, 2 tip
-		var b := _fingers[i]
+		_curl(_fingers[i], finger_curl[i % 3])   # 0 knuckle, 1 middle, 2 tip
+	for i in _thumbs.size():
+		_curl(_thumbs[i], [0.25, -0.55, -0.55][i % 3])   # down behind the bar, then forward under it
+
+
+func _curl(b: int, angle: float) -> void:
+	if _curl_axis.has(b):
 		var rest_rot := skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
-		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(finger_axis, finger_curl[joint]))
-	for b in _thumbs:
-		var rest_rot := skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
-		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(finger_axis, 0.35))
+		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(_curl_axis[b], angle))
 
 
 func _leg(side: String, ankle: Vector3, toe: Vector3) -> void:
