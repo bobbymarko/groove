@@ -18,6 +18,8 @@ const BONES := {
 }
 const FINGERS := ["index", "middle", "ring", "pinky"]
 
+const SEAT_LIFT := 0.07
+const SEAT_BACK := 0.06
 var skeleton: Skeleton3D
 var _bones: Dictionary = {}          # short name -> index
 var _child_dir: Dictionary = {}      # bone index -> unit vector to its child in bone-local rest space
@@ -35,6 +37,10 @@ var _fingers: Array[int] = []       # finger joint bones, thumbs excluded
 var _thumbs: Array[int] = []
 var look: Dictionary = {}           ## the CharacterLook to build (set before _ready)
 var character: MhCharacter          ## the realistic rider, when the MakeHuman parts are there
+## Where the hip bone sits from the saddle point (up, back): MakeHuman's is in
+## the middle of the pelvis, so without this the saddle pokes out through the seat.
+var seat_lift := 0.0
+var seat_back := 0.0
 
 
 static func available() -> bool:
@@ -49,6 +55,8 @@ func _ready() -> void:
 		add_child(character)
 		if character.build(look):
 			skeleton = character.skeleton
+			seat_lift = float(CharacterLook.body_info(character.look.body).get("seat_m", SEAT_LIFT))
+			seat_back = SEAT_BACK
 		else:
 			character.queue_free()
 			character = null
@@ -122,7 +130,7 @@ func pose(saddle: Vector3, lean_pitch: float, pedal_l: Vector3, pedal_r: Vector3
 	# quieter; the elbows flex in rhythm (see the arm hints below).
 	var s := sin(sway_phase) * sway_amount
 	var bob := absf(cos(sway_phase)) * sway_amount
-	var hips_pos: Vector3 = to_skel * (saddle + Vector3(0.014 * s, -0.005 * bob, 0.0))
+	var hips_pos: Vector3 = to_skel * (saddle + Vector3(0.014 * s, seat_lift - 0.005 * bob, -seat_back))
 	# Every frame starts from the rest pose; all rotations below are absolute.
 	skeleton.reset_bone_poses()
 	# Hips: rest orientation pitched forward, seated, rolled with the stroke.

@@ -8,6 +8,11 @@ extends Node3D
 
 const SKIN_SHADER := preload("res://scene/rider/mh_skin.gdshader")
 const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
+## Outer layers are drawn this many metres nearer the camera (mh_cloth.gdshader).
+const LAYER_BIAS := {"shoes": 0.004, "bottom": 0.006, "top": 0.02, "gloves": 0.012}
+## How far a part's covered vertices tuck in: a waistband under a top sits
+## thick and has to go in further than a trouser leg in a boot.
+const TUCK := {"bottom": 0.035}
 
 var skeleton: Skeleton3D
 var look: Dictionary = {}
@@ -58,12 +63,18 @@ func build(new_look: Dictionary) -> bool:
 ## The body in the chosen skin, with the skin under what is worn tucked in (mh_skin.gdshader).
 func _dress_body(mi: MeshInstance3D, worn: int) -> void:
 	var skin_tex := ""
+	var skin_normal := ""
 	for s: Dictionary in CharacterLook.skins(look.body):
 		if s.id == look.skin:
 			skin_tex = s.tex
+			skin_normal = str(s.get("normal", ""))
 	var m := ShaderMaterial.new()
 	m.shader = SKIN_SHADER
 	m.set_shader_parameter("skin_tex", _tex(skin_tex))
+	m.set_shader_parameter("skin_normal", _tex(skin_normal))
+	m.set_shader_parameter("pores", _tex(str(CharacterLook.catalog().face.get("pores", ""))))
+	if skin_normal == "":
+		m.set_shader_parameter("crease_strength", 0.0)
 	m.set_shader_parameter("worn", worn)
 	mi.material_override = m
 
@@ -73,7 +84,12 @@ func _eye_material() -> StandardMaterial3D:
 	for e: Dictionary in CharacterLook.eyes():
 		if e.id == look.eyes:
 			m.albedo_texture = _tex(e.tex)
-	m.roughness = 0.12
+	# A wet, glassy eye: a sharp clear coat over the iris catches the light.
+	m.roughness = 0.35
+	m.metallic_specular = 0.6
+	m.clearcoat_enabled = true
+	m.clearcoat = 1.0
+	m.clearcoat_roughness = 0.04
 	return m
 
 
@@ -86,7 +102,14 @@ func _card_material(tex_path: String, color: Color, grey_tex: bool) -> StandardM
 	m.alpha_scissor_threshold = 0.4
 	m.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.roughness = 0.7
+	# Hair: a soft sheen, and light from behind glows through its edges.
+	m.roughness = 0.55
+	m.metallic_specular = 0.35
+	m.backlight_enabled = true
+	m.backlight = (color if grey_tex else Color(0.3, 0.25, 0.2)).lightened(0.15) * 0.5
+	m.rim_enabled = true
+	m.rim = 0.25
+	m.rim_tint = 0.8
 	return m
 
 
@@ -114,6 +137,13 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		c.set_shader_parameter("tint", color)
 		c.set_shader_parameter("worn", worn)
 		c.set_shader_parameter("roughness", 0.6 if slot == "shoes" else 0.85)
+		c.set_shader_parameter("sheen", 0.1 if slot == "shoes" else 0.35)
+		c.set_shader_parameter("layer_bias", LAYER_BIAS.get(slot, 0.0))
+		c.set_shader_parameter("tuck", TUCK.get(slot, 0.02))
+		var normal := str(entry.get("normal", ""))
+		if normal != "":
+			c.set_shader_parameter("cloth_normal", _tex(normal))
+			c.set_shader_parameter("has_normal", true)
 		m = c
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		var skin := mi.skin

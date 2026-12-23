@@ -7,14 +7,16 @@
      "id": "light",
      "name": "Light",
      "tex": "textures/skin_male_light.jpg",
+     "normal": "textures/skin_male_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
-     "swatch": "#e2ad92"
+     "swatch": "#e2ad91"
     },
     {
      "id": "fair",
      "name": "Fair",
      "tex": "textures/skin_male_fair.jpg",
+     "normal": "textures/skin_male_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#e2ae8e"
@@ -23,6 +25,7 @@
      "id": "tan",
      "name": "Tan",
      "tex": "textures/skin_male_tan.jpg",
+     "normal": "textures/skin_male_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#cea78c"
@@ -31,6 +34,7 @@
      "id": "brown",
      "name": "Brown",
      "tex": "textures/skin_male_brown.jpg",
+     "normal": "textures/skin_male_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#623d29"
@@ -39,6 +43,7 @@
      "id": "dark",
      "name": "Dark",
      "tex": "textures/skin_male_dark.jpg",
+     "normal": "textures/skin_male_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#553625"
@@ -54,14 +59,16 @@
      "id": "light",
      "name": "Light",
      "tex": "textures/skin_female_light.jpg",
+     "normal": "textures/skin_female_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
-     "swatch": "#cf9f7c"
+     "swatch": "#ce9f7c"
     },
     {
      "id": "fair",
      "name": "Fair",
      "tex": "textures/skin_female_fair.jpg",
+     "normal": "textures/skin_female_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#d4a98c"
@@ -70,6 +77,7 @@
      "id": "tan",
      "name": "Tan",
      "tex": "textures/skin_female_tan.jpg",
+     "normal": "textures/skin_female_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#d8ac8a"
@@ -78,6 +86,7 @@
      "id": "brown",
      "name": "Brown",
      "tex": "textures/skin_female_brown.jpg",
+     "normal": "textures/skin_female_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#663b29"
@@ -86,6 +95,7 @@
      "id": "dark",
      "name": "Dark",
      "tex": "textures/skin_female_dark.jpg",
+     "normal": "textures/skin_female_n.jpg",
      "author": "MakeHuman Community",
      "license": "CC0",
      "swatch": "#643b29"
@@ -376,11 +386,13 @@
    "bodies": {
     "male": {
      "file": "male/top_tshirt.glb",
-     "tex": "textures/elvs_crude_t-shirt_male.jpg"
+     "tex": "textures/elvs_crude_t-shirt_male.jpg",
+     "normal": "textures/elvs_crude_t-shirt_male_n.jpg"
     },
     "female": {
      "file": "female/top_tshirt.glb",
-     "tex": "textures/joepal_crude_t-shirt_female.jpg"
+     "tex": "textures/joepal_crude_t-shirt_female.jpg",
+     "normal": "textures/joepal_crude_t-shirt_female_n.jpg"
     }
    },
    "bit": 0
@@ -395,11 +407,13 @@
    "bodies": {
     "male": {
      "file": "male/top_tucked.glb",
-     "tex": "textures/toigo_basic_tucked_t-shirt.jpg"
+     "tex": "textures/toigo_basic_tucked_t-shirt.jpg",
+     "normal": "textures/toigo_basic_tucked_t-shirt_n.jpg"
     },
     "female": {
      "file": "female/top_tucked.glb",
-     "tex": "textures/toigo_basic_tucked_t-shirt.jpg"
+     "tex": "textures/toigo_basic_tucked_t-shirt.jpg",
+     "normal": "textures/toigo_basic_tucked_t-shirt_n.jpg"
     }
    },
    "bit": 1
@@ -414,11 +428,13 @@
    "bodies": {
     "male": {
      "file": "male/top_polo.glb",
-     "tex": "textures/namuhekam_male_polo_shirt.jpg"
+     "tex": "textures/namuhekam_male_polo_shirt.jpg",
+     "normal": "textures/namuhekam_male_polo_shirt_n.jpg"
     },
     "female": {
      "file": "female/top_polo.glb",
-     "tex": "textures/namuhekam_male_polo_shirt.jpg"
+     "tex": "textures/namuhekam_male_polo_shirt.jpg",
+     "normal": "textures/namuhekam_male_polo_shirt_n.jpg"
     }
    },
    "bit": 2
@@ -433,11 +449,13 @@
    "bodies": {
     "male": {
      "file": "male/top_sweater.glb",
-     "tex": "textures/toigo_fisherman_sweater.jpg"
+     "tex": "textures/toigo_fisherman_sweater.jpg",
+     "normal": "textures/toigo_fisherman_sweater_n.jpg"
     },
     "female": {
      "file": "female/top_sweater.glb",
-     "tex": "textures/toigo_fisherman_sweater.jpg"
+     "tex": "textures/toigo_fisherman_sweater.jpg",
+     "normal": "textures/toigo_fisherman_sweater_n.jpg"
     }
    },
    "bit": 3
@@ -452,11 +470,13 @@
    "bodies": {
     "male": {
      "file": "male/top_tank.glb",
-     "tex": "textures/toigo_camisole_top.jpg"
+     "tex": "textures/toigo_camisole_top.jpg",
+     "normal": "textures/toigo_camisole_top_n.jpg"
     },
     "female": {
      "file": "female/top_tank.glb",
-     "tex": "textures/toigo_camisole_top.jpg"
+     "tex": "textures/toigo_camisole_top.jpg",
+     "normal": "textures/toigo_camisole_top_n.jpg"
     }
    },
    "bit": 4
@@ -471,11 +491,13 @@
    "bodies": {
     "male": {
      "file": "male/bottom_shorts.glb",
-     "tex": "textures/cortu_jeans_shorts.jpg"
+     "tex": "textures/cortu_jeans_shorts.jpg",
+     "normal": "textures/cortu_jeans_shorts_n.jpg"
     },
     "female": {
      "file": "female/bottom_shorts.glb",
-     "tex": "textures/cortu_jeans_shorts.jpg"
+     "tex": "textures/cortu_jeans_shorts.jpg",
+     "normal": "textures/cortu_jeans_shorts_n.jpg"
     }
    },
    "bit": 5
@@ -490,11 +512,13 @@
    "bodies": {
     "male": {
      "file": "male/bottom_cargo.glb",
-     "tex": "textures/cortu_cargo_pants.jpg"
+     "tex": "textures/cortu_cargo_pants.jpg",
+     "normal": "textures/cortu_cargo_pants_n.jpg"
     },
     "female": {
      "file": "female/bottom_cargo.glb",
-     "tex": "textures/cortu_cargo_pants.jpg"
+     "tex": "textures/cortu_cargo_pants.jpg",
+     "normal": "textures/cortu_cargo_pants_n.jpg"
     }
    },
    "bit": 6
@@ -509,11 +533,13 @@
    "bodies": {
     "male": {
      "file": "male/bottom_tights.glb",
-     "tex": "textures/toigo_wool_pants.jpg"
+     "tex": "textures/toigo_wool_pants.jpg",
+     "normal": "textures/toigo_wool_pants_n.jpg"
     },
     "female": {
      "file": "female/bottom_tights.glb",
-     "tex": "textures/toigo_wool_pants.jpg"
+     "tex": "textures/toigo_wool_pants.jpg",
+     "normal": "textures/toigo_wool_pants_n.jpg"
     }
    },
    "bit": 7
@@ -528,11 +554,13 @@
    "bodies": {
     "male": {
      "file": "male/shoes_trainers.glb",
-     "tex": "textures/shoes05.jpg"
+     "tex": "textures/shoes05.jpg",
+     "normal": "textures/shoes05_n.jpg"
     },
     "female": {
      "file": "female/shoes_trainers.glb",
-     "tex": "textures/shoes05.jpg"
+     "tex": "textures/shoes05.jpg",
+     "normal": "textures/shoes05_n.jpg"
     }
    },
    "bit": 8
@@ -547,11 +575,13 @@
    "bodies": {
     "male": {
      "file": "male/shoes_runners.glb",
-     "tex": "textures/shoes06.jpg"
+     "tex": "textures/shoes06.jpg",
+     "normal": "textures/shoes06_n.jpg"
     },
     "female": {
      "file": "female/shoes_runners.glb",
-     "tex": "textures/shoes06.jpg"
+     "tex": "textures/shoes06.jpg",
+     "normal": "textures/shoes06_n.jpg"
     }
    },
    "bit": 9
@@ -566,11 +596,13 @@
    "bodies": {
     "male": {
      "file": "male/shoes_sneakers.glb",
-     "tex": "textures/shoes02.jpg"
+     "tex": "textures/shoes02.jpg",
+     "normal": "textures/shoes02_n.jpg"
     },
     "female": {
      "file": "female/shoes_sneakers.glb",
-     "tex": "textures/shoes02.jpg"
+     "tex": "textures/shoes02.jpg",
+     "normal": "textures/shoes02_n.jpg"
     }
    },
    "bit": 10
@@ -585,11 +617,13 @@
    "bodies": {
     "male": {
      "file": "male/shoes_smart.glb",
-     "tex": "textures/shoes01.jpg"
+     "tex": "textures/shoes01.jpg",
+     "normal": "textures/shoes01_n.jpg"
     },
     "female": {
      "file": "female/shoes_smart.glb",
-     "tex": "textures/shoes01.jpg"
+     "tex": "textures/shoes01.jpg",
+     "normal": "textures/shoes01_n.jpg"
     }
    },
    "bit": 11
@@ -604,11 +638,13 @@
    "bodies": {
     "male": {
      "file": "male/shoes_boots.glb",
-     "tex": "textures/shoes03.jpg"
+     "tex": "textures/shoes03.jpg",
+     "normal": "textures/shoes03_n.jpg"
     },
     "female": {
      "file": "female/shoes_boots.glb",
-     "tex": "textures/shoes03.jpg"
+     "tex": "textures/shoes03.jpg",
+     "normal": "textures/shoes03_n.jpg"
     }
    },
    "bit": 12
@@ -623,11 +659,13 @@
    "bodies": {
     "male": {
      "file": "male/gloves_short.glb",
-     "tex": "textures/toigo_gloves_short.jpg"
+     "tex": "textures/toigo_gloves_short.jpg",
+     "normal": "textures/toigo_gloves_short_n.jpg"
     },
     "female": {
      "file": "female/gloves_short.glb",
-     "tex": "textures/toigo_gloves_short.jpg"
+     "tex": "textures/toigo_gloves_short.jpg",
+     "normal": "textures/toigo_gloves_short_n.jpg"
     }
    },
    "bit": 13
@@ -722,6 +760,7 @@
  "face": {
   "eyebrows": "textures/eyebrows.png",
   "eyelashes": "textures/eyelashes.png",
+  "pores": "textures/skin_pores_n.jpg",
   "author": "MakeHuman Community",
   "license": "CC0"
  }

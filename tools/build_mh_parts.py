@@ -4,6 +4,8 @@
 # part, all skinned to the same game_engine skeleton for that body. The body's second
 # UV map (UV2 in Godot) holds, per skin vertex, a bit for every part that covers it
 # (low byte in U, high byte in V), so the game tucks only covered skin under clothes.
+# Clothes take their bone weights from the skin under them, so they bend exactly like it
+# and a shirt's hem never lifts off the trousers when the rider leans.
 # Writes textures/ and parts.json (catalog with credits and each covering part's bit).
 # Then run tools/mh_textures.py on the texjobs.json written next to the output folder.
 import bpy, sys, os, json, re, traceback
@@ -76,7 +78,10 @@ COVER_KINDS = ("top", "bottom", "shoes", "gloves")
 ## Clothes over clothes: a part tucks under any covering part of a higher layer.
 LAYER = {"shoes": 1, "bottom": 2, "top": 3, "gloves": 4}
 COVER_PARTS = [q[0] for q in PARTS if q[1] in COVER_KINDS]
-assert len(COVER_PARTS) <= 16, "the cover mask has 16 bits"
+## The cover mask's top bit marks a part's inner layer (the inside of a folded
+## waistband or cuff): its normal points into the body, so it tucks the other way.
+INNER_BIT = 15
+assert len(COVER_PARTS) <= INNER_BIT, "the cover mask has 15 bits for parts"
 
 
 def mhmat_of(folder, name):
@@ -87,6 +92,19 @@ def mhmat_of(folder, name):
                 m = re.match(r"\s*material\s+(\S+)", line)
                 if m:
                     return os.path.join(d, m.group(1))
+    return None
+
+
+def normal_of(mhmat):
+    """The material's own normal map, or None (most skins and many clothes have none)."""
+    if not mhmat or not os.path.exists(mhmat):
+        return None
+    for line in open(mhmat, encoding="utf-8", errors="replace"):
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] in ("normalmapTexture", "bumpTexture"):
+            t = os.path.join(os.path.dirname(mhmat), parts[1])
+            if os.path.exists(t) and re.search(r"norm", parts[1], re.I):
+                return t
     return None
 
 
@@ -158,8 +176,9 @@ def body_vertices(body):
     return skin, co, nrm
 
 
-def covered(part, skin, co, nrm):
-    """Skin vertices the part lies over: a short ray out along the skin normal hits it."""
+def covered(part, skin, co, nrm, lift=0.0):
+    """Skin vertices the part lies over: a short ray out along the skin normal hits it.
+    lift: also count vertices up to this far below the part's edge (a hem rides up as you lean)."""
     pco, ppolys = evaluated_coords(part)
     if not ppolys:
         return set()
@@ -167,6 +186,17 @@ def covered(part, skin, co, nrm):
     out = set()
     for vi in skin:
         hit = tree.ray_cast(co[vi] - nrm[vi] * 0.004, nrm[vi], 0.08)
+        if hit[0] is None and lift > 0.0:
+            hit = tree.ray_cast(co[vi] + Vector((0.0, 0.0, lift)) - nrm[vi] * 0.004, nrm[vi], 0.08)
+        if hit[0] is None and lift > 0.0:
+            # A rolled waistband's normal points up: look straight out from the body's middle too.
+            out_dir = Vector((co[vi].x, co[vi].y, 0.0))
+            if out_dir.length > 1e-4:
+                out_dir.normalize()
+                for up in (0.0, lift):
+                    hit = tree.ray_cast(co[vi] + Vector((0.0, 0.0, up)) - out_dir * 0.004, out_dir, 0.08)
+                    if hit[0] is not None:
+                        break
         if hit[0] is not None:
             out.add(vi)
     return out
@@ -189,6 +219,36 @@ def part_vertices(part):
     co = [part.matrix_world @ v.co for v in me.vertices]
     nrm = [(part.matrix_world.to_3x3() @ v.normal).normalized() for v in me.vertices]
     return list(range(len(co))), co, nrm
+
+
+def take_body_weights(part, body, rig):
+    """Give the part the bone weights of the skin nearest it (each vertex: the face under it)."""
+    bones = {b.name for b in rig.data.bones if b.use_deform}
+    for g in list(part.vertex_groups):
+        part.vertex_groups.remove(g)
+    for g in body.vertex_groups:
+        if g.name in bones:
+            part.vertex_groups.new(name=g.name)
+    m = part.modifiers.new("Body weights", "DATA_TRANSFER")
+    m.object = body
+    m.use_vert_data = True
+    m.data_types_verts = {"VGROUP_WEIGHTS"}
+    m.vert_mapping = "POLYINTERP_NEAREST"
+    m.layers_vgroup_select_src = "ALL"
+    m.layers_vgroup_select_dst = "NAME"
+    m.mix_mode = "REPLACE"
+    m.mix_factor = 1.0
+    # Before the armature, so the game gets the weights and the skeleton still moves it.
+    while part.modifiers.find(m.name) > 0:
+        with bpy.context.temp_override(object=part, active_object=part):
+            bpy.ops.object.modifier_move_up(modifier=m.name)
+    with bpy.context.temp_override(object=part, active_object=part, selected_objects=[part]):
+        bpy.ops.object.modifier_apply(modifier=m.name)
+        bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
+        bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
+    for g in list(part.vertex_groups):     # bones nothing of the part follows
+        if not any(g.index == e.group and e.weight > 0 for v in part.data.vertices for e in v.groups):
+            part.vertex_groups.remove(g)
 
 
 def drop_masks(body):
@@ -241,8 +301,12 @@ def main():
         for sid, sname, src in SKINS[body_id]:
             t = tex_of(os.path.join(DATA, "skins", src, src + ".mhmat"))
             dest = "skin_%s_%s.jpg" % (body_id, sid)
-            texjobs[dest] = (t, "rgb")
-            skins.append({"id": sid, "name": sname, "tex": "textures/" + dest, "author": author_of("skins", src), "license": "CC0"})
+            texjobs[dest] = (t, "skin")
+            ndest = "skin_%s_n.jpg" % body_id    # one per body: the skins share their UVs and creases
+            if sid == "fair":
+                texjobs[ndest] = (t, "skin_normal")   # wrinkles and creases, from the skin picture
+            skins.append({"id": sid, "name": sname, "tex": "textures/" + dest, "normal": "textures/" + ndest,
+                          "author": author_of("skins", src), "license": "CC0"})
         zs = [co[i].z for i in skin]
         catalog["bodies"][body_id] = {"file": body_id + "/body.glb", "skins": skins,
                                       "height_m": round(max(zs) - min(zs), 3), "ground_m": round(-min(zs), 4)}
@@ -256,6 +320,8 @@ def main():
                 continue
             drop_masks(body)
             part.name = pid
+            if kind in COVER_KINDS:
+                take_body_weights(part, body, rig)
             cov = set()
             if pid in COVER_PARTS:
                 bit = COVER_PARTS.index(pid)
@@ -266,11 +332,18 @@ def main():
             tex = tex_of(mhmat_of(folder, s))
             tname = "%s.%s" % (s, "png" if kind in ("hair", "beard", "glasses") else "jpg")
             texjobs[tname] = (tex, "alpha_grey" if kind in ("hair", "beard", "glasses") else "grey")
+            nname = None
+            if kind in COVER_KINDS:     # bumps of the fabric: its own map, or one made from the picture
+                own = normal_of(mhmat_of(folder, s))
+                nname = "%s_n.jpg" % s
+                texjobs[nname] = (own, "normal") if own else (tex, "normal_from")
             meta = part_meta.setdefault(pid, {"id": pid, "kind": kind, "name": pname, "color": colour, "license": "CC0",
                                               "author": author_of(folder, s), "bodies": {}})
             if pid in COVER_PARTS:
                 meta["bit"] = COVER_PARTS.index(pid)
             meta["bodies"][body_id] = {"file": "%s/%s.glb" % (body_id, pid), "tex": "textures/" + tname}
+            if nname:
+                meta["bodies"][body_id]["normal"] = "textures/" + nname
             if pid in COVER_PARTS:
                 p(body_id, pid, "covers skin", len(cov))
                 continue          # exported below, once every part over it is known
@@ -278,17 +351,24 @@ def main():
             p(body_id, pid, "verts", len(part.data.vertices), "bytes", size)
             bpy.data.objects.remove(part, do_unlink=True)
         # Clothes over clothes: each covering part's vertices get the bits of the parts above it.
+        bco, bpolys = evaluated_coords(body)
+        btree = BVHTree.FromPolygons(bco, bpolys)
         for pid, (part, kind) in worn.items():
             idx, pco, pn = part_vertices(part)
             pmask = {}
+            for vi in idx:           # inner layers: facing the same way as the skin under them? no
+                near = btree.find_nearest(pco[vi])
+                if near[1] is not None and pn[vi].dot(near[1]) < 0.0:
+                    pmask[vi] = 1 << INNER_BIT
             for oid, (other, okind) in worn.items():
                 if LAYER[okind] <= LAYER[kind]:
                     continue
-                for vi in covered(other, idx, pco, pn):
+                for vi in covered(other, idx, pco, pn, 0.03 if kind == "bottom" and okind == "top" else 0.0):
                     pmask[vi] = pmask.get(vi, 0) | (1 << COVER_PARTS.index(oid))
             write_cover_uv(part, pmask)
             size = export([rig, part], os.path.join(OUT, body_id, pid + ".glb"))
-            p(body_id, pid, "verts", len(part.data.vertices), "bytes", size, "tucks under", len(pmask))
+            p(body_id, pid, "verts", len(part.data.vertices), "bytes", size, "tucks under",
+              sum(1 for m in pmask.values() if m & ~(1 << INNER_BIT)), "inner", sum(1 for m in pmask.values() if m >> INNER_BIT))
         for part, _ in worn.values():
             bpy.data.objects.remove(part, do_unlink=True)
         drop_masks(body)
@@ -299,10 +379,11 @@ def main():
         size = export([rig, body] + face, os.path.join(OUT, body_id, "body.glb"))
         p(body_id, "body.glb", size, "skin verts", len(skin), "covered", len(mask))
     for eid, ename in EYES:
-        texjobs["eye_%s.png" % eid] = (os.path.join(DATA, "eyes", "materials", eid + "_eye.png"), "rgb_small")
+        texjobs["eye_%s.png" % eid] = (os.path.join(DATA, "eyes", "materials", eid + "_eye.png"), "eye")
         catalog["eyes"].append({"id": eid, "name": ename, "tex": "textures/eye_%s.png" % eid, "swatch": EYE_SWATCH[eid]})
     catalog["parts"] = [part_meta[pid] for pid, *_ in PARTS if pid in part_meta]
-    catalog["face"] = {"eyebrows": "textures/eyebrows.png", "eyelashes": "textures/eyelashes.png",
+    texjobs["skin_pores_n.jpg"] = ("", "pores")    # made, not from MakeHuman
+    catalog["face"] = {"eyebrows": "textures/eyebrows.png", "eyelashes": "textures/eyelashes.png", "pores": "textures/skin_pores_n.jpg",
                        "author": "MakeHuman Community", "license": "CC0"}
     json.dump(catalog, open(os.path.join(OUT, "parts.json"), "w"), indent=1)
     json.dump({k: [v[0], v[1]] for k, v in texjobs.items()}, open(os.path.join(OUT, "..", "texjobs.json"), "w"), indent=1)

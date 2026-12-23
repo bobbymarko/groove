@@ -3,8 +3,15 @@ shader_type spatial;
 // every part that lies over it (tools/build_mh_parts.py: low byte in U, high
 // byte as 1 - V after the glTF flip). Skin under a part being worn is tucked a
 // little inward, so it never shows through cloth when the body bends.
+// Looks: light soaks into the skin (subsurface scattering), creases from the
+// skin picture (skin_normal) and fine pores on top (pores, tiled).
 
 uniform sampler2D skin_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D skin_normal : hint_normal, filter_linear_mipmap_anisotropic;
+uniform sampler2D pores : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float pore_scale = 22.0;     // pore tiles across the body's texture
+uniform float pore_strength = 0.6;
+uniform float crease_strength = 1.0;
 uniform int worn = 0;            // bits of the parts worn now (CharacterLook part "bit")
 uniform float tuck = 0.02;       // metres
 
@@ -16,10 +23,25 @@ void vertex() {
 	}
 }
 
+// Two normal maps as one: add their slopes ("whiteout" blend). Only .xy are
+// read, as Godot keeps two channels of a normal map.
+vec3 blend_normals(vec2 a, vec2 b) {
+	vec2 xy = a + b;
+	return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+}
+
 void fragment() {
-	ALBEDO = texture(skin_tex, UV).rgb;
-	ROUGHNESS = 0.62;
-	SPECULAR = 0.35;
-	RIM = 0.12;
-	RIM_TINT = 0.6;
+	vec3 c = texture(skin_tex, UV).rgb;
+	ALBEDO = c;
+	vec2 crease = (texture(skin_normal, UV).xy * 2.0 - 1.0) * crease_strength;
+	vec2 pore = (texture(pores, UV * pore_scale).xy * 2.0 - 1.0) * pore_strength;
+	NORMAL_MAP = blend_normals(crease, pore) * 0.5 + 0.5;
+	NORMAL_MAP_DEPTH = 1.0;
+	// Darker spots (pores, creases, stubble) are a little rougher than the skin around them.
+	float lum = dot(c, vec3(0.3, 0.59, 0.11));
+	ROUGHNESS = mix(0.58, 0.44, smoothstep(0.1, 0.6, lum));
+	SPECULAR = 0.42;
+	SSS_STRENGTH = 0.45;
+	RIM = 0.06;
+	RIM_TINT = 0.7;
 }
