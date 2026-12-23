@@ -8,12 +8,19 @@ const QUIET_SECONDS := 30.0      ## riders say something at least every few seco
 const MAX_MESSAGES := 30.0       ## a second, from one rider
 const MAX_WAITING := 16          ## connections that have not said hello yet
 
+const WRONG_PASSWORD_SECONDS := 1.0   ## before saying so: guessing is slow
+
+var title := ""                  ## the server's name, shown to those who join
 var scene := "summer"
+var password := ""               ## "" lets anyone in
+var bans := {}                   ## rider key -> name when banned; bans_changed says when to save it
 var max_riders := 50
 var log_joins := false
 
+signal bans_changed
+
 var _tcp := TCPServer.new()
-var _peers: Array[Dictionary] = []   ## {ws, id (0 before hello), name, state, age, quiet, allowance}
+var _peers: Array[Dictionary] = []   ## {ws, id (0 before hello), name, key, state, age, quiet, allowance, refuse_at}
 var _next_id := 1
 var _clock := 0.0
 
@@ -45,7 +52,7 @@ func step(delta: float) -> void:
 		ws.outbound_buffer_size = 1 << 17
 		ws.max_queued_packets = 256
 		if ws.accept_stream(stream) == OK:
-			_peers.append({"ws": ws, "id": 0, "name": "", "state": PackedByteArray(), "age": 0.0, "quiet": 0.0, "allowance": MAX_MESSAGES})
+			_peers.append({"ws": ws, "id": 0, "name": "", "key": "", "refuse_at": INF, "state": PackedByteArray(), "age": 0.0, "quiet": 0.0, "allowance": MAX_MESSAGES})
 	for p in _peers.duplicate():
 		_read(p, delta)
 	for p in _peers.duplicate():
@@ -64,6 +71,10 @@ func _read(p: Dictionary, delta: float) -> void:
 	p.quiet += delta
 	p.allowance = minf(p.allowance + delta * MAX_MESSAGES, MAX_MESSAGES)
 	ws.poll()
+	if p.age >= p.refuse_at:
+		p.refuse_at = INF
+		_refuse(p, "password")
+		return
 	while ws.get_ready_state() == WebSocketPeer.STATE_OPEN and ws.get_available_packet_count() > 0:
 		var b := ws.get_packet()
 		p.allowance -= 1.0
@@ -81,7 +92,7 @@ func _read(p: Dictionary, delta: float) -> void:
 		var m := GroupProtocol.read_text(b)
 		match str(m.get("t", "")):
 			"hello":
-				if p.id == 0:
+				if p.id == 0 and is_inf(p.refuse_at):
 					_welcome(p, m)
 			"stop":
 				p.state = PackedByteArray()
@@ -92,6 +103,13 @@ func _welcome(p: Dictionary, m: Dictionary) -> void:
 	if not (v is float or v is int) or int(v) != GroupProtocol.VERSION:
 		_refuse(p, "version")
 		return
+	p.key = str(m.get("key", "")).left(64)
+	if p.key != "" and bans.has(p.key):
+		_refuse(p, "banned")
+		return
+	if password != "" and str(m.get("password", "")).sha256_text() != password.sha256_text():
+		p.refuse_at = p.age + WRONG_PASSWORD_SECONDS
+		return
 	if riders() >= max_riders:
 		_refuse(p, "full")
 		return
@@ -101,7 +119,7 @@ func _welcome(p: Dictionary, m: Dictionary) -> void:
 			others.append({"id": o.id, "name": o.name})
 	p.name = GroupProtocol.clean_name(m.get("name", ""))
 	p.id = _free_id()
-	_say(p, {"t": "welcome", "id": p.id, "scene": scene, "riders": others})
+	_say(p, {"t": "welcome", "id": p.id, "title": title, "scene": scene, "riders": others})
 	for o in _peers:
 		if o.id > 0 and o != p:
 			_say(o, {"t": "join", "id": p.id, "name": p.name})
@@ -129,6 +147,7 @@ func _drop(p: Dictionary) -> void:
 
 
 func _refuse(p: Dictionary, why: String) -> void:
+	p.state = PackedByteArray()
 	_say(p, {"t": "refuse", "why": why})
 	p.ws.close(1000, why)
 
@@ -136,6 +155,46 @@ func _refuse(p: Dictionary, why: String) -> void:
 func _say(p: Dictionary, m: Dictionary) -> void:
 	if p.ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		p.ws.send_text(JSON.stringify(m))
+
+
+## Names of everyone here, in the order they came.
+func names() -> Array[String]:
+	var out: Array[String] = []
+	for p in _peers:
+		if p.id > 0:
+			out.append(p.name)
+	return out
+
+
+## Send away everyone by that name (any case). Returns how many.
+func kick(who: String, why := "kicked") -> int:
+	var n := 0
+	for p in _peers:
+		if p.id > 0 and str(p.name).to_lower() == who.strip_edges().to_lower():
+			if why == "banned" and p.key != "":
+				bans[p.key] = p.name
+			_refuse(p, why)
+			n += 1
+	if why == "banned" and n > 0:
+		bans_changed.emit()
+	return n
+
+
+## Keep them out: by the key their copy of Groove sends, as names are easily
+## changed. A determined person can still get round it; a password cannot be.
+func ban(who: String) -> int:
+	return kick(who, "banned")
+
+
+func unban(who: String) -> int:
+	var n := 0
+	for k in bans.keys():
+		if str(bans[k]).to_lower() == who.strip_edges().to_lower():
+			bans.erase(k)
+			n += 1
+	if n > 0:
+		bans_changed.emit()
+	return n
 
 
 func _send_snapshot() -> void:

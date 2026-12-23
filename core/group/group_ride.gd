@@ -12,6 +12,8 @@ const CONNECT_SECONDS := 10.0
 
 var state := State.OFF
 var problem := ""                ## why joining failed, for the sheet
+var title := ""                  ## the server's name
+var wants_password := false      ## the last try was refused for want of the right one
 var scene := ""                  ## the server's scenery, everyone's world
 var riders := {}                 ## id -> {name, track}
 var id := 0
@@ -19,20 +21,27 @@ var id := 0
 var _ws: WebSocketPeer
 var _url := ""
 var _name := ""
+var _password := ""
+var _key := ""
 var _was_joined := false
 var _clock := 0.0                ## since connecting began, or until the next try
 var _send_clock := 0.0
 var _me := PackedByteArray()     ## our latest state; empty when not on a ride
 
 
-func join(address: String, rider_name: String) -> void:
+## secret: this install's own, never sent; the server gets a key made from it
+## that only it ever sees, to tell a banned rider by.
+func join(address: String, rider_name: String, password := "", secret := "") -> void:
 	leave()
+	wants_password = false
+	_password = password
 	_name = GroupProtocol.clean_name(rider_name)
 	_url = GroupProtocol.url_for(address)
 	if _url == "":
 		problem = "That address doesn't work"
 		changed.emit()
 		return
+	_key = (secret + "|" + _url.get_slice("://", 1).to_lower()).sha256_text().left(32) if secret != "" else ""
 	_was_joined = false
 	_connect()
 
@@ -103,7 +112,7 @@ func step(delta: float) -> void:
 		WebSocketPeer.STATE_OPEN:
 			if id == 0 and not _ws.has_meta("hello"):
 				_ws.set_meta("hello", true)
-				_ws.send_text(JSON.stringify({"t": "hello", "v": GroupProtocol.VERSION, "name": _name}))
+				_ws.send_text(JSON.stringify({"t": "hello", "v": GroupProtocol.VERSION, "name": _name, "key": _key, "password": _password}))
 			while _ws != null and _ws.get_available_packet_count() > 0:
 				_hear(_ws.get_packet(), _ws.was_string_packet())
 	if _ws == null:
@@ -170,6 +179,8 @@ func _hear(b: PackedByteArray, text: bool) -> void:
 				return
 			id = int(m.get("id", 0))
 			scene = where
+			title = str(m.get("title", "")).left(200)
+			title = GroupProtocol.clean_name(title) if title != "" else ""
 			state = State.JOINED
 			problem = ""
 			_was_joined = true
@@ -195,6 +206,11 @@ func _add(r: Dictionary) -> void:
 
 func _refused(why: String) -> void:
 	match why:
+		"kicked": _give_up("You were removed from that ride")
+		"banned": _give_up("You can't join that server")
+		"password":
+			wants_password = true
+			_give_up("That server needs the right password")
 		"full": _give_up("That ride is full")
 		"version": _give_up("That server needs a different version of Groove")
 		_: _give_up("The server closed the connection")

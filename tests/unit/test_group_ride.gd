@@ -110,3 +110,65 @@ func test_two_riders_meet() -> void:
 	assert_true(_until([s, b], func() -> bool: return b.state == Client.State.JOINED), "back by itself")
 	for n in [a, b, c, s]:
 		n.free()
+
+
+func _dir() -> String:
+	var d := OS.get_cache_dir().path_join("groove-test-%d" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(d)
+	for f in DirAccess.get_files_at(d):
+		DirAccess.remove_absolute(d.path_join(f))
+	return d
+
+
+func test_password_kick_and_ban() -> void:
+	var d := _dir()
+	var h := GroupHost.new()
+	assert_true(h.start(["port=18799", "address=127.0.0.1", "password=pedal", "name=Club"], d) == "")
+	var s := h.server
+	var url := "ws://127.0.0.1:18799"
+	var a: Node = Client.new()
+	a.join(url, "Jack", "", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.wants_password), "no password, no entry")
+	a.join(url, "Jack", "wrong", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.wants_password), "nor a wrong one")
+	assert_true(s.riders() == 0)
+	a.join(url, "Jack", "pedal", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.joined()) and a.title == "Club", "the right one gets in")
+	assert_true(h._obey("list", "") == "1 of 50 riders: Jack", h._obey("list", ""))
+	assert_true(h._obey("kick", "nobody").begins_with("Nobody"))
+	h._obey("kick", "jack")
+	assert_true(_until([s, a], func() -> bool: return a.problem == "You were removed from that ride"), "kicked, and does not come straight back")
+	a.join(url, "Jack", "pedal", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.joined()), "a kick is not a ban")
+	h._obey("ban", "Jack")
+	assert_true(_until([s, a], func() -> bool: return a.problem == "You can't join that server"), "banned")
+	s.stop()
+	var again := GroupHost.new()
+	assert_true(again.start(["port=18798", "address=127.0.0.1"], d) == "")
+	a.join("ws://127.0.0.1:18798", "Someone else", "", "jacks-secret")
+	assert_true(_until([again.server, a], func() -> bool: return a.joined()), "the key differs from server to server")
+	again.server.stop()
+	var same := GroupHost.new()
+	assert_true(same.start(["port=18799", "address=127.0.0.1"], d) == "")
+	a.join(url, "Someone else", "", "jacks-secret")
+	assert_true(_until([same.server, a], func() -> bool: return a.problem == "You can't join that server"), "a new name and a restart do not lift a ban")
+	same._obey("unban", "Jack")
+	a.join(url, "Jack", "", "jacks-secret")
+	assert_true(_until([same.server, a], func() -> bool: return a.joined()), "unbanned")
+	same.server.stop()
+	for n in [a, h, again, same]:
+		n.free()
+
+
+func test_options() -> void:
+	var d := _dir()
+	assert_true(GroupHost.options(["scene=moon"], d).has("problem"))
+	assert_true(GroupHost.options(["port=abc"], d).has("problem"))
+	assert_true(GroupHost.options(["password=a=b"], d).password == "a=b")
+	var f := FileAccess.open(d.path_join("server.cfg"), FileAccess.WRITE)
+	f.store_string("[server]\nscene=\"autumn\"\nmax=12\n")
+	f.close()
+	var o := GroupHost.options(["max=8"], d)
+	assert_true(o.scene == "autumn" and o.max == "8", str(o))
+	for id in GroupHost.SCENES:
+		assert_true(ScenePreset.PRESETS.has(id), id)

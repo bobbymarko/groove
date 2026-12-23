@@ -80,4 +80,5 @@ LC_ALL=en_US.UTF-8 makensis -V2 -DVERSION="$VERSION" -DSRC="$ROOT/build/Groove-w
   -DPIECES="$ROOT/build/Groove-windows-pieces" \
   -DOUT="$ROOT/build/Groove-$VERSION-windows-setup.exe" tools/windows-installer.nsi > build/installer.log 2>&1 \
   || { echo "installer build failed, see build/installer.log"; exit 1; }
+"$ROOT/tools/build-server.sh"   # the group ride server people host themselves (R52)
 ls -la "build/Groove-$VERSION-macos.dmg" "build/Groove-$VERSION-macos.zip" "build/Groove-$VERSION-windows-setup.exe" "build/Groove-$VERSION-windows-x86_64.zip"

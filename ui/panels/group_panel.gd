@@ -5,6 +5,8 @@ extends VBoxContainer
 var _form: VBoxContainer
 var _name: LineEdit
 var _server: LineEdit
+var _password: LineEdit
+var _password_row: Control
 var _join: Button
 var _problem: Label
 var _in: VBoxContainer
@@ -21,6 +23,13 @@ func _ready() -> void:
 	_name.max_length = GroupProtocol.MAX_NAME
 	_server = HudStyle.input(HudStyle.row(_form, "Server"), App.group_server)
 	_server.text_submitted.connect(func(_t: String) -> void: _on_join())
+	_password_row = HudStyle.row(_form, "Password")     # only once a server asks for one
+	_password = HudStyle.input(_password_row, App.group_password(), "", true)
+	_password.text_submitted.connect(func(_t: String) -> void: _on_join())
+	_password_row.visible = _password.text != ""
+	_server.text_changed.connect(func(_t: String) -> void:   # a password belongs to one server
+		_password.text = ""
+		_password_row.visible = false)
 	_join = HudStyle.button(_form, "Join", 14, _on_join, "primary")
 	_problem = HudStyle.label(_form, "", 13, 500, Color(1, 0.6, 0.6))
 	_problem.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -39,7 +48,8 @@ func _on_join() -> void:
 	App.group_name = GroupProtocol.clean_name(_name.text)
 	App.group_server = _server.text.strip_edges()
 	App.save_settings()
-	Group.join(App.group_server, App.group_name)
+	App.save_group_password(_password.text)
+	Group.join(App.group_server, App.group_name, _password.text, App.group_secret())
 
 
 func _refresh() -> void:
@@ -47,11 +57,13 @@ func _refresh() -> void:
 	_in.visible = Group.joined()
 	_join.disabled = Group.state == Group.State.CONNECTING
 	_join.text = "Joining…" if _join.disabled else "Join"
+	_password_row.visible = _password_row.visible or Group.wants_password
 	_problem.text = Group.problem
 	_problem.visible = Group.problem != ""
 	if not Group.joined():
 		return
-	_where.text = "Reconnecting…" if Group.state == Group.State.LOST else str(ScenePreset.PRESETS[Group.scene].get("name", Group.scene.capitalize()))
+	var place := str(ScenePreset.PRESETS[Group.scene].get("name", Group.scene.capitalize()))
+	_where.text = "Reconnecting…" if Group.state == Group.State.LOST else (place if Group.title == "" else "%s · %s" % [Group.title, place])
 	for c in _who.get_children():
 		c.queue_free()
 	HudStyle.label(_who, "%s (you)" % App.group_name, 14)

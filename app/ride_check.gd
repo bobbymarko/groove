@@ -126,7 +126,16 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
-## "group=<server>": join through the real controls, ride, see the others, leave (R52).
+## Until joining has worked or not (a refusal takes the server a second).
+func _settled() -> void:
+	for i in 150:
+		await get_tree().create_timer(0.1).timeout
+		if Group.state != Group.State.CONNECTING:
+			await _frames(5)
+			return
+
+
+## "group=<server>" (and "password=<it>"): join through the real controls, ride, see the others, leave (R52).
 func _group(home: Node, sheet: WorkoutSheet, server: String) -> void:
 	var open := _button(home, "Ride together")
 	if open == null:
@@ -138,7 +147,15 @@ func _group(home: Node, sheet: WorkoutSheet, server: String) -> void:
 	panel._name.text = "Check"
 	panel._server.text = server
 	_button(panel, "Join").pressed.emit()
-	await get_tree().create_timer(2.0).timeout
+	await _settled()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("password="):      # the server asks for it; then it goes in
+			if Group.joined() or not panel._password_row.is_visible_in_tree():
+				_fail("the server did not ask for its password (%s)" % Group.problem)
+				return
+			panel._password.text = a.trim_prefix("password=")
+			_button(panel, "Join").pressed.emit()
+			await _settled()
 	if not Group.joined() or _button(panel, "Leave") == null:
 		_fail("could not join %s: %s" % [server, Group.problem])
 		return

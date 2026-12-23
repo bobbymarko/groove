@@ -1,0 +1,7 @@
+#!/bin/sh
+# Groove group ride server. With no command it runs; see README.md.
+HERE="$(dirname "$(readlink -f "$0")")"
+export GROOVE_DATA="${GROOVE_DATA:-$HERE}"
+# (the engine wants somewhere of its own to write)
+export XDG_DATA_HOME="$GROOVE_DATA/.godot" XDG_CONFIG_HOME="$GROOVE_DATA/.godot" XDG_CACHE_HOME="$GROOVE_DATA/.godot"
+exec "$HERE/bin/groove-server" --headless --no-header -- "$@"

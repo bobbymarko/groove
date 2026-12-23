@@ -1,0 +1,24 @@
+services:
+  groove:
+    build: .
+    container_name: groove-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8799:8799"   # for nginx or Caddy; "8799:8799" to let riders in directly
+    environment:
+      GROOVE_NAME: My Groove server
+      GROOVE_SCENE: summer
+      GROOVE_PASSWORD: ""
+      GROOVE_MAX: "50"
+    volumes:
+      - data:/data
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  data:

@@ -3,7 +3,7 @@
 Like Minecraft: one official server, and a small one anyone can run themselves. Social riding, not racing: the server believes what each rider's app says.
 
 1. **Ride together** (R52, built): riders on one server see each other in shared scenery.
-2. **Host your own**: a Linux and Docker download with a server name, password, rider limit, kick and ban.
+2. **Host your own** (built): a small Linux download, with or without Docker, with a server name, password, rider limit, kick and ban.
 3. **Group rides**: a shared start time, and "stay together" for different fitness levels.
 4. **Public server list**: servers can choose to be listed. The only central piece; joining by address works without it.
 
@@ -17,12 +17,8 @@ Riders' own characters (PR #15) replace the plain riders when ready.
 
 ## Run a server
 
+To host one, use the download: `tools/build-server.sh` makes `build/groove-server-<version>-linux-<arch>.tar.gz`, and [server/README.md](../server/README.md) inside it explains setup. To test from the repository, with riders to follow:
+
 ```bash
-tools/server.sh scene=summer
+tools/server.sh bots=3 pace=3
 ```
-
-Options: `scene=` (a ScenePreset id), `port=8799`, `max=50`, `bots=3` (test riders). It needs this repository and Godot until step 2.
-
-- **Same computer:** join `localhost`.
-- **Same network:** join the server computer's IP address.
-- **Over the internet:** put it behind the web server that already does HTTPS, which passes WebSocket connections to port 8799; riders join the plain domain name. Without HTTPS, join `address:8799`; names and positions then travel unencrypted.

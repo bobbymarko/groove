@@ -159,6 +159,26 @@ func set_secret(name: String, value: String) -> void:
 	_secrets.save_encrypted_pass(SECRETS_PATH, _install_key())
 
 
+## The last group ride password that was typed (R52).
+func group_password() -> String:
+	return get_secret("group_password")
+
+
+func save_group_password(value: String) -> void:
+	if not dry_run and value != group_password():
+		set_secret("group_password", value)
+
+
+## This install's own random value for group rides; it never leaves the
+## computer (GroupRide makes each server a key of its own from it).
+func group_secret() -> String:
+	var s := get_secret("group_secret")
+	if s == "" and not dry_run:
+		s = Crypto.new().generate_random_bytes(32).hex_encode()
+		set_secret("group_secret", s)
+	return s
+
+
 func _install_key() -> String:
 	if FileAccess.file_exists(INSTALL_KEY_PATH):
 		var f := FileAccess.open(INSTALL_KEY_PATH, FileAccess.READ)
