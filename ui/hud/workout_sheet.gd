@@ -54,6 +54,14 @@ func choose_scene(simulator: bool, w: Workout = null) -> void:
 		workout = w
 	if is_open():
 		close()
+	if Group.joined():             # everyone rides in the server's scenery (R52)
+		App.workout = workout
+		App.route = null
+		App.route_free = false
+		if simulator:
+			Devices.use_simulated_devices()
+		App.go_to("res://ui/screens/ride_screen.tscn")
+		return
 	ScenePicker.open(get_parent() as Control, self, workout, simulator)
 
 

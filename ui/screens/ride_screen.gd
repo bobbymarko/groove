@@ -77,6 +77,7 @@ var _voice: CoachVoice               ## reads the coach's notes aloud (spike: wh
 var _hud_root: MarginContainer
 var _groove: GrooveHud               ## the Groove HUD (the default); null with the Zwift-style panels
 const GROOVE_HEIGHT := 84.0          # the plan strip along the bottom edge
+const WHO_TOP := 230.0                # the group ride's list of riders, left, under the clock
 const MAP_SIZE := 250.0               # the route map, top right
 const COACH_BAND_ABOVE := 72.0       # room for the controls bar between the coach and the groove
 const COACH_BAND := 200.0            # the band the coach dialog is centred in
@@ -190,6 +191,8 @@ func _input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_controls_idle += delta
+	if _scene.others:
+		Group.report(_scene.distance, _scene.physics.speed if _scene.riding else 0.0, float(_cadence), _scene.riding)
 	if _map:
 		_map.set_at(clampf(_scene.distance - _scene.route_start, 0.0, App.route.length))
 	var show := _controls_idle < CONTROLS_HIDE_AFTER or _runner.state != WorkoutRunner.State.RUNNING or _tuning.visible or _side.is_open()
@@ -659,13 +662,21 @@ func _build_ui() -> void:
 	_scene = RideScene.new()
 	_scene.name = "RideScene"
 	_scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shared := Group.joined() and App.route == null
+	if shared:                       # a group ride (R52): the server's scenery, beside the others
+		_scene.preset_override = Group.scene
+		_scene.look_override = "real"
+		_scene.distance = Group.start_distance(_scene.distance)
 	add_child(_scene)
+	if shared:
+		_scene.others = OtherRiders.new(_scene, Group)
 	_fade = ColorRect.new()
 	_fade.color = Color(0.02, 0.02, 0.04, 1.0)
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade)
-	_scene.target_fraction_ahead = _target_fraction_ahead
+	if not shared:                   # hills from my own targets would be ground nobody else is on
+		_scene.target_fraction_ahead = _target_fraction_ahead
 	_tuning = TuningPanel.new()
 	_tuning.scene = _scene
 	_tuning.visible = false
@@ -817,6 +828,11 @@ func _build_ui() -> void:
 	_hud_parts = [fade, margin, centre, _graph, _fps_l]
 	if _groove:
 		_hud_parts.append(_groove)
+	if _scene.others:
+		var who := _scene.others.list
+		who.position = Vector2(GrooveHud.MARGIN, WHO_TOP)
+		add_child(who)
+		_hud_parts.append(who)
 
 
 ## Devices sheet mid-ride (R34): same panel as home; the ride keeps running behind it.
@@ -1045,5 +1061,6 @@ func _button(parent: Control, text: String, on_pressed: Callable) -> Button:
 
 
 func _exit_tree() -> void:
+	Group.stop_riding()
 	HudStyle.ride = false
 

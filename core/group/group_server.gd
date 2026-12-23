@@ -1,0 +1,165 @@
+class_name GroupServer
+extends Node
+## A group ride server (R52): passes along where everyone is, nothing more. It
+## never draws or simulates the world, so it runs on very little (tools/server.sh).
+
+const HELLO_SECONDS := 5.0       ## to say hello before being dropped
+const QUIET_SECONDS := 30.0      ## riders say something at least every few seconds
+const MAX_MESSAGES := 30.0       ## a second, from one rider
+const MAX_WAITING := 16          ## connections that have not said hello yet
+
+var scene := "summer"
+var max_riders := 50
+var log_joins := false
+
+var _tcp := TCPServer.new()
+var _peers: Array[Dictionary] = []   ## {ws, id (0 before hello), name, state, age, quiet, allowance}
+var _next_id := 1
+var _clock := 0.0
+
+
+func listen(port := GroupProtocol.PORT, address := "*") -> Error:
+	return _tcp.listen(port, address)
+
+
+func port() -> int:
+	return _tcp.get_local_port()
+
+
+func riders() -> int:
+	return _peers.filter(func(p: Dictionary) -> bool: return p.id > 0).size()
+
+
+func _process(delta: float) -> void:
+	step(delta)
+
+
+func step(delta: float) -> void:
+	while _tcp.is_connection_available():
+		var stream := _tcp.take_connection()
+		if _peers.size() >= max_riders + MAX_WAITING:
+			stream.disconnect_from_host()
+			continue
+		var ws := WebSocketPeer.new()
+		ws.inbound_buffer_size = 8192
+		ws.outbound_buffer_size = 1 << 17
+		ws.max_queued_packets = 256
+		if ws.accept_stream(stream) == OK:
+			_peers.append({"ws": ws, "id": 0, "name": "", "state": PackedByteArray(), "age": 0.0, "quiet": 0.0, "allowance": MAX_MESSAGES})
+	for p in _peers.duplicate():
+		_read(p, delta)
+	for p in _peers.duplicate():
+		var gone: bool = p.ws.get_ready_state() == WebSocketPeer.STATE_CLOSED
+		if gone or (p.id == 0 and p.age > HELLO_SECONDS) or p.quiet > QUIET_SECONDS:
+			_drop(p)
+	_clock += delta
+	if _clock >= 1.0 / GroupProtocol.UPDATE_HZ:
+		_clock = fmod(_clock, 1.0 / GroupProtocol.UPDATE_HZ)
+		_send_snapshot()
+
+
+func _read(p: Dictionary, delta: float) -> void:
+	var ws: WebSocketPeer = p.ws
+	p.age += delta
+	p.quiet += delta
+	p.allowance = minf(p.allowance + delta * MAX_MESSAGES, MAX_MESSAGES)
+	ws.poll()
+	while ws.get_ready_state() == WebSocketPeer.STATE_OPEN and ws.get_available_packet_count() > 0:
+		var b := ws.get_packet()
+		p.allowance -= 1.0
+		if p.allowance < 0.0:
+			_refuse(p, "busy")
+			return
+		p.quiet = 0.0
+		if not ws.was_string_packet():
+			if p.id > 0 and b.size() == GroupProtocol.STATE_BYTES and not GroupProtocol.read_state(b).is_empty():
+				p.state = b
+			continue
+		if b.size() > GroupProtocol.MAX_TEXT:
+			_refuse(p, "bad")
+			return
+		var m := GroupProtocol.read_text(b)
+		match str(m.get("t", "")):
+			"hello":
+				if p.id == 0:
+					_welcome(p, m)
+			"stop":
+				p.state = PackedByteArray()
+
+
+func _welcome(p: Dictionary, m: Dictionary) -> void:
+	var v: Variant = m.get("v", 0)
+	if not (v is float or v is int) or int(v) != GroupProtocol.VERSION:
+		_refuse(p, "version")
+		return
+	if riders() >= max_riders:
+		_refuse(p, "full")
+		return
+	var others: Array[Dictionary] = []
+	for o in _peers:
+		if o.id > 0:
+			others.append({"id": o.id, "name": o.name})
+	p.name = GroupProtocol.clean_name(m.get("name", ""))
+	p.id = _free_id()
+	_say(p, {"t": "welcome", "id": p.id, "scene": scene, "riders": others})
+	for o in _peers:
+		if o.id > 0 and o != p:
+			_say(o, {"t": "join", "id": p.id, "name": p.name})
+	if log_joins:
+		print("%s joined, %d riding" % [p.name, riders()])
+
+
+func _free_id() -> int:
+	while _peers.any(func(p: Dictionary) -> bool: return p.id == _next_id):
+		_next_id = _next_id % 65535 + 1
+	var id := _next_id
+	_next_id = _next_id % 65535 + 1
+	return id
+
+
+func _drop(p: Dictionary) -> void:
+	_peers.erase(p)
+	p.ws.close()
+	if p.id > 0:
+		for o in _peers:
+			if o.id > 0:
+				_say(o, {"t": "leave", "id": p.id})
+		if log_joins:
+			print("%s left, %d riding" % [p.name, riders()])
+
+
+func _refuse(p: Dictionary, why: String) -> void:
+	_say(p, {"t": "refuse", "why": why})
+	p.ws.close(1000, why)
+
+
+func _say(p: Dictionary, m: Dictionary) -> void:
+	if p.ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		p.ws.send_text(JSON.stringify(m))
+
+
+func _send_snapshot() -> void:
+	var snap := PackedByteArray()
+	for p in _peers:
+		if p.id > 0 and not p.state.is_empty():
+			var at := snap.size()
+			snap.resize(at + 2)
+			snap.encode_u16(at, p.id)
+			snap.append_array(p.state)
+	for p in _peers:
+		var ws: WebSocketPeer = p.ws
+		# Someone on a stalled connection misses snapshots rather than piling them up.
+		if p.id > 0 and ws.get_ready_state() == WebSocketPeer.STATE_OPEN and ws.get_current_outbound_buffered_amount() < 32768:
+			ws.send(snap)
+
+
+func stop() -> void:
+	for p in _peers:
+		p.ws.close()
+		p.ws.poll()
+	_peers.clear()
+	_tcp.stop()
+
+
+func _exit_tree() -> void:
+	stop()

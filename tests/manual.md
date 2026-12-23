@@ -74,3 +74,7 @@ Status 2026-09-02: step 1 imported into COROS fine; Strava forwarding still bein
 2. Launch the release build with `--args -- version=0.0.1`: the home footer shows "Update to <latest>"; the sheet shows the release notes and Download and install.
 3. macOS: Download and install. Expect: progress to 100 %, "Verifying", "Unpacking", "Installing", the app relaunches as the new version, and `Groove.previous.app` beside it disappears on that launch. A copy in `~/Downloads` that macOS translocated is refused with "Move Groove to Applications first".
 4. Windows: the sheet offers Download from GitHub and opens the release page.
+
+## Group rides (R52)
+
+Two computers, one running `tools/server.sh`: both join it in Ride together and start any workout. Each sees the other's rider move smoothly, with the right name and gap. Pause one: the other sees them stop. Stop the server for ten seconds and start it again: both reconnect by themselves. macOS asks once to allow finding devices on the local network.

@@ -55,6 +55,10 @@ func _run() -> void:
 	if sheet == null:
 		_fail("Home has no workout sheet")
 		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("group="):
+			await _group(home, sheet, a.trim_prefix("group="))
+			return
 	sheet.choose_scene(true, WorkoutLoader.load_file(WORKOUT, App.ftp))
 	await _frames(30)
 	var picker: ScenePicker = home.find_child("ScenePicker", true, false)
@@ -119,4 +123,42 @@ func _run() -> void:
 		end.pressed.emit()
 	await _frames(60)
 	print("[ridecheck] ok: %d tabs, %d seasons, Skip jumped %.0f m, %s after End" % [tabs.size(), seasons.size(), jumped, get_tree().current_scene.name])
+	get_tree().quit(0)
+
+
+## "group=<server>": join through the real controls, ride, see the others, leave (R52).
+func _group(home: Node, sheet: WorkoutSheet, server: String) -> void:
+	var open := _button(home, "Ride together")
+	if open == null:
+		_fail("no Ride together button")
+		return
+	open.pressed.emit()
+	await _frames(30)
+	var panel := home.find_children("*", "GroupPanel", true, false)[0] as GroupPanel
+	panel._name.text = "Check"
+	panel._server.text = server
+	_button(panel, "Join").pressed.emit()
+	await get_tree().create_timer(2.0).timeout
+	if not Group.joined() or _button(panel, "Leave") == null:
+		_fail("could not join %s: %s" % [server, Group.problem])
+		return
+	sheet.choose_scene(true, WorkoutLoader.load_file(WORKOUT, App.ftp))
+	await _frames(90)
+	var rs := get_tree().current_scene
+	var start := _button(rs, "Start")
+	if start:
+		start.pressed.emit()
+	await get_tree().create_timer(6.0).timeout
+	var drawn: int = rs._scene.others._shown.size()
+	if drawn == 0:
+		_fail("nobody else on the trail")
+		return
+	await _key(KEY_H)
+	await _key(KEY_H)
+	var end := _button(rs, "End")
+	if end:
+		end.pressed.emit()
+	await _frames(60)
+	Group.leave()
+	print("[ridecheck] ok: rode %s with %d others in sight" % [App.group_server, drawn])
 	get_tree().quit(0)

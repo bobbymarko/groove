@@ -560,6 +560,7 @@ func _build_ui() -> void:
 	_devices_l = HudStyle.label(head, "", 13, 500, HudStyle.TEXT_DIM)
 	_devices_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_nav_button(head, "bike", "How to ride", open_guide)
+	_nav_button(head, "signal", "Ride together", open_group)
 	_nav_button(head, "bluetooth", "Devices", open_devices)   # beside the device status text
 	_nav_button(head, "history", "Rides", open_rides)
 	_nav_button(head, "gear", "Settings", open_settings)
@@ -728,6 +729,15 @@ func open_devices() -> void:
 	var p := DevicesPanel.new()
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(p)
+	_side.show_content(v)
+
+
+## Ride together (R52): join a group ride server.
+func open_group() -> void:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_side.header(v, "Ride together")
+	v.add_child(GroupPanel.new())
 	_side.show_content(v)
 
 
