@@ -25,7 +25,10 @@ func test_names_are_cleaned() -> void:
 func test_addresses() -> void:
 	assert_true(GroupProtocol.url_for("ride.example.com") == "wss://ride.example.com")
 	assert_true(GroupProtocol.url_for("192.168.1.20") == "ws://192.168.1.20:8799")
-	assert_true(GroupProtocol.url_for("localhost") == "ws://localhost:8799")
+	assert_true(GroupProtocol.url_for("localhost") == "ws://127.0.0.1:8799")
+	assert_true(GroupProtocol.url_for("localhost:9000") == "ws://127.0.0.1:9000")
+	assert_true(GroupProtocol.url_for("ws://localhost:9000/x") == "ws://127.0.0.1:9000/x")
+	assert_true(GroupProtocol.url_for("localhost.example.com") == "wss://localhost.example.com")
 	assert_true(GroupProtocol.url_for("example.com:9000") == "ws://example.com:9000")
 	assert_true(GroupProtocol.url_for(" ") == "")
 

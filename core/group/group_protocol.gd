@@ -76,6 +76,12 @@ static func clean_name(raw: Variant) -> String:
 ## server behind HTTPS; a number, a port or a local name is one run directly.
 static func url_for(typed: String) -> String:
 	var s := typed.strip_edges()
+	# "localhost" is also ::1, tried first; the engine gives up if that is refused.
+	for before in ["", "ws://", "http://"]:
+		var rest := s.trim_prefix(before)
+		if s.begins_with(before) and rest.get_slice("/", 0).get_slice(":", 0).to_lower() == "localhost":
+			s = before + "127.0.0.1" + rest.substr(9)
+			break
 	if s == "" or s.contains(" "):
 		return ""
 	if s.begins_with("ws://") or s.begins_with("wss://"):

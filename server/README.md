@@ -54,6 +54,8 @@ location / {
 }
 ```
 
+If the domain has an IPv6 (AAAA) record, the web server must listen on IPv6 too (nginx: `listen [::]:443 ssl;`), or some riders can't connect.
+
 **Over the internet, without a domain:** open port 8799 and riders enter `your-address:8799`. Names, positions and the password then travel unencrypted.
 
 ## Look after it

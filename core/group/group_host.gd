@@ -98,6 +98,8 @@ func _obey(what: String, who: String) -> String:
 		"unban": n = server.unban(who)
 	if n == 0:
 		return "Nobody called \"%s\" is %s" % [who, "banned" if what == "unban" else "here"]
+	if what == "ban" and not server.bans.values().any(func(b: String) -> bool: return b.to_lower() == who.strip_edges().to_lower()):
+		return "Kicked: %s, but their Groove sent nothing to ban them by" % who
 	return "%s: %s" % [{"kick": "Kicked", "ban": "Banned", "unban": "Unbanned"}[what], who]
 
 
