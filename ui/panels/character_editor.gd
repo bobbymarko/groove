@@ -34,6 +34,8 @@ const CATEGORIES := [
 	{"id": "gloves", "title": "Gloves", "slots": ["gloves"], "focus": "hands"},
 	{"id": "bike", "title": "Bike", "focus": "full"},
 ]
+## What there is to choose for a mod's person.
+const PERSON_CATEGORIES := ["body", "bike"]
 ## Where the camera looks for each framing: the bones it centres on, how far
 ## above them, how far away (m) and from how high (radians).
 const FOCUS := {
@@ -84,7 +86,7 @@ var _cam_target := Vector3(0.0, 0.9, 0.0)
 var _cam_dist := 3.5
 var _cam_pitch := 0.1
 var _snap_cam := true             ## jump there (the first frame), else glide
-var _stander: MhCharacter
+var _stander: Node3D             ## MhCharacter, or a mod's ModPerson
 var _idle: IdlePose
 var _rider: Rider
 var _dirty := {"stand": true, "bike": true}
@@ -239,11 +241,18 @@ func _build_view(v: String) -> void:
 	if v == "stand":
 		if _stander:
 			_stander.queue_free()
-		_stander = MhCharacter.new()
+		var person := CharacterLook.person_to_build(look)
+		_stander = MhCharacter.new() if person.is_empty() else ModPerson.new()
 		_stander.name = "Standing"
 		_pivot.add_child(_stander)
 		_idle = null
-		if _stander.build(look):
+		var ok: bool = _stander.build(look if person.is_empty() else person)
+		if not ok and not person.is_empty():       # that model cannot stand: the rider made here does
+			_stander.queue_free()
+			_stander = MhCharacter.new()
+			_pivot.add_child(_stander)
+			ok = _stander.build(look)
+		if ok:
 			_stander.position.y = _stander.ground_offset
 			_idle = IdlePose.new(_stander.skeleton)
 			_idle.time = 1.7         # start partway into the sway, not dead centre
@@ -283,7 +292,8 @@ func _place_camera(delta: float) -> void:
 		var n := 0
 		for b: String in f.bones:
 			if sk.find_bone(b) >= 0:
-				sum += bone_at(sk, b, str(look.body))
+				sum += bone_at(sk, b, str(look.body)) if CharacterLook.person_to_build(look).is_empty() \
+					else sk.global_transform * sk.get_bone_global_pose(sk.find_bone(b)).origin
 				n += 1
 		if n > 0:
 			target = sum / n + Vector3.UP * float(f.up)
@@ -328,8 +338,8 @@ func _skeleton() -> Skeleton3D:
 	var who: Node3D = _stander if _view == "stand" else _rider
 	if not is_instance_valid(who):
 		return null
-	if who is MhCharacter:
-		return (who as MhCharacter).skeleton
+	if who is MhCharacter or who is ModPerson:
+		return who.skeleton
 	var found := who.find_children("*", "Skeleton3D", true, false)
 	return found[0] as Skeleton3D if not found.is_empty() else null
 
@@ -496,7 +506,12 @@ func _fill_sidebar() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6
 	_side_list.add_child(gap)
+	var person := not CharacterLook.person_to_build(look).is_empty()
+	if person and not _category in PERSON_CATEGORIES:
+		_category = "body"
 	for c: Dictionary in CATEGORIES:
+		if person and not c.id in PERSON_CATEGORIES:
+			continue                 # a mod's person comes dressed
 		_category_header(c)
 		if c.id == _category:
 			var body := VBoxContainer.new()
@@ -548,12 +563,21 @@ func open_category(id: String) -> void:
 func _category_body(c: Dictionary, box: VBoxContainer) -> void:
 	match str(c.id):
 		"body":
+			var person := CharacterLook.person_to_build(look)
 			var bodies := HFlowContainer.new()
 			bodies.add_theme_constant_override("h_separation", 8)
 			box.add_child(bodies)
 			for b: String in CharacterLook.bodies():
 				_picture(bodies, THUMBS + "body_%s.png" % b, {"male": "Man", "female": "Woman"}.get(b, b.capitalize()),
-					look.body == b, func() -> void: _edit(func() -> void: look.body = b), THUMB, true)
+					look.body == b and person.is_empty(), func() -> void: _edit(func() -> void:
+						look.body = b
+						look.person = ""), THUMB, true)
+			for id: String in CharacterLook.mod_people:
+				var who := _picture(bodies, id, str(CharacterLook.mod_people[id].name), look.person == id,
+					func() -> void: _edit(func() -> void: look.person = id), THUMB, true)
+				who.tooltip_text = "%s (from a mod)" % CharacterLook.mod_people[id].name
+			if not person.is_empty():
+				return
 			var skins := _swatch_row(box)
 			for s: Dictionary in CharacterLook.skins(look.body):
 				_swatch(skins, Color.from_string(str(s.get("swatch", "#c89070")), Color.TAN), look.skin == s.id, str(s.name),
@@ -786,6 +810,7 @@ static func random_look(from: Dictionary, only := "", rng: RandomNumberGenerator
 	var l := from.duplicate(true)
 	var all := only == ""
 	if all or only == "body":
+		l.person = ""
 		var bodies := CharacterLook.bodies()
 		l.body = bodies[rng.randi() % bodies.size()]
 		var skins := CharacterLook.skins(l.body)

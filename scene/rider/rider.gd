@@ -346,6 +346,8 @@ func _dress_bmx_cranks() -> void:
 func _saddle_drop() -> float:
 	if not CharacterLook.available():
 		return 0.0
+	if not CharacterLook.person_to_build(look).is_empty():
+		return 0.05                # a mod's person: as for most of the game's
 	var l := CharacterLook.sanitize(look)
 	var bottom := CharacterLook.part(str(l.parts.bottom.id))
 	return float(((bottom.get("bodies", {}) as Dictionary).get(l.body, {}) as Dictionary).get("saddle_down_m", 0.0))

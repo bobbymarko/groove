@@ -94,10 +94,11 @@ func apply(delta: float) -> void:
 		var wrist := skeleton.get_bone_global_pose(_b["hand" + s]).origin
 		_aim_hand(_b["hand" + s], wrist, Vector3(side * 0.06, -1.0, 0.1))
 	# Fingers curl a little, as hands at rest do.
+	var axes: Dictionary = skeleton.get_meta("curl_axis", {})      # a mod's person has its own
 	for i in _fingers.size():
 		var b := _fingers[i]
 		var rest_rot := skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
-		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(Vector3.BACK, [0.25, 0.35, 0.25][i % 3] * _finger_sign[i]))
+		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(axes.get(skeleton.get_bone_name(b), Vector3.BACK * _finger_sign[i]), [0.25, 0.35, 0.25][i % 3]))
 
 
 ## Turn a bone by `by` (in skeleton space) about where it is.

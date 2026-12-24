@@ -42,6 +42,7 @@ var character: MhCharacter          ## the realistic rider, when the MakeHuman p
 ## the middle of the pelvis, so without this the saddle pokes out through the seat.
 var seat_lift := 0.0
 var seat_back := 0.0
+var reach_more := false             ## a mod's person: leans further when its arms are too short for the bars
 
 
 static func available() -> bool:
@@ -50,7 +51,20 @@ static func available() -> bool:
 
 func _ready() -> void:
 	var model: Node = null
-	if CharacterLook.available():
+	var person := CharacterLook.person_to_build(look)
+	if not person.is_empty():
+		var who := ModPerson.new()       # a mod's person, on the game's bones
+		who.name = "ModPerson"
+		add_child(who)
+		if who.build(person):
+			skeleton = who.skeleton
+			seat_lift = who.seat_lift
+			seat_back = who.seat_back
+			reach_more = true
+		else:
+			push_warning("%s cannot ride: %s" % [person.name, who.problem])
+			who.queue_free()
+	if skeleton == null and CharacterLook.available():
 		character = MhCharacter.new()
 		character.name = "Character"
 		add_child(character)
@@ -132,6 +146,18 @@ func pose(saddle: Vector3, lean_pitch: float, pedal_l: Vector3, pedal_r: Vector3
 	# only the elbows flex in rhythm (see the arm hints below).
 	var s := sin(sway_phase) * sway_amount
 	var hips_pos: Vector3 = to_skel * (saddle + Vector3(0.0, seat_lift, -seat_back))
+	if reach_more:
+		var arm: float = (_len["upper_arm"] + _len["forearm"]) * 0.96
+		var bars: Vector3 = to_skel * ((bar_l + bar_r) * 0.5)
+		var shoulder := skeleton.get_bone_global_rest(_bones["LeftArm"]).origin - skeleton.get_bone_global_rest(_bones["Hips"]).origin
+		var wide := absf(shoulder.x) - bar_l.distance_to(bar_r) * 0.5
+		var most := lean_pitch + 0.6
+		while lean_pitch < most:
+			# The torso curls over from the hips up: about as if it all leaned six tenths as far.
+			var at := hips_pos + Basis(Vector3.RIGHT, lean_pitch * 0.6) * Vector3(0.0, shoulder.y, shoulder.z)
+			if Vector3(wide, at.y - bars.y, at.z - bars.z).length() <= arm:
+				break
+			lean_pitch += 0.05
 	# Every frame starts from the rest pose; all rotations below are absolute.
 	skeleton.reset_bone_poses()
 	# Hips: rest orientation pitched forward, seated.

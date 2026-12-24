@@ -135,3 +135,43 @@ func test_the_bmx_and_its_paint() -> void:
 	assert_eq(CharacterLook.sanitize(look).bike_color, "#2f6fd0")
 	look.bike_color = "shiny"
 	assert_eq(CharacterLook.sanitize(look).bike_color, CharacterLook.DEFAULT_PAINT)
+
+
+func test_mod_people_are_listed_and_kept() -> void:
+	var file := ProjectSettings.globalize_path(RiderBody.SCENE_PATH)
+	assert_eq(CharacterLook.register_mod_person("test", "hero", "Hero", file), "", "a rigged model is fine")
+	var look := CharacterLook.default_look()
+	look.person = "test/hero"
+	assert_eq(CharacterLook.sanitize(look).person, "test/hero")
+	assert_eq(CharacterLook.person_to_build(look).name, "Hero")
+	var who := ModPerson.new()
+	assert_true(who.build(CharacterLook.person_to_build(look)), "it builds: " + who.problem)
+	assert_true(IdlePose.new(who.skeleton).ok(), "with every bone the game poses")
+	var g := func(b: String) -> Vector3: return who.skeleton.get_bone_global_rest(who.skeleton.find_bone(b)).origin
+	assert_near(g.call("thigh_l").distance_to(g.call("calf_l")) + g.call("calf_l").distance_to(g.call("foot_l")), ModPerson.LEG, 0.01, "legs that fit the bikes")
+	assert_true(g.call("thigh_l").x > 0.0 and g.call("ball_l").z > g.call("foot_l").z, "facing forward")
+	who.free()
+	CharacterLook.unregister_mod("test")
+	assert_true(CharacterLook.person_to_build(look).is_empty(), "without the mod: the rider made here")
+	assert_eq(CharacterLook.sanitize(look).person, "test/hero", "but remembered")
+	look.person = "../../etc"
+	assert_eq(CharacterLook.sanitize(look).person, "", "junk is not a person")
+
+
+func test_mod_people_bones_are_found_by_name() -> void:
+	var rigs := {
+		"mixamo": ["mixamorig_Hips", "mixamorig_Spine", "mixamorig_Head", "mixamorig_%sArm", "mixamorig_%sForeArm", "mixamorig_%sHand", "mixamorig_%sUpLeg", "mixamorig_%sLeg", "mixamorig_%sFoot"],
+		"plain": ["Hips", "Spine", "Head", "%sUpperArm", "%sLowerArm", "%sHand", "%sUpperLeg", "%sLowerLeg", "%sFoot"],
+		"biped": ["Bip001 Pelvis", "Bip001 Spine", "Bip001 Head", "Bip001 %.1s UpperArm", "Bip001 %.1s Forearm", "Bip001 %.1s Hand", "Bip001 %.1s Thigh", "Bip001 %.1s Calf", "Bip001 %.1s Foot"],
+		"rigify": ["DEF-hips", "DEF-spine", "DEF-head", "DEF-upper_arm.%.1s", "DEF-forearm.%.1s", "DEF-hand.%.1s", "DEF-thigh.%.1s", "DEF-shin.%.1s", "DEF-foot.%.1s"],
+		"vrm": ["J_Bip_C_Hips", "J_Bip_C_Spine", "J_Bip_C_Head", "J_Bip_%.1s_UpperArm", "J_Bip_%.1s_LowerArm", "J_Bip_%.1s_Hand", "J_Bip_%.1s_UpperLeg", "J_Bip_%.1s_LowerLeg", "J_Bip_%.1s_Foot"],
+	}
+	for rig: String in rigs:
+		var names: Array = []
+		for n: String in rigs[rig]:
+			for side: String in (["Left", "Right"] if "%" in n else [""]):
+				names.append(n.replace("%.1s", side.left(1)).replace("%s", side))
+		assert_eq(ModPerson.missing(ModPerson.find_bones(names)), "", rig)
+	assert_eq(ModPerson.find_bones(["mixamorig_LeftHandIndex2"]).get("index_02_l", ""), "mixamorig_LeftHandIndex2")
+	assert_true("the head" in ModPerson.missing({"pelvis": "a", "upperarm_l": "a", "lowerarm_l": "a", "hand_l": "a", "thigh_l": "a", "calf_l": "a", "foot_l": "a", "upperarm_r": "a", "lowerarm_r": "a", "hand_r": "a", "thigh_r": "a", "calf_r": "a"}), "says what is missing")
+	assert_eq(ModPerson.find_bones(["Noggin"], {"head": "Noggin"}).get("head", ""), "Noggin", "a named bone wins")

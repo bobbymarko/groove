@@ -33,6 +33,9 @@ const DEFAULT_HAIR := {"male": "hair_short_a", "female": "hair_ponytail"}
 ## A mod adds its own with register_mod_bike(); a rider whose look names one
 ## that is not here rides the default bike instead.
 static var mod_bikes: Dictionary = {}
+## Mods' own people, id -> {name, mod, path, bones, size, turn} (ModPerson). look.person names
+## one, or is "" for the rider made here; without the mod that rider is shown.
+static var mod_people: Dictionary = {}
 
 static var _catalog: Dictionary = {}
 
@@ -99,7 +102,31 @@ static func register_mod_bike(mod_id: String, bike_id: String, display_name: Str
 	return id
 
 
+## A mod's person: a rigged .glb, listed beside Man and Woman. `options`: "bones" (the game's
+## bone name -> the model's, for any not found by name), "size" (1 = legs to fit the bikes) and
+## "turn_degrees". Returns "" when listed, or what is wrong with the model, in plain words.
+static func register_mod_person(mod_id: String, person_id: String, display_name: String, path: String, options := {}) -> String:
+	var id := "%s/%s" % [mod_id, person_id]
+	if not is_mod_bike_id(id):
+		return "its id has characters that cannot be used"
+	var bones: Dictionary = options.get("bones", {})
+	var wrong := ModPerson.check(path, bones)
+	if wrong == "":
+		mod_people[id] = {"name": display_name, "mod": mod_id, "path": path, "bones": bones,
+			"size": clampf(float(options.get("size", 1.0)), 0.3, 1.5), "turn": deg_to_rad(float(options.get("turn_degrees", 0.0)))}
+	return wrong
+
+
+## The mod person a look shows here, or {} for the rider made in the Character screen.
+static func person_to_build(look: Dictionary) -> Dictionary:
+	return mod_people.get(str(look.get("person", "")), {})
+
+
 static func unregister_mod(mod_id: String) -> void:
+	for id: String in mod_people.keys():
+		if str(mod_people[id].get("mod", "")) == mod_id:
+			ModPerson.forget(str(mod_people[id].path))     # its file may change before it is back
+			mod_people.erase(id)
 	for id: String in mod_bikes.keys():
 		if str(mod_bikes[id].get("mod", "")) == mod_id:
 			mod_bikes.erase(id)
@@ -123,7 +150,7 @@ static func bike_to_build(look: Dictionary) -> String:
 
 
 static func default_look(body := "male") -> Dictionary:
-	var look := {"v": VERSION, "body": body, "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "parts": {}}
+	var look := {"v": VERSION, "body": body, "person": "", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "parts": {}}
 	var defaults := {"hair": str(DEFAULT_HAIR.get(body, "hair_short_a")), "beard": "", "top": "top_tshirt", "bottom": "bottom_shorts",
 		"shoes": "shoes_trainers", "gloves": "", "glasses": ""}
 	for slot: String in SLOTS:
@@ -153,6 +180,8 @@ static func sanitize(raw: Variant) -> Dictionary:
 	# after the settings load, and a look from another rider names theirs.
 	# Building falls back instead (bike_to_build).
 	d.bike = bike if _has_id(bikes(), bike) or is_mod_bike_id(bike) else DEFAULT_BIKE
+	var person := str(r.get("person", ""))
+	d.person = person if is_mod_bike_id(person) else ""     # kept without its mod, as a bike is
 	var paint := str(r.get("bike_color", d.bike_color))
 	d.bike_color = paint if _is_color(paint) else DEFAULT_PAINT
 	var rp: Variant = r.get("parts", {})
