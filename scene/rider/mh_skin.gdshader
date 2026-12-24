@@ -24,11 +24,20 @@ uniform int worn = 0;            // bits of the parts worn now (CharacterLook pa
 uniform float tuck = 0.004;      // metres; little, so skin and cloth meet at a collar or cuff (the cloth is drawn in front)
 uniform int deep = 0;            // bits of the bottoms: skin under them tucks in further,
 uniform float tuck_deep = 0.015; // as trouser legs and seats bend more
+uniform bool shod = false;       // in shoes: the feet are not drawn (toes and heels came through)
+uniform vec3 foot_l;             // the ankles, and which way each shin points down,
+uniform vec3 foot_r;             // set each frame (mh_character.gd)
+uniform vec3 down_l = vec3(0.0, -1.0, 0.0);
+uniform vec3 down_r = vec3(0.0, -1.0, 0.0);
+uniform vec3 ball_l = vec3(0.0, -1000.0, 0.0);   // and the balls of the feet: toes come up level with
+uniform vec3 ball_r = vec3(0.0, -1000.0, 0.0);   // the ankle at the top of a pedal stroke
+varying vec3 at;
 
 void vertex() {
 	int lo = int(round(UV2.x));
 	int hi = int(round(1.0 - UV2.y));
 	int mask = lo | (hi << 8);
+	at = VERTEX;
 	if ((mask & worn) != 0) {
 		VERTEX -= NORMAL * ((mask & deep) != 0 ? tuck_deep : tuck);
 	}
@@ -42,6 +51,15 @@ vec3 blend_normals(vec2 a, vec2 b) {
 }
 
 void fragment() {
+	if (shod) {
+		// This leg's own foot only: the other passes close by its calf on the pedals.
+		bool left = (at.x - 0.5 * (foot_l.x + foot_r.x)) * (foot_l.x - foot_r.x) > 0.0;
+		vec3 from = at - (left ? foot_l : foot_r);
+		// From 3 cm above the ankle down; every shoe has a sock that reaches higher.
+		if ((length(from) < 0.3 && dot(from, left ? down_l : down_r) > -0.03) || distance(at, left ? ball_l : ball_r) < 0.12) {
+			discard;
+		}
+	}
 	vec3 c = texture(skin_tex, UV).rgb;
 	ALBEDO = c;
 	vec2 crease = (texture(skin_normal, UV).xy * 2.0 - 1.0) * crease_strength;

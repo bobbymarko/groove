@@ -27,8 +27,8 @@ const CITY_BB := Vector3(0.0, 0.27, 0.0)
 const CITY_WHEEL_R := 0.34
 const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer (measured on the model)
 const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light sits
-## The BMX: camp's made-up trail BMX (camp/art/blender/build_bike.py), faces +X.
-const BMX := "res://camp/art/models/bike.glb"
+## The BMX: a copy of camp's made-up trail BMX (camp/art/blender/build_bike.py), as releases leave camp/ out. Faces +X.
+const BMX := "res://assets/bike/bmx.glb"
 const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
 const SADDLE_FROM := Vector3(0.0, 0.9, 0.05)  ## the saddle is what is above and behind this (measured on the model)
 var _bb := BB                ## bottom bracket of the bike in use

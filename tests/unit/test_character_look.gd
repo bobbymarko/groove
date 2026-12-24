@@ -175,3 +175,13 @@ func test_mod_people_bones_are_found_by_name() -> void:
 	assert_eq(ModPerson.find_bones(["mixamorig_LeftHandIndex2"]).get("index_02_l", ""), "mixamorig_LeftHandIndex2")
 	assert_true("the head" in ModPerson.missing({"pelvis": "a", "upperarm_l": "a", "lowerarm_l": "a", "hand_l": "a", "thigh_l": "a", "calf_l": "a", "foot_l": "a", "upperarm_r": "a", "lowerarm_r": "a", "hand_r": "a", "thigh_r": "a", "calf_r": "a"}), "says what is missing")
 	assert_eq(ModPerson.find_bones(["Noggin"], {"head": "Noggin"}).get("head", ""), "Noggin", "a named bone wins")
+
+
+## Releases leave out camp/, tools/, tests/, design/ and build/ (export_presets.cfg): from there the BMX came out as the city bike.
+func test_nothing_a_rider_loads_is_left_out_of_releases() -> void:
+	assert_true(ResourceLoader.exists(Rider.BMX), "the BMX is there")
+	for f in DirAccess.get_files_at("res://scene/rider"):
+		if f.get_extension() == "gd":
+			var code := FileAccess.get_file_as_string("res://scene/rider/" + f)
+			for dir: String in ["camp", "tools", "tests", "design", "build"]:
+				assert_true(not ('"res://%s/' % dir) in code, "%s loads from %s/" % [f, dir])

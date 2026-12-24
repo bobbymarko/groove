@@ -232,7 +232,7 @@ func _show_view(v: String) -> void:
 		_stander.visible = v == "stand"
 	if _rider:
 		_rider.visible = v == "bike"
-	_measure_in = 2
+	_measure_in = 4                  # a mod's horse lifts its rider a frame or two later
 	_refresh_buttons()
 
 
@@ -264,7 +264,7 @@ func _build_view(v: String) -> void:
 		_rider.name = "OnTheBike"
 		_rider.look = look
 		_pivot.add_child(_rider)
-	_measure_in = 2
+	_measure_in = 4
 
 
 func _process(delta: float) -> void:
@@ -340,6 +340,9 @@ func _skeleton() -> Skeleton3D:
 		return null
 	if who is MhCharacter or who is ModPerson:
 		return who.skeleton
+	for n in who.find_children("*", "Node3D", true, false):   # the rider's, not that of a mod's horse
+		if n is MhCharacter or n is ModPerson:
+			return n.skeleton
 	var found := who.find_children("*", "Skeleton3D", true, false)
 	return found[0] as Skeleton3D if not found.is_empty() else null
 
@@ -360,8 +363,10 @@ func _measure() -> void:
 		var b := unturn * vi.global_transform * vi.get_aabb()
 		box = b if first else box.merge(b)
 		first = false
-	var sk := _skeleton()
-	if sk:
+	var bones := who.find_children("*", "Skeleton3D", true, false)   # the rider's and a mod's horse's
+	for sk: Skeleton3D in bones:
+		if not sk.is_visible_in_tree():
+			continue
 		for i in sk.get_bone_count():
 			var at := unturn * (sk.global_transform * sk.get_bone_global_pose(i)).origin
 			box = AABB(at, Vector3.ZERO) if first else box.expand(at)
@@ -370,6 +375,8 @@ func _measure() -> void:
 		return
 	box = box.grow(0.08)            # bones are inside the body: give it its flesh back
 	box.size.y += 0.14              # and the head above its last bone
+	if bones.size() > 1:
+		box.size.y += 0.2           # high up on a mod's horse, nearer the camera
 	box.position.y = minf(box.position.y, 0.0)
 	_full = box
 
@@ -411,6 +418,8 @@ func _build_overlay() -> void:
 
 ## Frame the rider: "full", "face" or one of FOCUS's, back at the framing's own zoom.
 func frame(f: String) -> void:
+	if f == "face" and _view == "bike" and CharacterLook.mod_bikes.has(look.bike):
+		_show_view("stand")         # a mod's horse has its own head in the way
 	_focus = f
 	_zoom = 1.0
 	_pitch_add = 0.0
@@ -611,6 +620,8 @@ func _category_body(c: Dictionary, box: VBoxContainer) -> void:
 
 ## A slot's parts as pictures (and None where it may be empty), then its colours.
 func _slot_choices(slot: String, box: VBoxContainer) -> void:
+	if CharacterLook.parts_of(slot, look.body).is_empty():
+		return                       # nothing of the kind for this body (no beards for the woman)
 	var grid := HFlowContainer.new()
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)

@@ -26,6 +26,7 @@ const TUCK := {"bottom": 0.0}
 var skeleton: Skeleton3D
 var look: Dictionary = {}
 var _bottom: ShaderMaterial  ## the trousers worn now; they are told where the feet are
+var _skin: ShaderMaterial    ## the skin, when in shoes; it is told where the feet are
 var _top: ShaderMaterial     ## the top worn now; it is told where the hips are
 var ground_offset := 0.0    ## how far the skeleton's origin is above the soles, in metres
 
@@ -41,6 +42,7 @@ func build(new_look: Dictionary) -> bool:
 	skeleton = null
 	_top = null
 	_bottom = null
+	_skin = null
 	var info := CharacterLook.body_info(look.body)
 	var scene := load(CharacterLook.DIR + str(info.get("file", ""))) as PackedScene if not info.is_empty() else null
 	if scene == null:
@@ -84,6 +86,18 @@ func _process(_delta: float) -> void:
 		var b := skeleton.find_bone("pelvis")
 		if b >= 0:
 			_top.set_shader_parameter("hips", skeleton.get_bone_global_pose(b).origin)
+	if _skin and skeleton:
+		for side: String in ["l", "r"]:
+			var foot := skeleton.find_bone("foot_" + side)
+			var calf := skeleton.find_bone("calf_" + side)
+			if foot >= 0 and calf >= 0:
+				var at := skeleton.get_bone_global_pose(foot).origin
+				_skin.set_shader_parameter("foot_" + side, at)
+				_skin.set_shader_parameter("down_" + side, (at - skeleton.get_bone_global_pose(calf).origin).normalized())
+				var ball := skeleton.find_bone("ball_" + side)
+				if ball >= 0:
+					_skin.set_shader_parameter("ball_" + side, skeleton.get_bone_global_pose(ball).origin)
+				_skin.set_shader_parameter("shod", true)
 	if _bottom and skeleton:
 		for foot: String in ["foot_l", "foot_r"]:
 			var f := skeleton.find_bone(foot)
@@ -118,6 +132,8 @@ func _dress_body(mi: MeshInstance3D, worn: int, deep: int) -> void:
 		m.set_shader_parameter("has_orm", true)
 	m.set_shader_parameter("worn", worn)
 	m.set_shader_parameter("deep", deep)
+	if str(look.parts.shoes.id) != "":
+		_skin = m
 	mi.material_override = m
 
 
