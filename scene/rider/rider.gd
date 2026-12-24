@@ -17,10 +17,12 @@ const SHIN := 0.46
 
 var crank_angle := 0.0
 var lean := 0.0              # radians, positive leans right
-var fat_bike := true         ## Winter's fat bike (built from primitives); false: the city bike model (set before _ready)
+## True in a snow scene (Winter). Every scene rides the city bike now; the name is from when
+## snow had a fat bike, and stays because mod loaders read it to pick where a mod's bike shows.
+var fat_bike := false
 const CITY_BIKE := "res://assets/bike/city_bike.glb"
 ## The city bike's own measurements (its wheels are a little smaller, its
-## bottom bracket lower and a touch further forward than the fat bike's).
+## bottom bracket lower and a touch further forward than the plain bike's).
 const CITY_BB := Vector3(0.0, 0.27, 0.0)
 const CITY_WHEEL_R := 0.34
 const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer (measured on the model)
@@ -64,11 +66,9 @@ func _ready() -> void:
 	_body = Node3D.new()
 	add_child(_body)
 	var bike_id := str(CharacterLook.sanitize(look).bike) if CharacterLook.available() else CharacterLook.DEFAULT_BIKE
-	if bike_id == "fat":
-		fat_bike = true        # picked in the Character screen; the city bike follows the scene (fat in the snow)
-	# Bike: the city bike model everywhere but the snow, else the fat bike from primitives.
+	# Bike: the city bike model; plain shapes stand in only if its file is missing.
 	var drop := _saddle_drop()
-	var city := not fat_bike and _build_city_bike(drop)
+	var city := _build_city_bike(drop)
 	if not city:
 		drop += 0.04   # its saddle is a plain box, wide at the front too
 		_rear_wheel = _wheel(Vector3(0.0, WHEEL_R, -0.55))
@@ -129,7 +129,7 @@ func _ready() -> void:
 ## The city bike: "Bicycle m." by Milionna (CC BY 4.0), slimmed by
 ## tools/slim_bike.py into a frame and two wheels whose origins are their hubs.
 ## Drawn with the cel shader and its own colour textures, like the imported props.
-## False if the model is missing (the fat bike is built instead).
+## False if the model is missing (a plain bike is built instead).
 func _build_city_bike(drop: float) -> bool:
 	if not ResourceLoader.exists(CITY_BIKE):
 		return false

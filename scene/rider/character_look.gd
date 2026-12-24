@@ -21,7 +21,6 @@ const REQUIRED := ["top", "bottom", "shoes"]
 ## The game's own bikes. More come from mods (register_mod_bike).
 const BIKES := [
 	{"id": "city", "name": "City bike"},
-	{"id": "fat", "name": "Fat bike"},
 ]
 const DEFAULT_BIKE := "city"
 

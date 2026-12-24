@@ -253,7 +253,6 @@ func _build_view(v: String) -> void:
 		_rider = Rider.new()
 		_rider.name = "OnTheBike"
 		_rider.look = look
-		_rider.fat_bike = look.bike == "fat"
 		_pivot.add_child(_rider)
 	_measure_in = 2
 

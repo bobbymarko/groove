@@ -83,3 +83,9 @@ func test_mod_bike_needs_the_mod() -> void:
 	assert_eq(CharacterLook.sanitize(look).bike, CharacterLook.DEFAULT_BIKE, "junk is not a mod's id")
 	look.bike = "dragon"
 	assert_eq(CharacterLook.sanitize(look).bike, CharacterLook.DEFAULT_BIKE, "an unknown game bike is the default")
+
+
+func test_the_old_fat_bike_becomes_the_city_bike() -> void:
+	var look := CharacterLook.default_look()
+	look.bike = "fat"
+	assert_eq(str(CharacterLook.sanitize(look).bike), "city", "a saved fat bike")

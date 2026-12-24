@@ -8,7 +8,7 @@
 # and a shirt's hem never lifts off the trousers when the rider leans.
 # Writes textures/ and parts.json (catalog with credits and each covering part's bit).
 # Then run tools/mh_textures.py on the texjobs.json written next to the output folder.
-import bpy, sys, os, json, re, traceback
+import bpy, sys, os, json, math, re, traceback
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -35,6 +35,9 @@ SEAT = {"male": (0.07, 0.06), "female": (0.0, 0.01)}
 ## comes through the seat (measured on the city bike).
 SADDLE_DOWN = {"bottom_shorts": {"male": 0.03, "female": 0.08}, "bottom_cargo": {"male": 0.03, "female": 0.09},
                "bottom_tights": {"male": 0.09, "female": 0.10}}
+## Tops cut short, made this much longer, in metres: they rode up and bared the back of a
+## rider leaning over the bars.
+LONGER = {"top_tucked": 0.11, "top_tank": 0.11}
 # id, kind, display name, source (str, or {body: str}), folder, default colour
 PARTS = [
     ("hair_short_a", "hair", "Short", "short02", "hair", "#3a2a1e"),
@@ -252,6 +255,73 @@ def part_vertices(part):
     return list(range(len(co))), co, nrm
 
 
+def hull_radius(points, ang):
+    """How far the tight band round some (x, y) points reaches from their middle, at an angle."""
+    dx, dy = math.cos(ang), math.sin(ang)
+    best = 0.0
+    n = len(points)
+    for i in range(n):
+        (ax, ay), (bx, by) = points[i], points[(i + 1) % n]
+        ex, ey = bx - ax, by - ay
+        det = ex * dy - ey * dx
+        if abs(det) < 1e-9:
+            continue
+        r = (ex * ay - ey * ax) / det
+        t = (dx * ay - dy * ax) / det
+        if r > 0.0 and -1e-6 <= t <= 1.0 + 1e-6:
+            best = max(best, r)
+    return best
+
+
+def lengthen(part, body, skin, by, band=0.24):
+    """Draw a top's hem down: the last `band` metres above it stretch, the hem the most. It
+    hangs like cloth, straight across the hollows of the body (a tight band round each
+    height), never down into them, and stays outside the wider hips."""
+    from mathutils.geometry import convex_hull_2d
+    bco, _polys = evaluated_coords(body)
+    mw = part.matrix_world.copy(); inv = mw.inverted()
+    torso = [v for v in part.data.vertices if abs((mw @ v.co).x) < 0.22]      # not the sleeves
+    hem = min((mw @ v.co).z for v in torso)
+    pts = [bco[i] for i in skin if abs(bco[i].x) < 0.24 and hem - by - 0.05 < bco[i].z < hem + band + 0.05]
+    step = 0.01
+    rings = {}
+    def ring(k):
+        if k not in rings:
+            z = k * step
+            near = [Vector((q.x, q.y)) for q in pts if abs(q.z - z) < 0.012]
+            mid = Vector((0.0, (min(q.y for q in near) + max(q.y for q in near)) * 0.5))
+            hull = [near[i] - mid for i in convex_hull_2d(near)]
+            rings[k] = (mid, [(q.x, q.y) for q in hull])
+        return rings[k]
+    def reach(at):
+        """(middle, angle, radius, the band's radius there), smooth between heights."""
+        k = math.floor(at.z / step); f = at.z / step - k
+        (m0, h0), (m1, h1) = ring(k), ring(k + 1)
+        mid = m0.lerp(m1, f)
+        d = Vector((at.x, at.y)) - mid
+        ang = math.atan2(d.y, d.x)
+        return mid, ang, d.length, hull_radius(h0, ang) * (1.0 - f) + hull_radius(h1, ang) * f
+    n = 0
+    for v in torso:
+        at = mw @ v.co
+        t = 1.0 - (at.z - hem) / band
+        if t <= 0.0:
+            continue
+        ease = t * t * (3.0 - 2.0 * t)
+        _m, _a, r, h = reach(at)
+        gap = r - h
+        at.z -= by * ease
+        mid, ang, r, h = reach(at)
+        want = h + min(max(gap, 0.008), 0.02)
+        r += (want - r) * min(ease * 3.0, 1.0)
+        at.x = mid.x + math.cos(ang) * r
+        at.y = mid.y + math.sin(ang) * r
+        v.co = inv @ at
+        n += 1
+    part.data.update()
+    p(part.name, "longer by", by, "verts moved", n, "hem was at", round(hem, 3))
+
+
 def take_body_weights(part, body, rig):
     """Give the part the bone weights of the skin nearest it (each vertex: the face under it)."""
     bones = {b.name for b in rig.data.bones if b.use_deform}
@@ -365,6 +435,8 @@ def main():
                 continue
             drop_masks(body)
             part.name = pid
+            if pid in LONGER:
+                lengthen(part, body, skin, LONGER[pid])
             if kind in COVER_KINDS:
                 take_body_weights(part, body, rig)
             cov = set()
