@@ -733,7 +733,18 @@ func _build_ui() -> void:
 	tele.resized.connect(func() -> void: tele.position.x = (top.size.x - tele.size.x) * 0.5)
 	top.resized.connect(func() -> void: tele.position.x = (top.size.x - tele.size.x) * 0.5)
 
-	_conn_l = HudStyle.label(v, "", 18, 700, Color(1.0, 0.55, 0.45))
+	_conn_l = HudStyle.label(v, "", 18, 700, Color(1.0, 0.66, 0.57))
+	# It sits over the scenery, below the HUD's gradient: its own dark pill keeps
+	# it readable against snow, trees and sand.
+	var conn_bg := StyleBoxFlat.new()
+	conn_bg.bg_color = Color(HudStyle.SCRIM, 0.78)
+	conn_bg.set_corner_radius_all(18)
+	conn_bg.content_margin_left = 16.0
+	conn_bg.content_margin_right = 16.0
+	conn_bg.content_margin_top = 6.0
+	conn_bg.content_margin_bottom = 6.0
+	_conn_l.add_theme_stylebox_override("normal", conn_bg)
+	_conn_l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_conn_l.visible = false
 	_conn_l.mouse_filter = Control.MOUSE_FILTER_STOP
 	_conn_l.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
