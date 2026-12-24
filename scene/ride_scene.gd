@@ -206,7 +206,8 @@ func _ready() -> void:
 	var app_c := get_node_or_null("/root/App")
 	if app_c:
 		rider.look = app_c.character     # made in the Character screen
-	rider.fat_bike = bool(_preset.get("snow", true))     # for mods: this is a snow scene
+	# The fat bike belongs to the snow: in Winter it stands in for the city bike.
+	rider.fat_bike = bool(_preset.get("snow", true))
 	_world.add_child(rider)
 	if fpv:
 		rider.visible = false     # first person: the rider is the camera

@@ -67,13 +67,13 @@ func apply(delta: float) -> void:
 	var breath := sin(time * TAU * BREATH)
 	var shift := sin(time * TAU * SHIFT)                # -1 on the right foot, +1 on the left (+X)
 	skeleton.reset_bone_poses()
-	# Hips: a little over the standing foot, the free side dropping a touch.
+	# Hips: all but still; more than this reads as a wiggle.
 	var hips := skeleton.get_bone_global_rest(_b.pelvis)
-	var hip_at := hips.origin + Vector3(0.022 * shift, -0.006 - 0.004 * absf(shift), 0.0)
-	skeleton.set_bone_global_pose(_b.pelvis, Transform3D(Basis(Vector3.BACK, -0.035 * shift) * hips.basis, hip_at))
+	var hip_at := hips.origin + Vector3(0.005 * shift, -0.006, 0.0)
+	skeleton.set_bone_global_pose(_b.pelvis, Transform3D(Basis(Vector3.BACK, -0.006 * shift) * hips.basis, hip_at))
 	# The spine leans back over the hips so the shoulders stay level, and breathes.
-	_turn("spine_01", Basis(Vector3.BACK, 0.02 * shift))
-	_turn("spine_03", Basis(Vector3.BACK, 0.018 * shift) * Basis(Vector3.RIGHT, -0.018 * breath))
+	_turn("spine_01", Basis(Vector3.BACK, 0.003 * shift))
+	_turn("spine_03", Basis(Vector3.BACK, 0.003 * shift) * Basis(Vector3.RIGHT, -0.018 * breath))
 	# The head looks about slowly, a little down and toward the camera side now and then.
 	var look := sin(time * TAU * LOOK) * 0.22 + sin(time * TAU * LOOK * 2.7 + 1.3) * 0.06
 	_turn("neck_01", Basis(Vector3.UP, look * 0.4))
@@ -82,8 +82,8 @@ func apply(delta: float) -> void:
 	for s in ["_l", "_r"]:
 		var free := clampf(-shift if s == "_l" else shift, 0.0, 1.0)
 		var foot: Dictionary = _feet[s]
-		var ankle: Vector3 = foot.ankle + Vector3(0.0, 0.012 * free, 0.0)
-		_leg(s, ankle, foot.toe + Vector3(0.0, 0.004 * free, 0.0))
+		var ankle: Vector3 = foot.ankle + Vector3(0.0, 0.003 * free, 0.0)
+		_leg(s, ankle, foot.toe + Vector3(0.0, 0.001 * free, 0.0))
 	# Arms hang by the sides, elbows soft, swinging a hair with the breath.
 	for s in ["_l", "_r"]:
 		var side := 1.0 if s == "_l" else -1.0

@@ -21,6 +21,7 @@ const SIDEBAR := 470.0
 const THUMBS := "res://assets/character/mh/thumbs/"
 const THUMB := 92.0              ## px: one picture in a grid
 const HAIR_COLORS := ["#16130f", "#3a2a1e", "#5e3c22", "#8a5a2a", "#b07a3e", "#d8b06a", "#a2482a", "#8e8e8e", "#e8e4dc", "#2f6fd0", "#d23c8a"]
+const BIKE_COLORS := ["#ef6a01", "#dc352d", "#feb801", "#3e8f4b", "#01b5cc", "#2f6fd0", "#7a3ab0", "#e04a8a", "#f4f5f5", "#1b1b1d"]
 const CLOTH_COLORS := ["#f2f2f2", "#1a1a1e", "#6a6e76", "#d23c3c", "#f07a2a", "#f0c83a", "#3a9a4a", "#1aa6a0", "#2f6fd0", "#1e2a5a", "#7a3ab0", "#e04a8a"]
 ## The sidebar's categories, in order: title, the slots it holds, where the camera goes.
 const CATEGORIES := [
@@ -45,13 +46,13 @@ const FOCUS := {
 ## Starting looks. Each keeps the bike you have.
 const PRESETS := [
 	{"name": "Commuter", "body": "male", "skin": "fair", "eyes": "blue", "parts": {
-		"hair": ["hair_short_c", "#3a2a1e"], "top": ["top_polo", "#1e2a5a"], "bottom": ["bottom_cargo", "#5a5a48"],
+		"hair": ["hair_short_c", "#3a2a1e"], "top": ["top_polo", "#1e2a5a"], "bottom": ["bottom_jeans", "#3a5a8a"],
 		"shoes": ["shoes_sneakers", "#6a6e76"], "glasses": ["glasses_round", "#1a1a1e"]}},
 	{"name": "Racer", "body": "female", "skin": "tan", "eyes": "brown", "parts": {
 		"hair": ["hair_ponytail", "#16130f"], "top": ["top_tucked", "#d23c3c"], "bottom": ["bottom_tights", "#1a1a1e"],
 		"shoes": ["shoes_runners", "#f2f2f2"], "gloves": ["gloves_short", "#1a1a1e"], "glasses": ["glasses_shades", "#1a1a1e"]}},
 	{"name": "Weekend", "body": "male", "skin": "brown", "eyes": "brown", "parts": {
-		"hair": ["hair_afro", "#16130f"], "beard": ["beard_scruffy", "#16130f"], "top": ["top_tshirt", "#f0c83a"],
+		"hair": ["hair_afro", "#16130f"], "beard": ["beard_short", "#16130f"], "top": ["top_tshirt", "#f0c83a"],
 		"bottom": ["bottom_shorts", "#1e2a5a"], "shoes": ["shoes_trainers", "#f2f2f2"]}},
 	{"name": "Explorer", "body": "female", "skin": "dark", "eyes": "brown", "parts": {
 		"hair": ["hair_braid", "#16130f"], "top": ["top_sweater", "#3a9a4a"], "bottom": ["bottom_cargo", "#6a6e76"],
@@ -482,8 +483,16 @@ func _fill_sidebar() -> void:
 	_side_list.add_child(presets)
 	for i in PRESETS.size():
 		var p: Dictionary = PRESETS[i]
-		var b := _picture(presets, THUMBS + "preset_%d.png" % i, str(p.name), _is_preset(i), func() -> void: apply_preset(i), 60.0)
+		var b := _picture(presets, THUMBS + "preset_%d.png" % i, str(p.name), _is_preset(i), func() -> void: apply_preset(i), 56.0)
 		b.tooltip_text = str(p.name)
+	var lucky := HudStyle.button(_side_list, "Random character", 16, func() -> void: randomize_look(), "primary")
+	lucky.icon = HudStyle.icon_texture("dice")
+	lucky.add_theme_constant_override("icon_max_width", 24)
+	lucky.add_theme_constant_override("h_separation", 10)
+	for st in ["icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
+		lucky.add_theme_color_override(st, HudStyle.INK_TEXT)
+	lucky.custom_minimum_size.y = 48
+	lucky.tooltip_text = "A whole new look. Undo brings the old one back."
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6
 	_side_list.add_child(gap)
@@ -565,6 +574,12 @@ func _category_body(c: Dictionary, box: VBoxContainer) -> void:
 				var text := str(b.name) + ("  (mod)" if str(b.get("mod", "")) != "" else "")
 				HudStyle.button(row, text, 13, func() -> void: _edit(func() -> void: look.bike = b.id),
 					"primary" if look.bike == b.id else "ghost")
+			for b: Dictionary in CharacterLook.BIKES:
+				if b.id == look.bike and b.get("paint", false):
+					var paints := _swatch_row(box)
+					for hex: String in BIKE_COLORS:
+						_swatch(paints, Color(hex), look.bike_color == hex, "",
+							func() -> void: _edit(func() -> void: look.bike_color = hex))
 		_:
 			for slot: String in c.slots:
 				_slot_choices(slot, box)

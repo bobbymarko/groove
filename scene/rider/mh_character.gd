@@ -9,18 +9,23 @@ extends Node3D
 const SKIN_SHADER := preload("res://scene/rider/mh_skin.gdshader")
 const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
 const HAIR_SHADER := preload("res://scene/rider/mh_hair.gdshader")
+const BEARD_SHADER := preload("res://scene/rider/mh_beard.gdshader")
+const STUBBLE_SHADER := preload("res://scene/rider/mh_stubble.gdshader")
 const BROW_SHADER := preload("res://scene/rider/mh_brow.gdshader")
 ## Outer layers are drawn this many metres nearer the camera (mh_cloth.gdshader).
 const LAYER_BIAS := {"shoes": 0.012, "bottom": 0.016, "top": 0.022, "gloves": 0.014}
 ## A top hangs over the trousers and both bend at the waist, so round the hips it is
 ## drawn this much nearer still; the trousers never show through it.
 const HIP_BIAS := 0.07
+## Long trousers over the shoes: the hem stays in front of the laces and the heel.
+const FOOT_BIAS := 0.05
 ## How far a part's covered vertices tuck in. Not a waistband: as the rider leans the top
 ## rides up, and tucked bits would show as notches with skin between them.
 const TUCK := {"bottom": 0.0}
 
 var skeleton: Skeleton3D
 var look: Dictionary = {}
+var _bottom: ShaderMaterial  ## the trousers worn now; they are told where the feet are
 var _top: ShaderMaterial     ## the top worn now; it is told where the hips are
 var ground_offset := 0.0    ## how far the skeleton's origin is above the soles, in metres
 
@@ -35,6 +40,7 @@ func build(new_look: Dictionary) -> bool:
 		c.queue_free()
 	skeleton = null
 	_top = null
+	_bottom = null
 	var info := CharacterLook.body_info(look.body)
 	var scene := load(CharacterLook.DIR + str(info.get("file", ""))) as PackedScene if not info.is_empty() else null
 	if scene == null:
@@ -78,6 +84,11 @@ func _process(_delta: float) -> void:
 		var b := skeleton.find_bone("pelvis")
 		if b >= 0:
 			_top.set_shader_parameter("hips", skeleton.get_bone_global_pose(b).origin)
+	if _bottom and skeleton:
+		for foot: String in ["foot_l", "foot_r"]:
+			var f := skeleton.find_bone(foot)
+			if f >= 0:
+				_bottom.set_shader_parameter(foot, skeleton.get_bone_global_pose(f).origin)
 
 
 ## The body in the chosen skin, with the skin under what is worn tucked in (mh_skin.gdshader).
@@ -153,7 +164,7 @@ func _card_material(tex_path: String, color: Color, grey_tex: bool) -> StandardM
 	return m
 
 
-## Hair and beards: strands with their own light and shade (mh_hair.gdshader).
+## Hair: strands with their own light and shade (mh_hair.gdshader).
 func _hair_material(entry: Dictionary, color: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = HAIR_SHADER
@@ -173,7 +184,12 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		return
 	var root := scene.instantiate()
 	var m: Material
-	if slot in ["hair", "beard"]:
+	if slot == "beard":
+		var hairs := ShaderMaterial.new()
+		hairs.shader = STUBBLE_SHADER if p.id == "beard_scruffy" else BEARD_SHADER
+		hairs.set_shader_parameter("tint", color)
+		m = hairs
+	elif slot == "hair":
 		m = _hair_material(entry, color)
 	elif slot == "glasses":
 		var g := StandardMaterial3D.new()
@@ -196,6 +212,9 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		if slot == "top":
 			c.set_shader_parameter("hip_bias", HIP_BIAS)
 			_top = c
+		elif slot == "bottom":
+			c.set_shader_parameter("foot_bias", FOOT_BIAS)
+			_bottom = c
 		var normal := str(entry.get("normal", ""))
 		if normal != "":
 			c.set_shader_parameter("cloth_normal", _tex(normal))

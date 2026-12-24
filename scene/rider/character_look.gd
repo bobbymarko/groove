@@ -21,8 +21,13 @@ const REQUIRED := ["top", "bottom", "shoes"]
 ## The game's own bikes. More come from mods (register_mod_bike).
 const BIKES := [
 	{"id": "city", "name": "City bike"},
+	{"id": "fat", "name": "Fat bike"},
+	{"id": "bmx", "name": "BMX", "paint": true},     # "paint": its frame takes look.bike_color
 ]
 const DEFAULT_BIKE := "city"
+const DEFAULT_PAINT := "#ef6a01"
+## What each body wears until you choose. Hair is the one that differs.
+const DEFAULT_HAIR := {"male": "hair_short_a", "female": "hair_ponytail"}
 
 ## Mod bikes that are installed here, id -> {name, mod, build: Callable(rider) -> Node3D}.
 ## A mod adds its own with register_mod_bike(); a rider whose look names one
@@ -117,9 +122,9 @@ static func bike_to_build(look: Dictionary) -> String:
 	return id if _has_id(bikes(), id) else DEFAULT_BIKE
 
 
-static func default_look() -> Dictionary:
-	var look := {"v": VERSION, "body": "male", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "parts": {}}
-	var defaults := {"hair": "hair_short_a", "beard": "", "top": "top_tshirt", "bottom": "bottom_shorts",
+static func default_look(body := "male") -> Dictionary:
+	var look := {"v": VERSION, "body": body, "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "parts": {}}
+	var defaults := {"hair": str(DEFAULT_HAIR.get(body, "hair_short_a")), "beard": "", "top": "top_tshirt", "bottom": "bottom_shorts",
 		"shoes": "shoes_trainers", "gloves": "", "glasses": ""}
 	for slot: String in SLOTS:
 		var id: String = defaults[slot]
@@ -138,7 +143,7 @@ static func sanitize(raw: Variant) -> Dictionary:
 	var body := str(r.get("body", d.body))
 	if body_info(body).is_empty():
 		body = d.body
-	d.body = body
+	d = default_look(body)
 	var skin := str(r.get("skin", d.skin))
 	d.skin = skin if _has_id(skins(body), skin) else str(skins(body)[0].id) if not skins(body).is_empty() else d.skin
 	var eye := str(r.get("eyes", d.eyes))
@@ -148,6 +153,8 @@ static func sanitize(raw: Variant) -> Dictionary:
 	# after the settings load, and a look from another rider names theirs.
 	# Building falls back instead (bike_to_build).
 	d.bike = bike if _has_id(bikes(), bike) or is_mod_bike_id(bike) else DEFAULT_BIKE
+	var paint := str(r.get("bike_color", d.bike_color))
+	d.bike_color = paint if _is_color(paint) else DEFAULT_PAINT
 	var rp: Variant = r.get("parts", {})
 	for slot: String in SLOTS:
 		var want: Variant = rp.get(slot, null) if rp is Dictionary else null
@@ -160,6 +167,8 @@ static func sanitize(raw: Variant) -> Dictionary:
 		elif not p.is_empty() and p.kind == slot and p.bodies.has(body):
 			var col := str(want.get("color", p.color))
 			d.parts[slot] = {"id": id, "color": col if _is_color(col) else str(p.color)}
+		elif slot == "hair" and _is_color(str(want.get("color", ""))):
+			d.parts.hair.color = str(want.color)     # the other body's hair: this one's own, in the same colour
 	return d
 
 

@@ -32,7 +32,7 @@ var lean_sign := 1.0   # positive rotation about X tilts the spine toward +Z (fo
 var finger_curl := Vector3(0.95, 1.15, 0.75)
 var _curl_axis: Dictionary = {}      # finger or thumb bone -> its own local axis that curls it toward the palm
 var _hand_rest: Dictionary = {}      # "Left"/"Right" -> hand-local basis (to the thumb side, out of the back, along the fingers)
-var sway_phase := 0.0                ## crank angle while pedalling; 0 when still (drives the body rock)
+var sway_phase := 0.0                ## crank angle while pedalling; 0 when still (drives the elbows)
 var sway_amount := 1.0
 var _fingers: Array[int] = []       # finger joint bones, thumbs excluded
 var _thumbs: Array[int] = []
@@ -128,27 +128,23 @@ func pose(saddle: Vector3, lean_pitch: float, pedal_l: Vector3, pedal_r: Vector3
 		return
 	var parent := get_parent() as Node3D
 	var to_skel: Transform3D = skeleton.global_transform.affine_inverse() * parent.global_transform
-	# Pedalling sway: the pelvis rocks toward the leg that is pushing down and
-	# shifts a little that way; the spine counter-rolls so the shoulders stay
-	# quieter; the elbows flex in rhythm (see the arm hints below).
+	# The hips sit still on the saddle while the legs turn, as a good rider's do;
+	# only the elbows flex in rhythm (see the arm hints below).
 	var s := sin(sway_phase) * sway_amount
-	var bob := absf(cos(sway_phase)) * sway_amount
-	var hips_pos: Vector3 = to_skel * (saddle + Vector3(0.014 * s, seat_lift - 0.005 * bob, -seat_back))
+	var hips_pos: Vector3 = to_skel * (saddle + Vector3(0.0, seat_lift, -seat_back))
 	# Every frame starts from the rest pose; all rotations below are absolute.
 	skeleton.reset_bone_poses()
-	# Hips: rest orientation pitched forward, seated, rolled with the stroke.
+	# Hips: rest orientation pitched forward, seated.
 	var hips_rest := skeleton.get_bone_global_rest(_bones["Hips"])
 	# lean_pitch is the total forward lean of the torso; a quarter goes to the
 	# hips and a quarter to each of the three spine bones (they inherit, so the
 	# rotations add up along the chain). The neck brings the head back up.
 	var pitch := Basis(Vector3.RIGHT, lean_sign * lean_pitch * 0.25)
-	var roll := Basis(Vector3.BACK, 0.05 * s)
-	skeleton.set_bone_global_pose(_bones["Hips"], Transform3D(roll * pitch * hips_rest.basis, hips_pos))
+	skeleton.set_bone_global_pose(_bones["Hips"], Transform3D(pitch * hips_rest.basis, hips_pos))
 	for n in ["Spine", "Spine1", "Spine2"]:
 		var b: int = _bones[n]
 		var cur := skeleton.get_bone_global_pose(b)
-		var counter := Basis(Vector3.BACK, -0.012 * s)
-		skeleton.set_bone_global_pose(b, Transform3D(counter * Basis(Vector3.RIGHT, lean_sign * lean_pitch * 0.25) * cur.basis, cur.origin))
+		skeleton.set_bone_global_pose(b, Transform3D(Basis(Vector3.RIGHT, lean_sign * lean_pitch * 0.25) * cur.basis, cur.origin))
 	var neck := skeleton.get_bone_global_pose(_bones["Neck"])
 	skeleton.set_bone_global_pose(_bones["Neck"], Transform3D(Basis(Vector3.RIGHT, -lean_sign * lean_pitch * 0.7) * neck.basis, neck.origin))
 

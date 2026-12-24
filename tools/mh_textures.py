@@ -6,6 +6,7 @@
 #   rgb          colour, 1024
 #   eye          an eye, 512; MakeHuman's brown iris is red, so it is turned brown
 #   grey         luminance stretched so a colour tint gives the chosen colour with the detail kept
+#   trousers     grey, for the trousers of a whole suit (the lower part of its picture); the shirt is wiped
 #   normal       a part's own normal map, 1024
 #   normal_from  a fabric normal map made from the part's picture (weave, seams, folds)
 #   alpha, alpha_grey  keep transparency (brows, lashes; hair, beards, glasses)
@@ -256,6 +257,16 @@ for name, (src, mode) in jobs.items():
             else: im.save(dest, optimize=True)
         elif mode == "grey":
             im = stretch(im.convert("L")); im.save(dest, quality=88)
+        elif mode == "trousers":
+            l = im.convert("L"); w, h = l.size; top = int(h * 0.41)
+            low = l.crop((0, top, w, h))
+            cloth = low.crop((int(w * 0.1), int(h * 0.12), int(w * 0.35), int(h * 0.5)))
+            mid = sorted(cloth.getdata())[cloth.width * cloth.height // 2]
+            if mid < 90:      # black cloth: made light, or no colour would show on it
+                low = low.point(lambda v: min(255, int(255 * (0.7 + 0.3 * v / 255.0))))
+            else:
+                low = stretch(low)
+            im = Image.new("L", (w, h), 200); im.paste(low, (0, top)); im.save(dest, quality=88)
         elif mode == "alpha_grey":
             rgba = im.convert("RGBA"); a = rgba.getchannel("A")
             l = stretch(rgba.convert("L")); Image.merge("LA", (l, a)).save(dest, optimize=True)

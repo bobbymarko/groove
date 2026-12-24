@@ -141,11 +141,6 @@
      "file": "male/hair_short_a.glb",
      "tex": "textures/short02.png",
      "normal": "textures/short02_n.jpg"
-    },
-    "female": {
-     "file": "female/hair_short_a.glb",
-     "tex": "textures/short02.png",
-     "normal": "textures/short02_n.jpg"
     }
    }
   },
@@ -159,11 +154,6 @@
    "bodies": {
     "male": {
      "file": "male/hair_short_b.glb",
-     "tex": "textures/short04.png",
-     "normal": "textures/short04_n.jpg"
-    },
-    "female": {
-     "file": "female/hair_short_b.glb",
      "tex": "textures/short04.png",
      "normal": "textures/short04_n.jpg"
     }
@@ -181,11 +171,6 @@
      "file": "male/hair_short_c.glb",
      "tex": "textures/short01.png",
      "normal": "textures/short01_n.jpg"
-    },
-    "female": {
-     "file": "female/hair_short_c.glb",
-     "tex": "textures/short01.png",
-     "normal": "textures/short01_n.jpg"
     }
    }
   },
@@ -201,11 +186,6 @@
      "file": "male/hair_crop.glb",
      "tex": "textures/short03.png",
      "normal": "textures/short03_n.jpg"
-    },
-    "female": {
-     "file": "female/hair_crop.glb",
-     "tex": "textures/short03.png",
-     "normal": "textures/short03_n.jpg"
     }
    }
   },
@@ -219,11 +199,6 @@
    "bodies": {
     "male": {
      "file": "male/hair_messy.glb",
-     "tex": "textures/cortu_short_messy_hair.png",
-     "normal": "textures/cortu_short_messy_hair_n.jpg"
-    },
-    "female": {
-     "file": "female/hair_messy.glb",
      "tex": "textures/cortu_short_messy_hair.png",
      "normal": "textures/cortu_short_messy_hair_n.jpg"
     }
@@ -257,11 +232,6 @@
    "license": "CC0",
    "author": "MRT",
    "bodies": {
-    "male": {
-     "file": "male/hair_bob.glb",
-     "tex": "textures/toigo_blunt_bob.png",
-     "normal": "textures/toigo_blunt_bob_n.jpg"
-    },
     "female": {
      "file": "female/hair_bob.glb",
      "tex": "textures/toigo_blunt_bob.png",
@@ -277,11 +247,6 @@
    "license": "CC0",
    "author": "MakeHuman Community",
    "bodies": {
-    "male": {
-     "file": "male/hair_ponytail.glb",
-     "tex": "textures/ponytail01.png",
-     "normal": "textures/ponytail01_n.jpg"
-    },
     "female": {
      "file": "female/hair_ponytail.glb",
      "tex": "textures/ponytail01.png",
@@ -297,11 +262,6 @@
    "license": "CC0",
    "author": "MakeHuman Community",
    "bodies": {
-    "male": {
-     "file": "male/hair_long.glb",
-     "tex": "textures/long01.png",
-     "normal": "textures/long01_n.jpg"
-    },
     "female": {
      "file": "female/hair_long.glb",
      "tex": "textures/long01.png",
@@ -317,11 +277,6 @@
    "license": "CC0",
    "author": "MakeHuman Community",
    "bodies": {
-    "male": {
-     "file": "male/hair_braid.glb",
-     "tex": "textures/braid01.png",
-     "normal": "textures/braid01_n.jpg"
-    },
     "female": {
      "file": "female/hair_braid.glb",
      "tex": "textures/braid01.png",
@@ -337,11 +292,6 @@
    "license": "CC0",
    "author": "Rehman Polanski",
    "bodies": {
-    "male": {
-     "file": "male/hair_bun.glb",
-     "tex": "textures/rehmanpolanski_hair_bun_brown.png",
-     "normal": "textures/rehmanpolanski_hair_bun_brown_n.jpg"
-    },
     "female": {
      "file": "female/hair_bun.glb",
      "tex": "textures/rehmanpolanski_hair_bun_brown.png",
@@ -357,75 +307,10 @@
    "license": "CC0",
    "author": "culturalibre",
    "bodies": {
-    "male": {
-     "file": "male/hair_wavy.glb",
-     "tex": "textures/culturalibre_hair_05.png",
-     "normal": "textures/culturalibre_hair_05_n.jpg"
-    },
     "female": {
      "file": "female/hair_wavy.glb",
      "tex": "textures/culturalibre_hair_05.png",
      "normal": "textures/culturalibre_hair_05_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "beard_scruffy",
-   "kind": "beard",
-   "name": "Stubble beard",
-   "color": "#3a2a1e",
-   "license": "CC0",
-   "author": "WDG",
-   "bodies": {
-    "male": {
-     "file": "male/beard_scruffy.glb",
-     "tex": "textures/wdg_scruffy_beard.png",
-     "normal": "textures/wdg_scruffy_beard_n.jpg"
-    },
-    "female": {
-     "file": "female/beard_scruffy.glb",
-     "tex": "textures/wdg_scruffy_beard.png",
-     "normal": "textures/wdg_scruffy_beard_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "beard_full",
-   "kind": "beard",
-   "name": "Full beard",
-   "color": "#3a2a1e",
-   "license": "CC0",
-   "author": "Rehman Polanski",
-   "bodies": {
-    "male": {
-     "file": "male/beard_full.glb",
-     "tex": "textures/rehmanpolanski_beard_viking.png",
-     "normal": "textures/rehmanpolanski_beard_viking_n.jpg"
-    },
-    "female": {
-     "file": "female/beard_full.glb",
-     "tex": "textures/rehmanpolanski_beard_viking.png",
-     "normal": "textures/rehmanpolanski_beard_viking_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "beard_moustache",
-   "kind": "beard",
-   "name": "Moustache",
-   "color": "#3a2a1e",
-   "license": "CC0",
-   "author": "Rehman Polanski",
-   "bodies": {
-    "male": {
-     "file": "male/beard_moustache.glb",
-     "tex": "textures/rehmanpolanski_moustache_viking.png",
-     "normal": "textures/rehmanpolanski_moustache_viking_n.jpg"
-    },
-    "female": {
-     "file": "female/beard_moustache.glb",
-     "tex": "textures/rehmanpolanski_moustache_viking.png",
-     "normal": "textures/rehmanpolanski_moustache_viking_n.jpg"
     }
    }
   },
@@ -483,11 +368,6 @@
      "file": "male/top_polo.glb",
      "tex": "textures/namuhekam_male_polo_shirt.jpg",
      "normal": "textures/namuhekam_male_polo_shirt_n.jpg"
-    },
-    "female": {
-     "file": "female/top_polo.glb",
-     "tex": "textures/namuhekam_male_polo_shirt.jpg",
-     "normal": "textures/namuhekam_male_polo_shirt_n.jpg"
     }
    },
    "bit": 2
@@ -521,18 +401,13 @@
    "license": "CC0",
    "author": "MRT",
    "bodies": {
-    "male": {
-     "file": "male/top_tank.glb",
-     "tex": "textures/toigo_camisole_top.jpg",
-     "normal": "textures/toigo_camisole_top_n.jpg"
-    },
     "female": {
      "file": "female/top_tank.glb",
      "tex": "textures/toigo_camisole_top.jpg",
      "normal": "textures/toigo_camisole_top_n.jpg"
     }
    },
-   "bit": 4
+   "bit": 2
   },
   {
    "id": "bottom_shorts",
@@ -544,18 +419,64 @@
    "bodies": {
     "male": {
      "file": "male/bottom_shorts.glb",
-     "tex": "textures/cortu_jeans_shorts.jpg",
-     "normal": "textures/cortu_jeans_shorts_n.jpg",
-     "saddle_down_m": 0.03
+     "tex": "textures/male_casualsuit04.jpg",
+     "saddle_down_m": 0.05,
+     "normal": "textures/male_casualsuit04_n.jpg"
     },
     "female": {
      "file": "female/bottom_shorts.glb",
-     "tex": "textures/cortu_jeans_shorts.jpg",
-     "normal": "textures/cortu_jeans_shorts_n.jpg",
-     "saddle_down_m": 0.08
+     "tex": "textures/male_casualsuit04.jpg",
+     "saddle_down_m": 0.1,
+     "normal": "textures/male_casualsuit04_n.jpg"
+    }
+   },
+   "bit": 4
+  },
+  {
+   "id": "bottom_cycling",
+   "kind": "bottom",
+   "name": "Cycling shorts",
+   "color": "#1a1a1e",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/bottom_cycling.glb",
+     "tex": "textures/female_sportsuit01.jpg",
+     "saddle_down_m": 0.05,
+     "normal": "textures/female_sportsuit01_n.jpg"
+    },
+    "female": {
+     "file": "female/bottom_cycling.glb",
+     "tex": "textures/female_sportsuit01.jpg",
+     "saddle_down_m": 0.1,
+     "normal": "textures/female_sportsuit01_n.jpg"
     }
    },
    "bit": 5
+  },
+  {
+   "id": "bottom_jeans",
+   "kind": "bottom",
+   "name": "Jeans",
+   "color": "#3a5a8a",
+   "license": "CC0",
+   "author": "MakeHuman Community",
+   "bodies": {
+    "male": {
+     "file": "male/bottom_jeans.glb",
+     "tex": "textures/male_casualsuit04.jpg",
+     "saddle_down_m": 0.05,
+     "normal": "textures/male_casualsuit04_n.jpg"
+    },
+    "female": {
+     "file": "female/bottom_jeans.glb",
+     "tex": "textures/male_casualsuit04.jpg",
+     "saddle_down_m": 0.1,
+     "normal": "textures/male_casualsuit04_n.jpg"
+    }
+   },
+   "bit": 6
   },
   {
    "id": "bottom_cargo",
@@ -568,40 +489,34 @@
     "male": {
      "file": "male/bottom_cargo.glb",
      "tex": "textures/cortu_cargo_pants.jpg",
-     "normal": "textures/cortu_cargo_pants_n.jpg",
-     "saddle_down_m": 0.03
+     "saddle_down_m": 0.03,
+     "normal": "textures/cortu_cargo_pants_n.jpg"
     },
     "female": {
      "file": "female/bottom_cargo.glb",
      "tex": "textures/cortu_cargo_pants.jpg",
-     "normal": "textures/cortu_cargo_pants_n.jpg",
-     "saddle_down_m": 0.09
+     "saddle_down_m": 0.09,
+     "normal": "textures/cortu_cargo_pants_n.jpg"
     }
    },
-   "bit": 6
+   "bit": 7
   },
   {
    "id": "bottom_tights",
    "kind": "bottom",
-   "name": "Tights",
+   "name": "Leggings",
    "color": "#1a1a1e",
    "license": "CC0",
-   "author": "MRT",
+   "author": "MakeHuman Community",
    "bodies": {
-    "male": {
-     "file": "male/bottom_tights.glb",
-     "tex": "textures/toigo_wool_pants.jpg",
-     "normal": "textures/toigo_wool_pants_n.jpg",
-     "saddle_down_m": 0.09
-    },
     "female": {
      "file": "female/bottom_tights.glb",
-     "tex": "textures/toigo_wool_pants.jpg",
-     "normal": "textures/toigo_wool_pants_n.jpg",
-     "saddle_down_m": 0.1
+     "tex": "textures/female_sportsuit01.jpg",
+     "saddle_down_m": 0.1,
+     "normal": "textures/female_sportsuit01_n.jpg"
     }
    },
-   "bit": 7
+   "bit": 8
   },
   {
    "id": "shoes_trainers",
@@ -622,7 +537,7 @@
      "normal": "textures/shoes05_n.jpg"
     }
    },
-   "bit": 8
+   "bit": 9
   },
   {
    "id": "shoes_runners",
@@ -643,7 +558,7 @@
      "normal": "textures/shoes06_n.jpg"
     }
    },
-   "bit": 9
+   "bit": 10
   },
   {
    "id": "shoes_sneakers",
@@ -664,7 +579,7 @@
      "normal": "textures/shoes02_n.jpg"
     }
    },
-   "bit": 10
+   "bit": 11
   },
   {
    "id": "shoes_smart",
@@ -685,7 +600,7 @@
      "normal": "textures/shoes01_n.jpg"
     }
    },
-   "bit": 11
+   "bit": 12
   },
   {
    "id": "shoes_boots",
@@ -706,7 +621,7 @@
      "normal": "textures/shoes03_n.jpg"
     }
    },
-   "bit": 12
+   "bit": 13
   },
   {
    "id": "gloves_short",
@@ -727,7 +642,7 @@
      "normal": "textures/toigo_gloves_short_n.jpg"
     }
    },
-   "bit": 13
+   "bit": 14
   },
   {
    "id": "glasses_round",
@@ -780,6 +695,76 @@
     "female": {
      "file": "female/glasses_shades.glb",
      "tex": "textures/frankyaye_glasses_library_male.png"
+    }
+   }
+  },
+  {
+   "id": "beard_scruffy",
+   "kind": "beard",
+   "name": "Stubble",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/beard_scruffy.glb",
+     "tex": ""
+    }
+   }
+  },
+  {
+   "id": "beard_short",
+   "kind": "beard",
+   "name": "Short beard",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/beard_short.glb",
+     "tex": ""
+    }
+   }
+  },
+  {
+   "id": "beard_full",
+   "kind": "beard",
+   "name": "Full beard",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/beard_full.glb",
+     "tex": ""
+    }
+   }
+  },
+  {
+   "id": "beard_goatee",
+   "kind": "beard",
+   "name": "Goatee",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/beard_goatee.glb",
+     "tex": ""
+    }
+   }
+  },
+  {
+   "id": "beard_moustache",
+   "kind": "beard",
+   "name": "Moustache",
+   "color": "#3a2a1e",
+   "license": "CC0",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/beard_moustache.glb",
+     "tex": ""
     }
    }
   }

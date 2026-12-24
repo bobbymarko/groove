@@ -19,17 +19,20 @@ func test_catalog_files_are_there() -> void:
 		assert_eq(str(p.license), "CC0", str(p.id))
 		for body: String in p.bodies:
 			assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].file)), str(p.bodies[body].file))
-			assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].tex)), str(p.bodies[body].tex))
+			if str(p.bodies[body].tex) != "":       # beards are drawn, not pictures
+				assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].tex)), str(p.bodies[body].tex))
 
 
 func test_cover_bits_are_unique() -> void:
-	var seen := {}
-	for p: Dictionary in CharacterLook.catalog().parts:
-		if p.has("bit"):
-			var bit := int(p.bit)
-			assert_true(bit >= 0 and bit < 16, str(p.id))
-			assert_false(seen.has(bit), "bit %d used twice" % bit)
-			seen[bit] = true
+	# On each body: a top for men and one for women may share theirs.
+	for body: String in CharacterLook.bodies():
+		var seen := {}
+		for p: Dictionary in CharacterLook.catalog().parts:
+			if p.has("bit") and p.bodies.has(body):
+				var bit := int(p.bit)
+				assert_true(bit >= 0 and bit < 15, str(p.id))
+				assert_false(seen.has(bit), "bit %d used twice" % bit)
+				seen[bit] = true
 
 
 func test_default_look_is_whole() -> void:
@@ -57,14 +60,14 @@ func test_choices_and_colours_survive() -> void:
 	look.parts.hair = {"id": "hair_ponytail", "color": "#aabbcc"}
 	look.parts.glasses = {"id": "glasses_round", "color": "#000000"}
 	look.parts.beard = {"id": "", "color": ""}
-	look.parts.top = {"id": "top_polo", "color": "nope"}
+	look.parts.top = {"id": "top_tank", "color": "nope"}
 	var s := CharacterLook.sanitize(look)
 	assert_eq(s.body, "female")
 	assert_eq(s.skin, "dark")
 	assert_eq(s.parts.hair.color, "#aabbcc")
 	assert_eq(s.parts.glasses.id, "glasses_round")
 	assert_eq(s.parts.beard.id, "")
-	assert_eq(s.parts.top.color, str(CharacterLook.part("top_polo").color), "a bad colour is the part's own")
+	assert_eq(s.parts.top.color, str(CharacterLook.part("top_tank").color), "a bad colour is the part's own")
 	var round_trip: Variant = JSON.parse_string(JSON.stringify(CharacterLook.to_net(s)))
 	assert_eq(CharacterLook.sanitize(round_trip), s, "what multiplayer sends builds the same rider")
 
@@ -85,7 +88,50 @@ func test_mod_bike_needs_the_mod() -> void:
 	assert_eq(CharacterLook.sanitize(look).bike, CharacterLook.DEFAULT_BIKE, "an unknown game bike is the default")
 
 
-func test_the_old_fat_bike_becomes_the_city_bike() -> void:
+func test_a_saved_fat_bike_stays() -> void:
 	var look := CharacterLook.default_look()
 	look.bike = "fat"
-	assert_eq(str(CharacterLook.sanitize(look).bike), "city", "a saved fat bike")
+	assert_eq(str(CharacterLook.sanitize(look).bike), "fat")
+
+
+func test_each_body_has_its_own_parts() -> void:
+	assert_true(CharacterLook.parts_of("beard", "female").is_empty(), "no beards for the woman")
+	assert_true(CharacterLook.parts_of("beard", "male").size() >= 3, "beards for the man")
+	var look := CharacterLook.default_look("male")
+	look.parts.hair.color = "#aabbcc"
+	look.parts.beard = {"id": "beard_full", "color": "#aabbcc"}
+	look.body = "female"
+	var s := CharacterLook.sanitize(look)
+	assert_true(CharacterLook.part(str(s.parts.hair.id)).bodies.has("female"), "changing body changes to hair she has")
+	assert_eq(s.parts.hair.color, "#aabbcc", "in the same colour")
+	assert_eq(s.parts.beard.id, "", "and no beard")
+	for body: String in CharacterLook.bodies():
+		var d := CharacterLook.default_look(body)
+		assert_eq(CharacterLook.sanitize(d), d, body + " default")
+		for slot: String in ["hair", "top", "bottom", "shoes"]:
+			assert_true(CharacterLook.parts_of(slot, body).size() >= 3, body + " has a choice of " + slot)
+
+
+func test_random_looks_only_use_the_bodys_parts() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 200:
+		var l := CharacterEditor.random_look(CharacterLook.default_look(), "", rng)
+		assert_eq(CharacterLook.sanitize(l), l)
+		for slot: String in CharacterLook.SLOTS:
+			if str(l.parts[slot].id) != "":
+				assert_true(CharacterLook.part(str(l.parts[slot].id)).bodies.has(l.body), "%s on %s" % [l.parts[slot].id, l.body])
+	for i in CharacterEditor.PRESETS.size():
+		var p := CharacterEditor.preset_look(i, "city")
+		for slot: String in CharacterEditor.PRESETS[i].parts:
+			assert_eq(str(p.parts[slot].id), str(CharacterEditor.PRESETS[i].parts[slot][0]), "preset " + str(CharacterEditor.PRESETS[i].name))
+
+
+func test_the_bmx_and_its_paint() -> void:
+	var look := CharacterLook.default_look()
+	look.bike = "bmx"
+	look.bike_color = "#2f6fd0"
+	assert_eq(CharacterLook.sanitize(look).bike, "bmx")
+	assert_eq(CharacterLook.sanitize(look).bike_color, "#2f6fd0")
+	look.bike_color = "shiny"
+	assert_eq(CharacterLook.sanitize(look).bike_color, CharacterLook.DEFAULT_PAINT)
