@@ -7,7 +7,7 @@ Like Minecraft: one official server, and a small one anyone can run themselves. 
 3. **Group rides**: a shared start time, and "stay together" for different fitness levels.
 4. **Public server list**: servers can choose to be listed. The only central piece; joining by address works without it.
 
-Riders' own characters (PR #15) replace the plain riders when ready.
+Riders show as the characters they made (R54).
 
 ## Decisions
 

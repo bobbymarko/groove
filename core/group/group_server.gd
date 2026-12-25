@@ -6,6 +6,7 @@ extends Node
 const HELLO_SECONDS := 5.0       ## to say hello before being dropped
 const QUIET_SECONDS := 30.0      ## riders say something at least every few seconds
 const MAX_MESSAGES := 30.0       ## a second, from one rider
+const LOOKS_AT_ONCE := 8         ## to one rider, each snapshot: a full ride's looks trickle in
 const MAX_WAITING := 16          ## connections that have not said hello yet
 
 const WRONG_PASSWORD_SECONDS := 1.0   ## before saying so: guessing is slow
@@ -20,7 +21,7 @@ var log_joins := false
 signal bans_changed
 
 var _tcp := TCPServer.new()
-var _peers: Array[Dictionary] = []   ## {ws, id (0 before hello), name, key, state, age, quiet, allowance, refuse_at}
+var _peers: Array[Dictionary] = []   ## {ws, id (0 before hello), name, key, state, look, owed (ids whose look they lack), age, quiet, allowance, refuse_at}
 var _next_id := 1
 var _clock := 0.0
 
@@ -52,7 +53,7 @@ func step(delta: float) -> void:
 		ws.outbound_buffer_size = 1 << 17
 		ws.max_queued_packets = 256
 		if ws.accept_stream(stream) == OK:
-			_peers.append({"ws": ws, "id": 0, "name": "", "key": "", "refuse_at": INF, "state": PackedByteArray(), "age": 0.0, "quiet": 0.0, "allowance": MAX_MESSAGES})
+			_peers.append({"ws": ws, "id": 0, "name": "", "key": "", "refuse_at": INF, "state": PackedByteArray(), "look": {}, "owed": {}, "age": 0.0, "quiet": 0.0, "allowance": MAX_MESSAGES})
 	for p in _peers.duplicate():
 		_read(p, delta)
 	for p in _peers.duplicate():
@@ -86,7 +87,7 @@ func _read(p: Dictionary, delta: float) -> void:
 			if p.id > 0 and b.size() == GroupProtocol.STATE_BYTES and not GroupProtocol.read_state(b).is_empty():
 				p.state = b
 			continue
-		if b.size() > GroupProtocol.MAX_TEXT:
+		if b.size() > (GroupProtocol.MAX_LOOK if p.id > 0 else GroupProtocol.MAX_TEXT):
 			_refuse(p, "bad")
 			return
 		var m := GroupProtocol.read_text(b)
@@ -99,6 +100,20 @@ func _read(p: Dictionary, delta: float) -> void:
 					_say(p, about())     # they hang up: closing here could lose the answer
 			"stop":
 				p.state = PackedByteArray()
+			"look":
+				if p.id > 0:
+					_take_look(p, m.get("look"))
+
+
+## Kept as it came, if small enough: the server doesn't know the parts, so
+## each rider's Groove makes sense of it (CharacterLook.sanitize).
+func _take_look(p: Dictionary, look: Variant) -> void:
+	if not look is Dictionary or look == p.look or JSON.stringify(look).length() > GroupProtocol.MAX_LOOK:
+		return
+	p.look = look
+	for o in _peers:
+		if o.id > 0 and o != p:
+			o.owed[p.id] = true
 
 
 func _welcome(p: Dictionary, m: Dictionary) -> void:
@@ -120,9 +135,11 @@ func _welcome(p: Dictionary, m: Dictionary) -> void:
 	for o in _peers:
 		if o.id > 0:
 			others.append({"id": o.id, "name": o.name})
+			if not o.look.is_empty():
+				p.owed[o.id] = true
 	p.name = GroupProtocol.clean_name(m.get("name", ""))
 	p.id = _free_id()
-	_say(p, {"t": "welcome", "id": p.id, "title": title, "scene": scene, "riders": others})
+	_say(p, {"t": "welcome", "id": p.id, "title": title, "scene": scene, "riders": others, "looks": true})
 	for o in _peers:
 		if o.id > 0 and o != p:
 			_say(o, {"t": "join", "id": p.id, "name": p.name})
@@ -152,6 +169,7 @@ func _drop(p: Dictionary) -> void:
 	p.ws.close()
 	if p.id > 0:
 		for o in _peers:
+			o.owed.erase(p.id)
 			if o.id > 0:
 				_say(o, {"t": "leave", "id": p.id})
 		if log_joins:
@@ -222,6 +240,15 @@ func _send_snapshot() -> void:
 		# Someone on a stalled connection misses snapshots rather than piling them up.
 		if p.id > 0 and ws.get_ready_state() == WebSocketPeer.STATE_OPEN and ws.get_current_outbound_buffered_amount() < 32768:
 			ws.send(snap)
+			_send_looks(p)
+
+
+func _send_looks(p: Dictionary) -> void:
+	for id: int in p.owed.keys().slice(0, LOOKS_AT_ONCE):
+		p.owed.erase(id)
+		for o in _peers:
+			if o.id == id:
+				_say(p, {"t": "look", "id": id, "look": o.look})
 
 
 func stop() -> void:

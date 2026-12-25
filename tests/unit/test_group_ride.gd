@@ -115,6 +115,54 @@ func test_two_riders_meet() -> void:
 		n.free()
 
 
+func test_riders_see_each_others_looks() -> void:
+	var s := GroupServer.new()
+	assert_true(s.listen(0, "127.0.0.1") == OK)
+	var url := "ws://127.0.0.1:%d" % s.port()
+	var a: Node = Client.new()
+	var b: Node = Client.new()
+	var red := CharacterLook.default_look("female")
+	red.bike = "bmx"
+	red.parts.top.color = "#cc2211"
+	a.look = CharacterLook.to_net(red)
+	b.look = CharacterLook.to_net(CharacterLook.default_look("male"))
+	a.join(url, "Ana")
+	assert_true(_until([s, a], func() -> bool: return a.joined()))
+	b.join(url, "Sam")
+	var seen := func(who: Node) -> Dictionary: return who.riders.values()[0].look if who.riders.size() == 1 else {}
+	assert_true(_until([s, a, b], func() -> bool: return not seen.call(a).is_empty() and not seen.call(b).is_empty()), "both looks arrive")
+	assert_eq(CharacterLook.sanitize(seen.call(b)), CharacterLook.sanitize(red), "Sam sees Ana as she is")
+	var blue: Dictionary = a.look.duplicate(true)
+	blue.parts.top.color = "#1122cc"
+	a.look = blue
+	assert_true(_until([s, a, b], func() -> bool: return seen.call(b).parts.top.color == "#1122cc"), "a change is seen")
+	# A look too big or not a look is ignored or refused, never passed on.
+	a.look = {"body": "x".repeat(GroupProtocol.MAX_LOOK)}
+	_until([s, a, b], func() -> bool: return a._sent_look == a.look)
+	a._ws.send_text(JSON.stringify({"t": "look", "look": [1, 2]}))
+	for i in 20:
+		_until([s, a, b], func() -> bool: return true)
+	assert_true(a.joined() and seen.call(b).parts.top.color == "#1122cc", "nonsense changes nothing")
+	for n in [a, b]:
+		n.leave()
+	s.stop()
+	for n in [a, b, s]:
+		n.free()
+
+
+## The biggest look there can be still fits a message, with room for mods' ids.
+func test_looks_fit() -> void:
+	var l := CharacterLook.default_look()
+	for slot: String in CharacterLook.SLOTS:
+		for p: Dictionary in CharacterLook.parts_of(slot, l.body):
+			if str(p.id).length() > str(l.parts[slot].id).length():
+				l.parts[slot] = {"id": p.id, "color": "#aabbcc"}
+	l.bike = "m".repeat(40) + "/" + "b".repeat(39)
+	l.person = l.bike
+	var bytes := JSON.stringify({"t": "look", "look": CharacterLook.to_net(l)}).length()
+	assert_true(bytes < GroupProtocol.MAX_LOOK, "%d bytes" % bytes)
+
+
 func _dir() -> String:
 	var d := OS.get_cache_dir().path_join("groove-test-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(d)
@@ -214,6 +262,15 @@ func test_peek_survives_nonsense() -> void:
 	var r := ServerPeek._read({"riders": [1, "x", {"name": 5, "riding": "yes"}], "title": 7, "scene": null, "locked": 1})
 	assert_true(r.riders.size() == 1 and not r.riders[0].riding and not r.locked, str(r))
 	assert_true(ServerPeek._read({"riders": "all"}).riders.is_empty())
+
+
+func test_everyone_keeps_to_the_trail() -> void:
+	for lane in OtherRiders.LANES:
+		assert_true(absf(lane) <= TerrainStreamer.TRAIL_HALF_WIDTH - 0.3, "%.2f m is in the grass" % lane)
+		var us := OtherRiders.room([signf(lane)])
+		assert_true(absf(us) <= TerrainStreamer.TRAIL_HALF_WIDTH - 0.3 and absf(us - lane) > 0.7, "room to pass")
+	assert_eq(OtherRiders.room([]), 0.0)
+	assert_eq(OtherRiders.room([1.0, -1.0]), 0.0)
 
 
 func test_stand_ins_are_told_apart() -> void:

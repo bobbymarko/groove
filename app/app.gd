@@ -31,7 +31,10 @@ var group_stay := false      ## still in the group when Groove was last open: jo
 var guide_seen := false      # the How to ride guide opened by itself once, on a first start
 ## The rider's look and bike from the Character screen (CharacterLook): saved as
 ## JSON, and what multiplayer sends so others see this rider as they made them.
-var character: Dictionary = {}
+var character: Dictionary = {}:
+	set(v):
+		character = v
+		Group.look = CharacterLook.to_net(v)      # others on a group ride see it change
 var dry_run := false         # tooling: ride without recording, screenshots or uploads
 ## Route rides (R41): the route being ridden (null for an ordinary workout ride),
 ## whether it is a free ride (the trainer follows the real grade) or a workout on
@@ -200,6 +203,7 @@ func join_group(address: String, password := "") -> void:
 	group_server = address
 	save_group_password(address, password)
 	save_settings()
+	Group.look = CharacterLook.to_net(character)
 	Group.join(address, group_name, password, group_secret())
 
 

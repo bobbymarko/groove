@@ -8,10 +8,16 @@ const SEE_BACK := 25.0
 const PEDAL := 90.0              ## metres within which legs and wheels turn
 const TAG_FADE := 90.0           ## names begin to fade here,
 const TAG_END := 140.0           ## and are gone here (the list still has them)
-const LANES: Array[float] = [0.62, -0.62]   ## beside us, still on the trail
-const PASSING := 1.9             ## times wider as they come by, or they would fill the view
+## Metres to the side of the trail's middle. Nobody rides in the grass: the gravel
+## ends 0.45 m out where its ragged edge is narrowest (real_ground.gdshader).
+const LANES: Array[float] = [0.4, -0.4]
+const ASIDE := 0.36              ## how far over we move for someone coming by
+const BESIDE := 6.0              ## metres ahead or behind that counts as that
 const HEAD := 1.95               ## metres above the ground: just over a head
 
+const APART := 0.15              ## seconds between new riders: building one takes a few frames' time
+
+const CEL := preload("res://scene/post/cel.gdshader")
 const LISTED := 5
 const KITS: Array[Color] = [Color("c8452f"), Color("2f6fb0"), Color("d9a02b"), Color("3f8f5a"), Color("8a4f9e"), Color("d8d9dc"), Color("d06a9a"), Color("2f9a9a")]
 const MEN_HAIR: Array[String] = ["hair_short_a", "hair_messy", "hair_crop"]
@@ -22,9 +28,11 @@ const BOTTOMS: Array[String] = ["bottom_shorts", "bottom_cycling"]
 var list: GridContainer          ## name, gap; the ride screen places it
 var _rows: Array[Label] = []
 var _list_clock := 1.0
+var _make_clock := APART
+var aside := 0.0                 ## metres to the right of the middle we ride, to leave them room (RideScene)
 var _scene: RideScene
 var _group: Node
-var _shown := {}                 ## id -> {rider, tag}
+var _shown := {}                 ## id -> {rider, tag, look}
 var _tags: Control
 var _imperial := false
 
@@ -54,28 +62,35 @@ func _init(scene: RideScene, group: Node) -> void:
 ## Called by the ride scene each frame, once we are in our own place.
 func update(delta: float, distance: float) -> void:
 	for id in _shown.keys():
-		if not _group.riders.has(id):
+		if not _group.riders.has(id) or _group.riders[id].look != _shown[id].look:   # gone, or changed
 			_shown[id].rider.queue_free()
 			_shown[id].tag.queue_free()
 			_shown.erase(id)
+	_make_clock += delta
+	var sides := {}              # taken by someone beside us
 	for id in _group.riders:
 		var g: Dictionary = _group.riders[id]
 		var track: RiderTrack = g.track
 		var gap := track.distance - distance
 		var near := track.fresh and gap < SEE and gap > -SEE_BACK
 		if not _shown.has(id):
-			if not near:
+			var waiting: bool = g.look.is_empty() and Time.get_ticks_msec() / 1000.0 < g.look_by
+			if not near or waiting or _make_clock < APART:
 				continue
-			_shown[id] = _make(int(id), str(g.name))
+			_make_clock = 0.0
+			_shown[id] = _make(int(id), str(g.name), g.look)
 		var s: Dictionary = _shown[id]
 		var r: Rider = s.rider
 		r.visible = near
 		s.tag.visible = near
 		if near:
-			_place(r, track, LANES[int(id) % LANES.size()] * lerpf(PASSING, 1.0, smoothstep(3.0, 14.0, absf(gap))))
+			_place(r, track, LANES[int(id) % LANES.size()])
+			if absf(gap) < BESIDE:
+				sides[signf(LANES[int(id) % LANES.size()])] = true
 			if absf(gap) < PEDAL:
 				r.animate(track.cadence if track.riding else 0.0, track.speed, delta)
 			_place_tag(s, r, gap)
+	aside = lerpf(aside, room(sides.keys()), 1.0 - exp(-1.6 * delta))
 	_spread_tags()
 	_list_clock += delta
 	if _list_clock >= 0.5:
@@ -83,12 +98,47 @@ func update(delta: float, distance: float) -> void:
 		_fill_list(distance)
 
 
-func _make(id: int, rider_name: String) -> Dictionary:
+## Over to the free side; in the middle when neither or both are taken.
+static func room(taken: Array) -> float:
+	return -float(taken[0]) * ASIDE if taken.size() == 1 else 0.0
+
+
+func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	var r := Rider.new()
-	r.fat_bike = _scene.rider.fat_bike
-	r.look = stand_in(id)
+	r.fat_bike = _scene.snowy()      # a city bike's own choice in snow; ours may be fat by choice
+	r.look = CharacterLook.sanitize(look) if not look.is_empty() else stand_in(id)
 	_scene.rider.get_parent().add_child(r)
-	return {"rider": r, "tag": _outlined(_tags, rider_name, 600)}
+	_light_bike(r)
+	return {"rider": r, "tag": _outlined(_tags, rider_name, 600), "look": look}
+
+
+## Bikes are painted for the Pixel and Smooth looks, whose bands of light glare in the
+## realistic one (a black tyre went pale): plain lit materials in the same colours.
+static func _light_bike(r: Rider) -> void:
+	for mi: MeshInstance3D in r.find_children("*", "MeshInstance3D", true, false):
+		if _is_cel(mi.material_override):
+			mi.material_override = _lit(mi.material_override)
+		for i in mi.get_surface_override_material_count():
+			if _is_cel(mi.get_surface_override_material(i)):
+				mi.set_surface_override_material(i, _lit(mi.get_surface_override_material(i)))
+
+
+static func _is_cel(m: Material) -> bool:
+	return m is ShaderMaterial and (m as ShaderMaterial).shader == CEL
+
+
+static func _lit(cel: ShaderMaterial) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	var c: Variant = cel.get_shader_parameter("albedo")
+	if c is Vector3:
+		m.albedo_color = Color(c.x, c.y, c.z)
+	elif c is Color:
+		m.albedo_color = c
+	m.vertex_color_use_as_albedo = cel.get_shader_parameter("use_vertex_color") != false
+	if cel.get_shader_parameter("use_texture") == true:
+		m.albedo_texture = cel.get_shader_parameter("albedo_tex")
+	m.roughness = 0.6
+	return m
 
 
 ## Text that reads over sky and leaves alike.
@@ -99,7 +149,7 @@ static func _outlined(parent: Control, text: String, weight: int) -> Label:
 	return l
 
 
-## Someone for each rider until looks are sent: the same person for the same id.
+## Someone for a rider whose look isn't known (an older Groove or server): the same person for the same id.
 ## Few skins, since each is some 22 MB of video memory.
 static func stand_in(id: int) -> Dictionary:
 	var woman := id % 2 == 1

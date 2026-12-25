@@ -1,10 +1,12 @@
 class_name GroupProtocol
 extends RefCounted
 ## What riders and a group ride server say to each other (R52), over a WebSocket.
-## Text messages (JSON) are rare: hello, welcome, join, leave, stop, refuse, and
-## peek: who is there, asked without joining (ServerPeek).
+## Text messages (JSON) are rare: hello, welcome, join, leave, stop, refuse, look
+## (what a rider looks like, a CharacterLook), and peek: who is there, asked
+## without joining (ServerPeek). A server that passes looks along says so in its
+## welcome ("looks"); older ones and older riders carry on without them.
 ## Binary ones carry where riders are, UPDATE_HZ times a second.
-## Only a name, position, speed and cadence are ever sent: no heart rate, power,
+## Only a name, look, position, speed and cadence are ever sent: no heart rate, power,
 ## weight or places.
 
 const VERSION := 1               ## raise when messages change, or the scenery's ground does (riders must share it)
@@ -12,6 +14,7 @@ const PORT := 8799
 const UPDATE_HZ := 5.0
 const MAX_NAME := 20
 const MAX_TEXT := 512            ## bytes in a text message from a rider
+const MAX_LOOK := 1536           ## and in one with their look
 const STATE_BYTES := 16
 const ENTRY_BYTES := 18          ## a state with its rider's id in front
 const MAX_SPEED := 40.0          ## m/s

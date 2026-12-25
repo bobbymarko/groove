@@ -1,6 +1,6 @@
 # Groove server
 
-Lets riders see each other in Groove. It only passes along names, positions, speed and cadence, so a small server is plenty.
+Lets riders see each other in Groove. It only passes along names, what riders look like, positions, speed and cadence, so a small server is plenty.
 
 ## With Docker
 

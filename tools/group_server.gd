@@ -24,6 +24,7 @@ func _initialize() -> void:
 		opts[a.get_slice("=", 0)] = a.get_slice("=", 1)
 	for i in int(opts.get("bots", "0")):
 		var b := Bot.new(i, float(opts.get("at", "20")), float(opts.get("pace", "6")))
+		b.g.look = Bot.dressed(i)
 		b.g.join("ws://127.0.0.1:%d" % host.server.port(), Bot.NAMES[i % 8], host.server.password)
 		root.add_child(b)
 
@@ -35,6 +36,18 @@ class Bot extends Node:
 	var i := 0
 
 	const NAMES := ["Ana", "Ben", "Cleo", "Dev", "Elle", "Finn", "Gus", "Hana"]
+
+	## Someone different each: every skin, and parts and bikes by turns.
+	static func dressed(n: int) -> Dictionary:
+		var bodies := CharacterLook.bodies()
+		var l := CharacterLook.default_look(bodies[n % bodies.size()])
+		var skins := CharacterLook.skins(l.body)
+		l.skin = skins[(n / 2) % skins.size()].id
+		l.bike = CharacterLook.BIKES[n % CharacterLook.BIKES.size()].id
+		for slot: String in ["hair", "top", "bottom", "shoes", "glasses"]:
+			var ps := CharacterLook.parts_of(slot, l.body)
+			l.parts[slot] = {"id": ps[(n * 3 + n / 2) % ps.size()].id, "color": "#" + Color.from_hsv(fmod(n * 0.38, 1.0), 0.6, 0.7).to_html(false)}
+		return CharacterLook.to_net(l)
 
 	func _init(n: int, at: float, pace: float) -> void:
 		i = n

@@ -208,7 +208,7 @@ func _ready() -> void:
 	if app_c:
 		rider.look = app_c.character     # made in the Character screen
 	# The fat bike belongs to the snow: in Winter it stands in for the city bike.
-	rider.fat_bike = bool(_preset.get("snow", true))
+	rider.fat_bike = snowy()
 	_world.add_child(rider)
 	if fpv:
 		rider.visible = false     # first person: the rider is the camera
@@ -669,10 +669,12 @@ func _find_mist_floor() -> void:
 
 func _place_rider() -> void:
 	var pos := trail.position_at(distance)
-	pos.y = terrain.surface(pos.x, pos.z)
-	rider.global_position = pos
 	var heading := trail.heading_at(distance)
 	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
+	if others:
+		pos += Vector3(flat.z, 0.0, -flat.x) * others.aside
+	pos.y = terrain.surface(pos.x, pos.z)
+	rider.global_position = pos
 	rider.rotation.y = atan2(flat.x, flat.z)
 	rider.rotation.x = -asin(clampf(heading.y, -0.5, 0.5))
 	# Lean into curves: proportional to curvature and speed squared.
@@ -717,3 +719,8 @@ func _environment() -> WorldEnvironment:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	return we
+
+
+## City bikes ride on fat tyres here.
+func snowy() -> bool:
+	return bool(_preset.get("snow", true))

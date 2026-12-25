@@ -273,6 +273,7 @@ func _group(home: Node, server: String) -> void:
 	if drawn == 0:
 		_fail("nobody else on the trail")
 		return
+	var known: int = Group.riders.values().filter(func(r: Dictionary) -> bool: return not r.look.is_empty()).size()
 	await _key(KEY_H)
 	await _key(KEY_H)
 	var end := _button(rs, "End")
@@ -280,5 +281,5 @@ func _group(home: Node, server: String) -> void:
 		end.pressed.emit()
 	await _frames(60)
 	Group.leave()
-	print("[ridecheck] ok: rode %s with %d others in sight" % [App.group_server, drawn])
+	print("[ridecheck] ok: rode %s with %d others in sight, %d looks known" % [App.group_server, drawn, known])
 	get_tree().quit(0)

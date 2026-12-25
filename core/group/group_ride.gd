@@ -9,6 +9,8 @@ enum State { OFF, CONNECTING, JOINED, LOST }
 
 const RETRY_SECONDS := 3.0
 const CONNECT_SECONDS := 10.0
+const LOOK_SECONDS := 1.0        ## between looks sent, while picking one
+const LOOK_WAIT := 2.0           ## for a rider's look, before drawing them without
 
 var state := State.OFF
 var problem := ""                ## why joining failed, for the sheet
@@ -16,7 +18,8 @@ var title := ""                  ## the server's name
 var refused := false             ## the server said no (rather than not answering)
 var wants_password := false      ## the last try was refused for want of the right one
 var scene := ""                  ## the server's scenery, everyone's world
-var riders := {}                 ## id -> {name, track}
+var riders := {}                 ## id -> {name, track, look ({} until known), look_by (seconds: draw them anyway then)}
+var look := {}                   ## ours, as others get it (CharacterLook.to_net)
 var id := 0
 var address := ""                ## the server as typed, joined or being joined
 
@@ -28,6 +31,9 @@ var _key := ""
 var _was_joined := false
 var _clock := 0.0                ## since connecting began, or until the next try
 var _send_clock := 0.0
+var _looks := false              ## this server passes looks along
+var _sent_look := {}
+var _look_clock := 0.0
 var _me := PackedByteArray()     ## our latest state; empty when not on a ride
 
 
@@ -134,6 +140,7 @@ func step(delta: float) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	for r in riders.values():
 		r.track.step(now, delta)
+	_send_look(delta)
 	_send_clock += delta
 	if _me.is_empty():
 		if _send_clock >= 5.0:       # keep the line open from the menus
@@ -142,6 +149,17 @@ func step(delta: float) -> void:
 	elif _send_clock >= 1.0 / GroupProtocol.UPDATE_HZ:
 		_send_clock = 0.0
 		_ws.send(_me)
+
+
+func _send_look(delta: float) -> void:
+	_look_clock += delta
+	if not _looks or look.is_empty() or look == _sent_look or _look_clock < LOOK_SECONDS:
+		return
+	_look_clock = 0.0
+	_sent_look = look
+	var m := JSON.stringify({"t": "look", "look": look})
+	if m.to_utf8_buffer().size() <= GroupProtocol.MAX_LOOK:
+		_ws.send_text(m)
 
 
 func _connect() -> void:
@@ -194,6 +212,9 @@ func _hear(b: PackedByteArray, text: bool) -> void:
 			problem = ""
 			_was_joined = true
 			_send_clock = 0.0
+			_looks = m.get("looks") == true
+			_sent_look = {}
+			_look_clock = LOOK_SECONDS
 			riders.clear()
 			for r in m.get("riders", []):
 				if r is Dictionary:
@@ -202,6 +223,10 @@ func _hear(b: PackedByteArray, text: bool) -> void:
 		"join":
 			_add(m)
 			changed.emit()
+		"look":
+			var from := int(m.get("id", 0))
+			if riders.has(from) and m.get("look") is Dictionary:
+				riders[from].look = m.look      # untrusted: OtherRiders builds from sanitize()
 		"leave":
 			riders.erase(int(m.get("id", 0)))
 			changed.emit()
@@ -210,7 +235,8 @@ func _hear(b: PackedByteArray, text: bool) -> void:
 
 
 func _add(r: Dictionary) -> void:
-	riders[int(r.get("id", 0))] = {"name": GroupProtocol.clean_name(r.get("name", "")), "track": RiderTrack.new()}
+	riders[int(r.get("id", 0))] = {"name": GroupProtocol.clean_name(r.get("name", "")), "track": RiderTrack.new(),
+		"look": {}, "look_by": Time.get_ticks_msec() / 1000.0 + (LOOK_WAIT if _looks else 0.0)}
 
 
 func _refused(why: String) -> void:
