@@ -36,6 +36,9 @@ void vertex() {
 	float ankle = min(distance(VERTEX, foot_l), distance(VERTEX, foot_r));
 	bias = max(bias, foot_bias * (1.0 - smoothstep(0.14, 0.22, ankle)));
 	view.xyz += normalize(-view.xyz) * bias;
+	if (IN_SHADOW_PASS) {
+		view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);   // nearer the sun, cloth would shade itself
+	}
 	POSITION = PROJECTION_MATRIX * view;
 }
 

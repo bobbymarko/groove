@@ -265,12 +265,43 @@ func test_peek_survives_nonsense() -> void:
 
 
 func test_everyone_keeps_to_the_trail() -> void:
-	for lane in OtherRiders.LANES:
-		assert_true(absf(lane) <= TerrainStreamer.TRAIL_HALF_WIDTH - 0.3, "%.2f m is in the grass" % lane)
-		var us := OtherRiders.room([signf(lane)])
-		assert_true(absf(us) <= TerrainStreamer.TRAIL_HALF_WIDTH - 0.3 and absf(us - lane) > 0.7, "room to pass")
-	assert_eq(OtherRiders.room([]), 0.0)
-	assert_eq(OtherRiders.room([1.0, -1.0]), 0.0)
+	for lane: float in [Bunch.LANE, Bunch.ASIDE]:
+		assert_true(lane <= TerrainStreamer.TRAIL_HALF_WIDTH - 0.3, "%.2f m is in the grass" % lane)
+	assert_true(Bunch.LANE + Bunch.ASIDE > 0.7, "room to pass")
+
+
+## Clear of each other: apart along the trail, or on opposite sides.
+func _overlap(b: Bunch, at: Dictionary) -> String:
+	for a: int in at:
+		for c: int in at:
+			if a < c and absf(at[a] + b.shift(a) - at[c] - b.shift(c)) < 1.9 and absf(b.aside(a) - b.aside(c)) < 0.7:
+				return "%d and %d" % [a, c]
+	return ""
+
+
+func test_a_bunch_has_room() -> void:
+	var b := Bunch.new()
+	b.step({Bunch.US: 50.0}, 0.02)
+	assert_eq(b.aside(Bunch.US), 0.0, "alone, in the middle")
+	# Everyone starting at the same spot.
+	var at := {Bunch.US: 50.0, 1: 50.0, 2: 50.0, 3: 50.0, 5: 50.0, 7: 50.1, 9: 49.9}
+	for i in 300:
+		b.step(at, 0.02)
+	assert_eq(_overlap(b, at), "", "a start side by side")
+	assert_eq(b.shift(Bunch.US), 0.0, "we are where we are")
+	# One faster than the rest comes through a spread-out group: no jumps.
+	at = {Bunch.US: 50.0, 1: 60.0, 3: 70.0, 5: 80.0, 8: 30.0}
+	b = Bunch.new()
+	var worst := 0.0
+	var hit := 0
+	for i in 1500:
+		at[8] += 2.0 * 0.02
+		var before := b.shift(8)
+		b.step(at, 0.02)
+		if i > 0:
+			worst = maxf(worst, absf(b.shift(8) - before) / 0.02)
+		hit += 1 if _overlap(b, at) != "" else 0
+	assert_true(worst < 3.0 and hit == 0, "shift %.1f m/s, touching for %d steps" % [worst, hit])
 
 
 func test_stand_ins_are_told_apart() -> void:

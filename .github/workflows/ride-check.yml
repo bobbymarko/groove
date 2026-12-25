@@ -1,0 +1,83 @@
+# Rides the released Windows and Linux builds before anyone else does: the
+# app's own ridecheck (app/ride_check.gd) alone, then three copies together on a
+# group ride server. Headless, as the runners have no graphics: it finds script
+# errors, missing files and libraries, not how things look. Works on a draft
+# release, so a build can be checked before it is published. Manual only:
+#   gh workflow run ride-check.yml -f version=0.0.19
+name: Ride check
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: release to check, drafts included
+        required: true
+
+permissions:
+  contents: write      # drafts are only shown to those who can edit them; nothing is changed
+
+jobs:
+  ride:
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: windows, runner: windows-2022, app: Groove.exe}
+          - {system: linux, runner: ubuntu-22.04, app: Groove.x86_64}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      APP: ${{ matrix.app }}
+      GODOT: 4.7.2-stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            core/group
+            server
+      - name: The release
+        run: |
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" -p "Groove-$VERSION-${{ matrix.system }}-x86_64.zip"
+          mkdir game && cd game && unzip -q "../Groove-$VERSION-${{ matrix.system }}-x86_64.zip" && ls -l
+      - name: Alone
+        working-directory: game
+        run: |
+          timeout 400 "./$APP" --headless -- ridecheck > alone.log 2>&1 || echo "exit $?"
+          grep '\[ridecheck\]' alone.log || true
+          if ! grep -q '\[ridecheck\] ok' alone.log || grep -q 'SCRIPT ERROR' alone.log; then tail -60 alone.log; exit 1; fi
+      - name: A server
+        run: |
+          case "${{ matrix.system }}" in windows) z=win64.exe ;; *) z=linux.x86_64 ;; esac
+          curl -sSfL -o godot.zip "https://github.com/godotengine/godot/releases/download/$GODOT/Godot_v${GODOT}_$z.zip"
+          mkdir godot srv data && unzip -q godot.zip -d godot
+          G=$(ls godot/*console.exe 2>/dev/null || ls godot/Godot*)
+          cp server/{project.godot,main.gd,main.tscn} core/group/group_{protocol,server,host}.gd srv/
+          "$G" --headless --path srv --import > import.log 2>&1 || true
+          GROOVE_DATA="$PWD/data" nohup "$G" --headless --path srv -- address=127.0.0.1 password=pedal > server.log 2>&1 &
+          sleep 8; cat server.log; grep -q 'Groove server' server.log
+      - name: Together
+        working-directory: game
+        run: |
+          for i in 1 2 3; do
+            timeout 400 "./$APP" --headless -- ridecheck group=127.0.0.1:8799 password=pedal > "group$i.log" 2>&1 &
+          done
+          wait %1 %2 %3 || true
+          grep -H '\[ridecheck\]' group*.log || true
+          # The last one out can find the others gone; two of three must have met with their looks known.
+          met=$(cat group*.log | grep -c '\[ridecheck\] ok: .* [12] looks known' || true)
+          if [ "$met" -lt 2 ] || grep -q 'SCRIPT ERROR' group*.log; then tail -40 group*.log; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.system }}
+          path: |
+            game/*.log
+            *.log
+          retention-days: 7

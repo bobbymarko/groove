@@ -8,11 +8,6 @@ const SEE_BACK := 25.0
 const PEDAL := 90.0              ## metres within which legs and wheels turn
 const TAG_FADE := 90.0           ## names begin to fade here,
 const TAG_END := 140.0           ## and are gone here (the list still has them)
-## Metres to the side of the trail's middle. Nobody rides in the grass: the gravel
-## ends 0.45 m out where its ragged edge is narrowest (real_ground.gdshader).
-const LANES: Array[float] = [0.4, -0.4]
-const ASIDE := 0.36              ## how far over we move for someone coming by
-const BESIDE := 6.0              ## metres ahead or behind that counts as that
 const HEAD := 1.95               ## metres above the ground: just over a head
 
 const APART := 0.15              ## seconds between new riders: building one takes a few frames' time
@@ -29,6 +24,7 @@ var list: GridContainer          ## name, gap; the ride screen places it
 var _rows: Array[Label] = []
 var _list_clock := 1.0
 var _make_clock := APART
+var _bunch := Bunch.new()
 var aside := 0.0                 ## metres to the right of the middle we ride, to leave them room (RideScene)
 var _scene: RideScene
 var _group: Node
@@ -67,7 +63,12 @@ func update(delta: float, distance: float) -> void:
 			_shown[id].tag.queue_free()
 			_shown.erase(id)
 	_make_clock += delta
-	var sides := {}              # taken by someone beside us
+	var at := {Bunch.US: distance}
+	for id in _group.riders:
+		if _group.riders[id].track.fresh:
+			at[int(id)] = _group.riders[id].track.distance
+	_bunch.step(at, delta)
+	aside = _bunch.aside(Bunch.US)
 	for id in _group.riders:
 		var g: Dictionary = _group.riders[id]
 		var track: RiderTrack = g.track
@@ -84,23 +85,16 @@ func update(delta: float, distance: float) -> void:
 		r.visible = near
 		s.tag.visible = near
 		if near:
-			_place(r, track, LANES[int(id) % LANES.size()])
-			if absf(gap) < BESIDE:
-				sides[signf(LANES[int(id) % LANES.size()])] = true
+			gap += _bunch.shift(int(id))
+			_place(r, track, distance + gap, _bunch.aside(int(id)))
 			if absf(gap) < PEDAL:
 				r.animate(track.cadence if track.riding else 0.0, track.speed, delta)
 			_place_tag(s, r, gap)
-	aside = lerpf(aside, room(sides.keys()), 1.0 - exp(-1.6 * delta))
 	_spread_tags()
 	_list_clock += delta
 	if _list_clock >= 0.5:
 		_list_clock = 0.0
 		_fill_list(distance)
-
-
-## Over to the free side; in the middle when neither or both are taken.
-static func room(taken: Array) -> float:
-	return -float(taken[0]) * ASIDE if taken.size() == 1 else 0.0
 
 
 func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
@@ -162,16 +156,16 @@ static func stand_in(id: int) -> Dictionary:
 	return CharacterLook.sanitize(look)
 
 
-func _place(r: Rider, track: RiderTrack, lane: float) -> void:
+func _place(r: Rider, track: RiderTrack, along: float, lane: float) -> void:
 	var trail := _scene.trail
-	var heading := trail.heading_at(track.distance)
+	var heading := trail.heading_at(along)
 	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
-	var pos := trail.position_at(track.distance) + Vector3(flat.z, 0.0, -flat.x) * lane
+	var pos := trail.position_at(along) + Vector3(flat.z, 0.0, -flat.x) * lane
 	pos.y = _scene.terrain.surface(pos.x, pos.z)
 	r.global_position = pos
 	r.rotation.y = atan2(flat.x, flat.z)
 	r.rotation.x = -asin(clampf(heading.y, -0.5, 0.5))
-	r.lean = clampf(atan(trail.curvature_at(track.distance) * track.speed * track.speed / 9.81) * 0.8, -0.35, 0.35)
+	r.lean = clampf(atan(trail.curvature_at(along) * track.speed * track.speed / 9.81) * 0.8, -0.35, 0.35)
 
 
 func _place_tag(s: Dictionary, r: Rider, gap: float) -> void:
