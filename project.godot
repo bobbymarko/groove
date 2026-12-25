@@ -23,6 +23,7 @@ Devices="*res://devices/device_manager.gd"
 Sync="*res://connectors/upload_queue.gd"
 Updates="*res://core/update/updater.gd"
 Voice="*res://core/voice/voice_model.gd"
+Group="*res://core/group/group_ride.gd"
 
 [display]
 

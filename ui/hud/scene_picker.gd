@@ -22,6 +22,10 @@ const TAB_NAMES := {"course": "Course", "scene": "Scenery", "route": "Routes"}
 var sheet: WorkoutSheet       ## the workout's sheet, reopened on Back
 var workout: Workout
 var simulator := false
+var choosing := false         ## from Home's Today: pick a place and come back, rather than ride
+signal chosen
+signal left                   ## gone back to Home, whether or not a place was chosen
+signal import_route_requested
 var _picks: Array[Dictionary] = []   ## {"scene": id}, {"route": path, "data": Route} or {"course": true, "data": Route}, in the sidebar's order; a route's or course's "season" is the one its data has
 var _rows: Array[PanelContainer] = []   ## each pick's row, in the same order
 var _pick := 0
@@ -51,6 +55,16 @@ static func open(parent: Control, from: WorkoutSheet, w: Workout, sim: bool) -> 
 	p.sheet = from
 	p.workout = w
 	p.simulator = sim
+	parent.add_child(p)
+	return p
+
+
+## Pick a place for `w` and come back to `parent` (Home).
+static func pick(parent: Control, w: Workout) -> ScenePicker:
+	var p := ScenePicker.new()
+	p.name = "ScenePicker"
+	p.workout = w
+	p.choosing = true
 	parent.add_child(p)
 	return p
 
@@ -161,7 +175,9 @@ func _build_sidebar() -> void:
 	head.add_child(head_gap)
 	_import = HudStyle.button(head, "Import route", 13, func() -> void:
 		_leave()
-		sheet.import_route_requested.emit())
+		import_route_requested.emit()
+		if sheet:
+			sheet.import_route_requested.emit())
 	_import.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_list = ScrollContainer.new()
 	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -212,7 +228,7 @@ func _build_sidebar() -> void:
 	bar.add_theme_constant_override("separation", 10)
 	v.add_child(bar)
 	HudStyle.button(bar, "Back", 15, back)
-	var go := HudStyle.button(bar, "Ride", 16, ride, "primary")
+	var go := HudStyle.button(bar, "Choose" if choosing else "Ride", 16, choose if choosing else ride, "primary")
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go.custom_minimum_size.y = 44
 
@@ -370,10 +386,25 @@ func _unhandled_key_input(e: InputEvent) -> void:
 
 func back() -> void:
 	_leave()
-	sheet.open(workout)
+	if sheet:
+		sheet.open(workout)
+
+
+func choose() -> void:
+	_keep_pick()
+	App.route = null              # RidePlace makes it when the ride starts
+	_leave()
+	chosen.emit()
 
 
 func ride() -> void:
+	_keep_pick()
+	if simulator:
+		Devices.use_simulated_devices()
+	App.go_to("res://ui/screens/ride_screen.tscn")
+
+
+func _keep_pick() -> void:
 	var p := _picks[_pick]
 	App.workout = workout
 	App.route = null
@@ -390,13 +421,11 @@ func ride() -> void:
 	else:
 		App.scene_preset = str(p.scene)
 	App.save_settings()
-	if simulator:
-		Devices.use_simulated_devices()
-	App.go_to("res://ui/screens/ride_screen.tscn")
 
 
 func _leave() -> void:
 	_token += 1
+	left.emit()
 	queue_free()
 
 

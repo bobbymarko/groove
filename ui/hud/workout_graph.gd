@@ -9,6 +9,7 @@ var workout: Workout
 var elapsed := 0.0
 var bias := 100
 var show_marker := true        ## false for cards and sheets (no ride in progress)
+var line_width := 0.0          ## px; 0 follows the height
 var show_background := true    ## the ride HUD draws it over its own gradient instead
 
 var _hr_times: PackedFloat32Array = []
@@ -70,7 +71,7 @@ func _draw() -> void:
 	var w := r.size.x - inset * 2.0
 	var y_of := func(frac: float) -> float: return pad + h - clampf(frac / peak, 0.0, 1.0) * h
 	var x_of := func(t: float) -> float: return inset + t / total * w
-	var line_w := clampf(r.size.y * 0.06, 2.0, 6.0)
+	var line_w := line_width if line_width > 0.0 else clampf(r.size.y * 0.06, 2.0, 6.0)
 	if smooth and not show_marker:
 		line_w = clampf(r.size.y * 0.028, 2.0, 3.5)   # cards and sheets: a finer line
 	# FTP guide.

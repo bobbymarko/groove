@@ -1,32 +1,34 @@
 extends Control
-## Home: a grid of workout cards with plan thumbnails. Click a card for the
-## detail view; device status, recent rides and settings live around it.
+## Home (R53): four tabs over a still moment in the place the next ride goes.
+## Today is what to ride now, Library every workout and route, Together the
+## group ride servers, History the rides so far (ui/home). The trainer's name
+## opens Devices; the rider's button holds Settings and the rest.
 
-var _files: Array[String] = []
-var _fade: EdgeFade
-var _list: VBoxContainer            # sections: planned days, then the library
-var _grids: Array[GridContainer] = []
-var _cal_status: Label
-var _cards: Array[Control] = []      # tiles in build order, for the entrance cascade
-var _filter_duration := 0            # 0 any, 1 under 30 min, 2 30-60, 3 over 60
-var _filter_source := 0              # 0 all, 1 uploaded, 2 bundled
-const FILTER_LABELS := ["Any duration", "Under 30 min", "30 to 60 min", "Over 60 min", "", "All workouts", "Uploaded", "Bundled"]
+const TABS: Array[String] = ["Today", "Library", "Together", "History"]
+
+var peek: ServerPeek                  ## who is on the servers not joined
+var _tab := ""
 var _backdrop: MenuBackdrop
-var _page: Control                    # everything but the backdrop and the footer
-var _foot: Control
-var _cascaded := false               # animate once per visit, not on every calendar refresh
-var _devices_l: Label
+var _page: Control                    # everything over the backdrop, brought in as it settles
+var _today_shade: Control
+var _list_shade: Control
+var _holder: Control                  # the tab's page
+var _content: Control
+var _tab_buttons := {}
+var _trainer: Button
+var _trainer_dot: Panel
+var _heart: Button
+var _you: Button
+var _update_dot: Panel
 var _error: Label
 var _dialog: FileDialog
 var _sheet: WorkoutSheet
 var _route_sheet: RouteSheet
-var _side: SideSheet          # settings / devices / rides
-var _update_link: LinkButton  # footer: "Update to x.y.z", shown when a newer release exists
+var _side: SideSheet                  ## settings, devices, a server, a ride
 
 
 func _ready() -> void:
 	_build_ui()
-	_refresh_cards()
 	Devices.trainer_changed.connect(func(_t: Trainer) -> void: _refresh_devices())
 	Devices.heart_rate_sensor_changed.connect(func(_h: HeartRateSensor) -> void: _refresh_devices())
 	Devices.status.connect(func(_s: String) -> void: _refresh_devices())
@@ -37,385 +39,215 @@ func _ready() -> void:
 		App.guide_seen = true
 		App.save_settings()
 		open_guide.call_deferred()
-	Sync.calendar.updated.connect(_refresh_cards)
-	App.route_scenery_ready.connect(func(_p: String) -> void: _refresh_cards())
+	Sync.calendar.updated.connect(func() -> void: _refresh("Today"))
+	App.route_scenery_ready.connect(func(_p: String) -> void: _refresh("Library"))
+	Group.changed.connect(_on_group)
+	peek.answered.connect(_on_peek)
 	Sync.calendar.refresh_if_stale()
+	if App.group_stay and Group.state == Group.State.OFF and not App.dry_run:
+		join(App.group_server)
+	servers_changed()
+	show_tab("Today")
+	_come_in()
 
 
-## Planned workouts from intervals.icu by day (today first, highlighted), then
-## the local library. Without a linked account only the library shows.
-func _refresh_cards() -> void:
-	for c in _list.get_children():
-		c.queue_free()
-	_grids.clear()
-	_cards.clear()
-	_files = App.list_workout_files()
-	var linked := Sync.intervals().is_configured()
-	if linked:
-		_add_training_plan()
-	else:
-		_add_onboarding()
-	var lib := _section("Library", false, true)
-	_add_open_card(lib)
-	for f in _files:
-		var w := WorkoutLoader.load_file(f, App.ftp)
-		if w == null or not _passes_filter(w, f):
-			continue
-		_add_card(lib, w, f, false, true)   # flexible: shares the five-column grid with the plan
-	var routes := _section("Routes", false)
-	_add_import_route_card(routes)
-	for rp in RouteLibrary.list():
-		_add_route_card(routes, rp)
-	# Room past the last row, so it can scroll clear of the fade at the bottom.
-	var tail := Control.new()
-	tail.custom_minimum_size.y = _fade.fade
-	tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_list.add_child(tail)
-	_cal_status.text = Sync.calendar.status if linked else ""
-	_cal_status.visible = _cal_status.text != ""
-	_relayout()
-	if not _cascaded:
-		_cascaded = true
-		_cascade_in()
-
-
-## The page comes in once the backdrop's camera has nearly settled: the header
-## and section titles drift up into place, then the tiles fade and grow in one
-## after another, quickly.
-func _cascade_in() -> void:
-	for c in _cards:
-		c.modulate.a = 0.0
+## The page comes in once the backdrop's camera has nearly settled.
+func _come_in() -> void:
 	_page.modulate.a = 0.0
-	_foot.modulate.a = 0.0
-	await get_tree().process_frame   # sizes are known now, so scaling can pivot on the centre
-	if not is_inside_tree():
-		return                      # the screen was replaced while we waited (dev launch options do this)
 	if not _backdrop.is_revealed():
 		await _backdrop.reveal
 	if not is_inside_tree():
 		return
 	var rise := 18.0
-	_page.offset_top += rise
-	_page.offset_bottom += rise
-	var page := create_tween().set_parallel(true).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	page.tween_property(_page, "modulate:a", 1.0, 0.6)
-	page.tween_property(_page, "offset_top", _page.offset_top - rise, 0.8)
-	page.tween_property(_page, "offset_bottom", _page.offset_bottom - rise, 0.8)
-	page.tween_property(_foot, "modulate:a", 1.0, 0.6).set_delay(0.8)
-	var delay := 0.25
-	for c in _cards:
-		if not is_instance_valid(c):
-			continue
-		c.pivot_offset = c.size * 0.5
-		c.scale = Vector2(0.94, 0.94)
-		var tw := create_tween().set_parallel(true).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-		tw.tween_property(c, "modulate:a", 1.0, 0.28).set_delay(delay)
-		tw.tween_property(c, "scale", Vector2.ONE, 0.32).set_delay(delay)
-		delay += 0.07
+	_page.position.y = rise
+	var t := create_tween().set_parallel(true).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	t.tween_property(_page, "modulate:a", 1.0, 0.6)
+	t.tween_property(_page, "position:y", 0.0, 0.8)
 
 
-const PLAN_DAYS := 5
-const CARD_HEIGHT := 196.0
-const HEAD_SIZE := 17          ## section titles: bold, a step under the old 20
-const CARD_PAD := 16           ## the text's margin on a card (its graph runs to the edges)
-
-## "Training plan": one row of the next five days, each a column with a day
-## subhead and that day's planned rides, or an equally sized "Nothing planned" box.
-func _add_training_plan() -> void:
-	HudStyle.section_label(_list, "Training plan", HEAD_SIZE, HudStyle.CYAN, 800)
-	var today := IntervalsCalendar.today()
-	var by_date: Dictionary = {}
-	for day in Sync.calendar.by_day():
-		by_date[str(day.date)] = day.entries
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_child(row)
-	for i in PLAN_DAYS:
-		var date := IntervalsCalendar.date_offset(today, i)
-		var is_today := i == 0
-		var col := VBoxContainer.new()
-		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		col.size_flags_stretch_ratio = 1.0
-		col.add_theme_constant_override("separation", 8)
-		row.add_child(col)
-		var label := IntervalsCalendar.day_label(date, today)
-		if "," in label:
-			label = label.split(",")[0]   # "Wednesday, Sep 9" -> "Wednesday"
-		HudStyle.section_label(col, label, 12, HudStyle.ORANGE if is_today else HudStyle.TEXT_DIM)
-		var entries: Array = by_date.get(date, [])
-		var shown := 0
-		for e in entries:
-			var w := WorkoutLoader.load_file(str(e.path), App.ftp)
-			if w != null:
-				_add_card(col, w, str(e.path), is_today, true)
-				shown += 1
-		if shown == 0:
-			_add_empty_card(col)
+func show_tab(id: String) -> void:
+	if id == _tab:
+		return
+	_tab = id
+	if _content:
+		_content.queue_free()
+	match id:
+		"Library": _content = LibraryPage.new()
+		"Together": _content = TogetherPage.new()
+		"History": _content = HistoryPage.new()
+		_: _content = TodayPage.new()
+	_content.set("home", self)
+	_holder.offset_left = 0.0 if id == "Today" else HomeUI.MARGIN
+	_holder.offset_right = -_holder.offset_left
+	_holder.offset_top = 0.0 if id == "Today" else HomeUI.TOP
+	_holder.add_child(_content)
+	for k: String in _tab_buttons:
+		HomeUI.tint(_tab_buttons[k], HudStyle.TEXT if k == id else HudStyle.TEXT_DIM)
+	_content.modulate.a = 0.0
+	var t := create_tween().set_parallel(true)
+	t.tween_property(_content, "modulate:a", 1.0, 0.18)
+	t.tween_property(_today_shade, "modulate:a", 1.0 if id == "Today" else 0.0, 0.25)
+	t.tween_property(_list_shade, "modulate:a", 0.0 if id == "Today" else 1.0, 0.25)
 
 
-## No intervals.icu yet: say what linking gets you and point at Settings.
-func _add_onboarding() -> void:
-	HudStyle.section_label(_list, "Training plan", HEAD_SIZE, HudStyle.CYAN, 800)
-	var card := HudStyle.panel(_list, HudStyle.CARD, HudStyle.RADIUS, 16)
-	card.add_theme_stylebox_override("panel", HudStyle.flat(HudStyle.CARD, HudStyle.RADIUS, 20, 18, HudStyle.BORDER))
-	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	card.custom_minimum_size.x = 720
-	_cards.append(card)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 20)
-	card.add_child(h)
-	HudStyle.icon(h, "signal", 44, HudStyle.CYAN).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+## Build the tab again if it is the one showing ("" for whichever is).
+func _refresh(id := "") -> void:
+	if _content and (id == "" or id == _tab):
+		_content.call("refresh")
+
+
+# --- Devices ---------------------------------------------------------------------
+
+func _refresh_devices() -> void:
+	var t := Devices.trainer
+	var dot := HudStyle.TEXT_DIM
+	if t != null and not (t is SimulatedTrainer):
+		_trainer.text = t.display_name()
+		dot = HudStyle.OK_GREEN if t.is_device_connected() else HudStyle.ORANGE
+	elif Devices.remembered.has("trainer"):
+		_trainer.text = str(Devices.remembered.trainer.name)
+		dot = HudStyle.ORANGE
+	else:
+		_trainer.text = "Connect trainer"
+	(_trainer_dot.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = dot
+	var h := Devices.heart_rate
+	_heart.visible = h != null and not (h is SimulatedHeartRate)
+	if _heart.visible:
+		_heart.text = h.display_name()
+		HomeUI.tint(_heart, HudStyle.TEXT if h.is_device_connected() else HudStyle.TEXT_DIM)
+	if _tab == "Today" and _content:
+		(_content as TodayPage).refresh_ride()
+
+
+# --- Riding with others (R52) ------------------------------------------------------
+
+## The place behind Home: the group's once with others, else the rider's own.
+func _show_place() -> void:
+	var id := RidePlace.preset()
+	if Group.state == Group.State.CONNECTING:      # its scenery at once, when known
+		var s := App.group_entry(Group.address)
+		if ScenePreset.PRESETS.has(s.get("scene", "")):
+			id = s.scene
+	_backdrop.show_place(id)
+
+
+func _on_group() -> void:
+	servers_changed()
+	_show_place()
+	if Group.wants_password:
+		var s := App.group_entry(Group.address)
+		open_server(s if not s.is_empty() else {"address": Group.address, "title": "", "scene": ""})
+	elif _tab == "Today" and _content:
+		(_content as TodayPage).refresh_ride()
+
+
+## The list of servers changed, or which one we are on: ask the others who is there.
+func servers_changed() -> void:
+	var ask: Array[String] = []
+	for s: Dictionary in App.group_servers:
+		if Group.state == Group.State.OFF or Group.address != s.address:
+			ask.append(str(s.address))
+	peek.addresses = ask
+	_refresh("Together")
+
+
+func _on_peek(address: String) -> void:
+	var info: Dictionary = peek.answers[address]
+	if str(info.get("scene", "")) != "" and ScenePreset.PRESETS.has(info.scene):
+		App.note_group_server(address, info.title, info.scene)
+	_refresh("Together")
+
+
+## Join one of the kept servers; without a name yet, ask for it first.
+func join(address: String) -> void:
+	if App.group_name == "":
+		open_server(App.group_entry(address))
+		return
+	App.join_group(address, App.group_password(address))
+
+
+## A server's sheet: a new one ({}), or one to join or change.
+func open_server(s: Dictionary) -> void:
+	var panel: GroupPanel = null
+	for c in _side.find_children("*", "GroupPanel", true, false):
+		if _side.is_open() and not c.is_queued_for_deletion():
+			panel = c
+	if panel:
+		panel.refresh()              # still open: the server said no
+		return
 	var v := VBoxContainer.new()
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 6)
-	h.add_child(v)
-	HudStyle.label(v, "Connect intervals.icu for live training", 20, 900)
-	var body := HudStyle.label(v, "Link your account and the next five days of planned rides show up here, ready to ride, with today's workout first. Finished rides can be shared back too.", 14, 500, HudStyle.TEXT_DIM)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	v.add_child(row)
-	HudStyle.button(row, "Connect in Settings", 13, open_settings, "primary")
-	HudStyle.label(row, "or upload a workout file below", 13, 500, HudStyle.TEXT_DIM).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v.add_theme_constant_override("separation", 10)
+	_side.header(v, "Add server" if s.is_empty() else TogetherPage.title_of(s))
+	panel = GroupPanel.new()
+	panel.server = s
+	panel.joined.connect(_side.close)
+	v.add_child(panel)
+	_side.show_content(v)
 
 
-func _add_empty_card(parent: Control) -> void:
-	var card := HudStyle.panel(parent, Color(HudStyle.CARD, 0.45), HudStyle.RADIUS, 16)
-	card.add_theme_stylebox_override("panel", HudStyle.flat(Color(HudStyle.CARD, 0.45), HudStyle.RADIUS, 16, 16, HudStyle.BORDER))
-	card.custom_minimum_size = Vector2(0, CARD_HEIGHT)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cards.append(card)
-	# An empty slot says it by being empty.
+# --- What the tabs open -------------------------------------------------------------
+
+func open_workout(w: Workout) -> void:
+	_sheet.open(w)
 
 
-## Three-dot menu in a card's top-right corner: Ride (straight to the scene
-## picker) or Delete (confirmed; the file moves to workouts/deleted, never destroyed).
-func _add_card_menu(card: PanelContainer, w: Workout, path: String) -> void:
-	_corner_menu_button(card, func(menu: GlassMenu) -> void:
-		menu.add_item("Ride", 0)
-		menu.add_item("Delete", 1)
-		menu.id_pressed.connect(func(id: int) -> void:
-			if id == 0:
-				_sheet.choose_scene(false, w)
-			else:
-				_confirm_delete(w, path)))
+func open_route(path: String) -> void:
+	_route_sheet.open(path)
 
 
-## The "…" button in a card's top-right corner. A PanelContainer stretches
-## every child over the whole card, so the button sits in a pass-through layer.
-## `fill` puts the items in a fresh GlassMenu each time it opens.
-func _corner_menu_button(card: PanelContainer, fill: Callable) -> void:
-	var layer := Control.new()
-	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(layer)
-	var btn := HudStyle.icon_button(layer, "more", func() -> void: pass, 18)
-	btn.pressed.connect(func() -> void:
-		var menu := GlassMenu.new()
-		fill.call(menu)
-		menu.popup_below(btn, true))
-	btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	btn.offset_left = -46.0
-	btn.offset_right = -10.0
-	btn.offset_top = 8.0
-	btn.offset_bottom = 36.0
+func open_ride(journal: String) -> void:
+	var r := App.load_ride(journal)
+	if not r.is_empty():
+		RidesPanel.open_ride(_side, r)
 
 
-func _confirm_delete(w: Workout, path: String) -> void:
+## Pick where the next ride goes; the world behind Home changes to it.
+func choose_place(w: Workout) -> void:
+	var p := ScenePicker.pick(self, w)
+	p.import_route_requested.connect(open_import)
+	p.left.connect(func() -> void:
+		_show_place()
+		_refresh("Today"))
+
+
+func confirm_delete(title: String, what: String, on_yes: Callable) -> void:
 	var dlg := ConfirmationDialog.new()
-	dlg.title = "Delete workout?"
-	dlg.dialog_text = "%s will move to the deleted folder. Nothing is erased." % w.name
+	dlg.title = title
+	dlg.dialog_text = "%s will move to the deleted folder. Nothing is erased." % what
 	dlg.ok_button_text = "Delete"
 	dlg.cancel_button_text = "Keep"
 	dlg.confirmed.connect(func() -> void:
-		if App.delete_workout(path):
-			_refresh_cards()
+		if on_yes.call():
+			_refresh()
 		else:
-			_error.text = "Could not move %s" % path.get_file())
+			_error.text = "Could not move %s" % what)
 	add_child(dlg)
 	dlg.popup_centered()
 
 
-## Header button with an icon and an uppercase word.
-func _nav_button(parent: Control, icon_name: String, text: String, on_pressed: Callable) -> Button:
-	var b := HudStyle.button(parent, text, 13, on_pressed)
-	b.icon = HudStyle.icon_texture(icon_name)
-	b.expand_icon = true
-	b.add_theme_constant_override("icon_max_width", 22)
-	b.add_theme_constant_override("h_separation", 8)
-	if not HudStyle.is_sprite(icon_name):
-		for st in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
-			b.add_theme_color_override(st, HudStyle.CYAN)
-	return b
+func open_import() -> void:
+	_dialog.popup_centered_ratio(0.7)
 
 
-func _passes_filter(w: Workout, path: String) -> bool:
-	var minutes := w.total_duration() / 60.0
-	match _filter_duration:
-		1: if minutes >= 30.0: return false
-		2: if minutes < 30.0 or minutes > 60.0: return false
-		3: if minutes <= 60.0: return false
-	match _filter_source:
-		1: if not App.is_user_workout(path): return false
-		2: if App.is_user_workout(path): return false
-	return true
-
-
-## Filter menu on the Library header: one duration choice, one source choice.
-func _filter_menu(parent: Control) -> void:
-	var active := _filter_duration != 0 or _filter_source != 0
-	var btn := HudStyle.icon_button(parent, "filter", func() -> void: pass, 18, "secondary" if active else "ghost")
-	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	# The menu hangs directly off the button's bottom-left corner.
-	btn.pressed.connect(func() -> void:
-		var menu := GlassMenu.new()
-		for i in FILTER_LABELS.size():
-			if FILTER_LABELS[i] == "":
-				menu.add_separator()
-			else:
-				menu.add_radio_check_item(FILTER_LABELS[i], i, i == _filter_duration or i == 5 + _filter_source)
-		menu.id_pressed.connect(func(id: int) -> void:
-			if id <= 3:
-				_filter_duration = id
-			else:
-				_filter_source = id - 5
-			_refresh_cards())
-		menu.popup_below(btn))
-
-
-## Section title in display type (the day labels below it stay small UI type).
-func _section(title: String, highlight: bool, with_filter := false) -> GridContainer:
-	if not _list.get_children().is_empty():
-		var gap := Control.new()
-		gap.custom_minimum_size.y = 6
-		_list.add_child(gap)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 12)
-	_list.add_child(head)
-	HudStyle.section_label(head, title, HEAD_SIZE, HudStyle.ORANGE if highlight else HudStyle.CYAN, 800)
-	if with_filter:
-		_filter_menu(head)   # sits right after the word
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(spacer)
-	var grid := GridContainer.new()
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 16)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_child(grid)
-	_grids.append(grid)
-	return grid
-
-
-## Every grid uses the training plan's five columns so the two sections line up.
-func _relayout() -> void:
-	for g in _grids:
-		g.columns = PLAN_DAYS
-
-
-## flexible: fill the parent's width (plan columns) instead of a fixed card width.
-func _add_card(parent: Control, w: Workout, path: String, highlight: bool, flexible := false) -> void:
-	var card := _bleed_card(parent, HudStyle.CARD)
-	# Today's card looks like every other card; the orange subhead marks the day.
-	card.custom_minimum_size = Vector2(0.0 if flexible else 300.0, CARD_HEIGHT)
-	if flexible:
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var graph := WorkoutGraph.new()
-	graph.custom_minimum_size = Vector2(0.0 if flexible else 300.0, 96)
-	graph.show_background = false        # the card is its ground; the groove runs edge to edge
-	graph.show_marker = false
-	graph.set_workout(w)
-	var text := _card_body(card, graph)
-	var name_l := HudStyle.label(text, w.name, 16, 700, HudStyle.CYAN)
-	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	if App.is_user_workout(path):
-		_add_card_menu(card, w, path)
-	var est := WorkoutSummary.estimates(w, App.ftp)
-	var meta_l := HudStyle.label(text, "%s   %s   %d TSS" % [WorkoutSummary.duration(w.total_duration()), WorkoutSummary.headline(w, App.ftp), int(round(est.tss))], 13, 500, HudStyle.TEXT_DIM)
-	meta_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # text never widens the column
-	card.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			_sheet.open(WorkoutLoader.load_file(path, App.ftp)))
-	card.mouse_entered.connect(func() -> void: card.modulate = Color(1.15, 1.15, 1.2))
-	card.mouse_exited.connect(func() -> void: card.modulate = Color.WHITE)
-
-
-## A card with no padding of its own: what is in it decides its margins.
-func _bleed_card(parent: Control, fill: Color) -> PanelContainer:
-	var card := HudStyle.panel(parent, fill, HudStyle.RADIUS, 0)
-	card.add_theme_stylebox_override("panel", HudStyle.flat(fill, HudStyle.RADIUS, 0, 0, HudStyle.BORDER))
-	if card is GlassPanel:
-		(card as GlassPanel).set_padding(0, 0)
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cards.append(card)
-	return card
-
-
-## A card's picture (graph or profile) full bleed: edge to edge, starting
-## just under the curve of the card's top corners so nothing pokes past them
-## (a clip mask can't be used: the list is already masked by its EdgeFade,
-## and Godot doesn't nest those). Under it, a padded box for the text, which
-## is returned.
-func _card_body(card: PanelContainer, picture: Control) -> VBoxContainer:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(v)
-	var top := MarginContainer.new()
-	top.add_theme_constant_override("margin_top", int(RoundClip.card_radius() * 0.75))
-	top.size_flags_vertical = Control.SIZE_EXPAND_FILL   # spare height goes into the picture, not under the text
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.clip_contents = true      # the line's round ends stop at the card's sides (a plain rect clip: below the corners the sides are straight)
-	v.add_child(top)
-	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(picture)
-	var m := MarginContainer.new()
-	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	m.add_theme_constant_override("margin_left", CARD_PAD)
-	m.add_theme_constant_override("margin_right", CARD_PAD)
-	m.add_theme_constant_override("margin_top", 6)
-	m.add_theme_constant_override("margin_bottom", CARD_PAD - 2)
-	v.add_child(m)
-	var text := VBoxContainer.new()
-	text.add_theme_constant_override("separation", 2)
-	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	m.add_child(text)
-	return text
-
-
-func _add_open_card(grid: GridContainer) -> void:
-	var card := HudStyle.panel(grid, Color(HudStyle.CARD, 0.5), HudStyle.RADIUS, 16)
-	card.add_theme_stylebox_override("panel", HudStyle.flat(Color(HudStyle.CARD, 0.5), HudStyle.RADIUS, 16, 16, HudStyle.BORDER))
-	card.custom_minimum_size = Vector2(0, CARD_HEIGHT)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cards.append(card)
-	var c := CenterContainer.new()
-	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(c)
-	var l := HudStyle.label(c, "+  Upload workout" if HudStyle.glass else "+  UPLOAD WORKOUT", 14, 700, HudStyle.CYAN)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			_on_open_pressed())
-	card.mouse_entered.connect(func() -> void: card.modulate = Color(1.2, 1.2, 1.25))
-	card.mouse_exited.connect(func() -> void: card.modulate = Color.WHITE)
-
-
-func _refresh_devices() -> void:
-	var parts: Array[String] = []
-	var t := Devices.trainer
-	if t != null and not (t is SimulatedTrainer):
-		parts.append("%s %s" % [t.display_name(), "connected" if t.is_device_connected() else "reconnecting…"])
-	elif Devices.remembered.has("trainer"):
-		parts.append("Looking for %s…" % Devices.remembered.trainer.name)
-	else:
-		parts.append("No trainer paired")
-	var h := Devices.heart_rate
-	if h != null and not (h is SimulatedHeartRate):
-		parts.append("%s %s" % [h.display_name(), "connected" if h.is_device_connected() else "reconnecting…"])
-	_devices_l.text = "      ".join(parts)
+func _on_file_chosen(path: String) -> void:
+	_error.text = ""
+	if RouteLibrary.supported(path):
+		var route := RouteLibrary.import(path)
+		if route == "":
+			_error.text = "Could not load %s: %s" % [path.get_file(), RouteLibrary.last_error]
+			return
+		App.look_up_route(route)
+		_refresh()
+		_route_sheet.open(route)
+		return
+	var w := WorkoutLoader.load_file(path, App.ftp)
+	if w == null:
+		_error.text = "Could not load %s: %s" % [path.get_file(), WorkoutLoader.last_error]
+		return
+	var dest := App.USER_WORKOUTS_DIR.path_join(path.get_file())
+	DirAccess.copy_absolute(path, ProjectSettings.globalize_path(dest))
+	show_tab("Library")
+	_refresh()
 
 
 ## A journal without an end line means the app died mid-ride. Finalize it so
@@ -440,169 +272,81 @@ func _recover_unfinished() -> void:
 		_error.text = "Recovered an unfinished ride: %s" % str(meta.get("workout", path.get_file()))
 
 
-func _add_import_route_card(grid: GridContainer) -> void:
-	var card := HudStyle.panel(grid, Color(HudStyle.CARD, 0.5), HudStyle.RADIUS, 16)
-	card.add_theme_stylebox_override("panel", HudStyle.flat(Color(HudStyle.CARD, 0.5), HudStyle.RADIUS, 16, 16, HudStyle.BORDER))
-	card.custom_minimum_size = Vector2(0, CARD_HEIGHT)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cards.append(card)
-	var c := CenterContainer.new()
-	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(c)
-	var l := HudStyle.label(c, "+  IMPORT GPX ROUTE", 14, 700, HudStyle.CYAN)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			_on_open_pressed())
-	card.mouse_entered.connect(func() -> void: card.modulate = Color(1.2, 1.2, 1.25))
-	card.mouse_exited.connect(func() -> void: card.modulate = Color.WHITE)
-
-
-## A route's card: height profile over its scenery band, name, distance and climb.
-func _add_route_card(grid: GridContainer, path: String) -> void:
-	var r := RouteLibrary.load_route(path)
-	if r == null:
-		return
-	var card := _bleed_card(grid, HudStyle.CARD)
-	card.custom_minimum_size = Vector2(0.0, CARD_HEIGHT)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var prof := RouteProfile.new()
-	prof.custom_minimum_size = Vector2(0.0, 96)
-	prof.set_route(r)
-	var v := _card_body(card, prof)
-	var name_l := HudStyle.label(v, r.name, 16, 700, HudStyle.CYAN)
-	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var meta := "%s %s   %d m climb" % [App.distance_text(r.length), App.distance_unit().to_lower(), int(round(r.climb))]
-	if App.is_looking_up(path):
-		meta = "%s %s   looking up the scenery…" % [App.distance_text(r.length), App.distance_unit().to_lower()]
-	var meta_l := HudStyle.label(v, meta, 13, 500, HudStyle.TEXT_DIM)
-	meta_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	if App.is_looking_up(path):
-		var cb := func(_f: float) -> void:
-			if App.is_looking_up(path):
-				meta_l.text = "%s %s   %s" % [App.distance_text(r.length), App.distance_unit().to_lower(),
-					App.lookup_status().to_lower() if App.lookup_status() != "" else "waiting to look up the scenery…"]
-		App.lookup_progress.connect(cb)
-		meta_l.tree_exiting.connect(func() -> void: App.lookup_progress.disconnect(cb))   # cards are rebuilt often
-	_corner_menu_button(card, func(menu: GlassMenu) -> void:
-		menu.add_item("Ride", 0)
-		menu.add_item("Delete", 1)
-		menu.id_pressed.connect(func(id: int) -> void:
-			if id == 0:
-				_route_sheet.open(path)
-			else:
-				var dlg := ConfirmationDialog.new()
-				dlg.title = "Delete route?"
-				dlg.dialog_text = "%s will move to the deleted folder. Nothing is erased." % r.name
-				dlg.ok_button_text = "Delete"
-				dlg.cancel_button_text = "Keep"
-				dlg.confirmed.connect(func() -> void:
-					RouteLibrary.delete(path)
-					_refresh_cards())
-				add_child(dlg)
-				dlg.popup_centered()))
-	card.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			_route_sheet.open(path))
-	card.mouse_entered.connect(func() -> void: card.modulate = Color(1.15, 1.15, 1.2))
-	card.mouse_exited.connect(func() -> void: card.modulate = Color.WHITE)
-
-
-func _on_open_pressed() -> void:
-	_dialog.popup_centered_ratio(0.7)
-
-
-func _on_file_chosen(path: String) -> void:
-	if RouteLibrary.supported(path):
-		var dest := RouteLibrary.import(path)
-		if dest == "":
-			_error.text = "Could not load %s: %s" % [path.get_file(), RouteLibrary.last_error]
-			return
-		App.look_up_route(dest)
-		_refresh_cards()
-		_route_sheet.open(dest)
-		return
-	var w := WorkoutLoader.load_file(path, App.ftp)
-	if w == null:
-		_error.text = "Could not load %s: %s" % [path.get_file(), WorkoutLoader.last_error]
-		return
-	var dest := App.USER_WORKOUTS_DIR.path_join(path.get_file())
-	DirAccess.copy_absolute(path, ProjectSettings.globalize_path(dest))
-	_refresh_cards()
-
-
 func _build_ui() -> void:
+	peek = ServerPeek.new()
+	add_child(peek)
 	_backdrop = MenuBackdrop.new()   # a still moment in the realistic world; the page comes in as it settles
+	_backdrop.wash = 0.1             # the shades below do the rest, darker only where the words are
+	_backdrop.place = RidePlace.preset()
 	add_child(_backdrop)
-	var margin := MarginContainer.new()
-	_page = margin
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 28)
-	add_child(margin)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	margin.add_child(v)
+	_page = Control.new()
+	_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_page)
+	_today_shade = Control.new()
+	_list_shade = Control.new()
+	for c: Control in [_today_shade, _list_shade]:
+		c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		c.offset_top = -20.0          # the page drifts up into place: no gap above or below
+		c.offset_bottom = 20.0
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_page.add_child(c)
+	_today_shade.add_child(HomeUI.gradient(Vector2(0, 0), Vector2(1, 0), [[0.0, 0.72], [0.5, 0.05], [1.0, 0.6]]))
+	_today_shade.add_child(HomeUI.gradient(Vector2(0, 0), Vector2(0, 1), [[0.0, 0.88], [0.3, 0.35], [0.62, 0.25], [1.0, 0.86]]))
+	_list_shade.add_child(HomeUI.gradient(Vector2(0, 0), Vector2(0, 1), [[0.0, 0.9], [0.25, 0.72], [0.7, 0.68], [1.0, 0.9]]))
+	_list_shade.modulate.a = 0.0
+	_holder = Control.new()
+	_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(_holder)
 
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 12)
-	v.add_child(head)
-	var title := TextureRect.new()
-	title.texture = load("res://assets/images/groove-wordmark-transparent.png")
-	title.custom_minimum_size = Vector2(212, 46)
-	title.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
-	title.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	_devices_l = HudStyle.label(head, "", 13, 500, HudStyle.TEXT_DIM)
-	_devices_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_nav_button(head, "bike", "How to ride", open_guide)
-	_nav_button(head, "bluetooth", "Devices", open_devices)   # beside the device status text
-	_nav_button(head, "history", "Rides", open_rides)
-	_nav_button(head, "gear", "Settings", open_settings)
+	var logo := TextureRect.new()
+	logo.texture = load("res://assets/images/groove-wordmark-transparent.png")
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	logo.position = Vector2(HomeUI.MARGIN, 36)
+	logo.size = Vector2(212, 44)
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(logo)
 
-	_cal_status = HudStyle.label(v, "", 13, 500, HudStyle.TEXT_DIM)
-	_cal_status.visible = false
-	# The list melts away toward the bottom of the page instead of ending on a line.
-	var fade := EdgeFade.new()
-	_fade = fade
-	fade.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(fade)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	fade.add_child(scroll)
-	_list = VBoxContainer.new()
-	_list.add_theme_constant_override("separation", 10)
-	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_list)
-	resized.connect(_relayout)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 40)
+	tabs.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	tabs.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tabs.offset_top = 42.0
+	_page.add_child(tabs)
+	for id in TABS:
+		_tab_buttons[id] = HomeUI.bare(tabs, id, show_tab.bind(id), 21, 650)
 
-	_error = HudStyle.label(v, "", 14, 500, Color(1, 0.6, 0.6))
-	# Footer, bottom-right corner of the page: update notice (when there is one) and the licence link.
-	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 18)
-	add_child(foot)
-	_foot = foot
-	foot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	foot.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	foot.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	foot.offset_right = -28.0            # flush with the grid's right edge (the page margin)
-	foot.offset_bottom = -20.0
-	_update_link = HudStyle.link(foot, "", open_update, 12)
-	_update_link.add_theme_font_size_override("font_size", 11)
-	_update_link.visible = false
-	var lic := HudStyle.link(foot, "License", open_licenses, 12)
-	lic.add_theme_font_size_override("font_size", 11)   # below the TV floor on purpose: a quiet footer link
-	for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		lic.add_theme_color_override(st, HudStyle.TEXT_DIM if st == "font_color" else HudStyle.TEXT)
-	Updates.checked.connect(func(_a: bool, _m: String) -> void: _refresh_update_link())
-	_refresh_update_link()
-	lic.offset_left = -28.0 - lic.get_combined_minimum_size().x
-	lic.offset_top = -20.0 - lic.get_combined_minimum_size().y
+	var right := HBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	right.offset_right = -HomeUI.MARGIN
+	right.offset_top = 34.0
+	_page.add_child(right)
+	_heart = HomeUI.bare(right, "", open_devices, 19)
+	_heart.icon = HudStyle.icon_texture("heart")
+	_heart.add_theme_constant_override("icon_max_width", 20)
+	for st in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		_heart.add_theme_color_override(st, WorkoutColors.HR)
+	_gap(right, 8)
+	_trainer_dot = _dot(right, 10)
+	_trainer = HomeUI.bare(right, "", open_devices, 19)
+	_gap(right, 8)
+	_you = HudStyle.icon_button(right, "person", _open_you, 26)
+	_you.custom_minimum_size = Vector2(46, 46)
+	_update_dot = _dot(_you, 12)
+	(_update_dot.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = HudStyle.CYAN
+	_update_dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_update_dot.position += Vector2(-1, 1)
+	Updates.checked.connect(func(_a: bool, _m: String) -> void: _refresh_update())
+	_refresh_update()
+
+	_error = HudStyle.label(_page, "", 14, 500, Color(1, 0.6, 0.6))
+	_error.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_error.position = Vector2(HomeUI.MARGIN, 92)
 
 	_dialog = FileDialog.new()
 	_dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -614,7 +358,7 @@ func _build_ui() -> void:
 
 	_sheet = WorkoutSheet.new()
 	_sheet.name = "WorkoutSheet"
-	_sheet.import_route_requested.connect(_on_open_pressed)
+	_sheet.import_route_requested.connect(open_import)
 	add_child(_sheet)
 	_route_sheet = RouteSheet.new()
 	_route_sheet.name = "RouteSheet"
@@ -623,14 +367,44 @@ func _build_ui() -> void:
 	_side.name = "SideSheet"
 	_side.width = 740.0   # pixel type is wide; settings rows need the room
 	add_child(_side)
+	_side.closed.connect(_refresh)   # FTP changes the estimates, a calendar key the plan
 
 
-func _refresh_update_link() -> void:
-	if _update_link == null:
-		return
-	_update_link.visible = Updates.update_available()
-	if _update_link.visible:
-		_update_link.text = "Update to %s" % Updates.latest.version
+static func _gap(parent: Control, w: float) -> void:
+	var c := Control.new()
+	c.custom_minimum_size.x = w
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(c)
+
+
+static func _dot(parent: Control, d: int) -> Panel:
+	var p := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(d)
+	p.add_theme_stylebox_override("panel", sb)
+	p.custom_minimum_size = Vector2(d, d)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(p)
+	return p
+
+
+## The rider's own things.
+func _open_you() -> void:
+	var menu := GlassMenu.new()
+	var acts: Array[Callable] = []
+	if Updates.update_available():
+		menu.add_item("Update to %s" % Updates.latest.version, acts.size())
+		acts.append(open_update)
+	for item: Array in [["Settings", open_settings], ["How to ride", open_guide], ["License", open_licenses]]:
+		menu.add_item(item[0], acts.size())
+		acts.append(item[1])
+	menu.id_pressed.connect(func(id: int) -> void: acts[id].call())
+	menu.popup_below(_you, true)
+
+
+func _refresh_update() -> void:
+	_update_dot.visible = Updates.update_available()
 
 
 ## The Update sheet (R36): notes, and install on macOS or a download link elsewhere.
@@ -708,9 +482,6 @@ func open_settings() -> void:
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(p)
 	_side.show_content(v)
-	# FTP changes the card estimates.
-	if not _side.closed.is_connected(_refresh_cards):
-		_side.closed.connect(_refresh_cards)
 
 
 ## The app menu's "About Groove": Settings, scrolled to the version.
@@ -736,13 +507,11 @@ func open_guide() -> void:
 	CoachGuide.start(self)
 
 
-## The Library's first workout card (else the Library), for the coach's guide to point at.
+## What the coach's guide points at: the Library's first workout, and the rider's button.
 func guide_library() -> Control:
-	if _grids.is_empty():
-		return null
-	var lib := _grids[0]
-	return (lib.get_child(1) if lib.get_child_count() > 1 else lib) as Control
+	show_tab("Library")
+	return (_content as LibraryPage).first_card()
 
 
-func open_rides() -> void:
-	RidesPanel.open_in(_side, true)
+func guide_you() -> Control:
+	return _you

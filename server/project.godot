@@ -1,0 +1,21 @@
+; The standalone group ride server (R52). Its scripts are copied in from
+; core/group by tools/build-server.sh; this folder is not part of the game.
+config_version=5
+
+[application]
+
+config/name="Groove Server"
+run/main_scene="res://main.tscn"
+run/max_fps=30
+run/flush_stdout_on_print=true
+config/features=PackedStringArray("4.7")
+
+[debug]
+
+file_logging/enable_file_logging=false
+file_logging/enable_file_logging.pc=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

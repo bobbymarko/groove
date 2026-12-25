@@ -66,6 +66,30 @@ static func headline(w: Workout, ftp: int) -> String:
 	return best
 
 
+## The heart of a workout in plain words for Home: "6 × 1 min at 263 W".
+static func main_set(w: Workout, ftp: int) -> String:
+	var best := ""
+	var best_peak := 0.0
+	var best_rank := -INF
+	for r in rows(w, ftp):
+		if r.kind == "intervals":
+			return "%d × %s at %d W" % [int(r.count), spaced(r.on_dur), int(r.on_w)]
+		var seg := w.segments[int(r.first)]
+		if not seg.has_target():
+			continue
+		var rank := seg.peak() - (100.0 if seg.is_ramp() else 0.0)      # a warmup only when there is nothing steady
+		if rank > best_rank:
+			best_rank = rank
+			best_peak = seg.peak()
+			best = "%s %s %d W" % [spaced(seg.duration), "up to" if seg.is_ramp() else "at", int(round(best_peak * ftp))]
+	return best
+
+
+## "1 min", "30 s", "1:30".
+static func spaced(seconds: float) -> String:
+	return duration(seconds).replace("min", " min").replace("s", " s")
+
+
 ## Plan estimates assuming perfect compliance: {kj, tss, intensity_factor}.
 static func estimates(w: Workout, ftp: int) -> Dictionary:
 	var kj := 0.0

@@ -55,6 +55,12 @@ func _run() -> void:
 	if sheet == null:
 		_fail("Home has no workout sheet")
 		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("group="):
+			await _group(home, a.trim_prefix("group="))
+			return
+	if not await _tabs(home):
+		return
 	sheet.choose_scene(true, WorkoutLoader.load_file(WORKOUT, App.ftp))
 	await _frames(30)
 	var picker: ScenePicker = home.find_child("ScenePicker", true, false)
@@ -119,4 +125,131 @@ func _run() -> void:
 		end.pressed.emit()
 	await _frames(60)
 	print("[ridecheck] ok: %d tabs, %d seasons, Skip jumped %.0f m, %s after End" % [tabs.size(), seasons.size(), jumped, get_tree().current_scene.name])
+	get_tree().quit(0)
+
+
+## Every tab of Home and what opens from it: a workout, the filter, the rider's
+## menu, a place picked for Today, a past ride when there is one.
+func _tabs(home: Node) -> bool:
+	for id: String in home.TABS:
+		(home._tab_buttons[id] as Button).pressed.emit()
+		await get_tree().create_timer(1.0).timeout
+		if home._tab != id:
+			_fail("the %s tab did not open" % id)
+			return false
+		var cards := home.find_children("*", "HomeCard", true, false)
+		if id == "Library" and cards.size() < 8:
+			_fail("the Library shows %d cards" % cards.size())
+			return false
+		if id != "Together" and not cards.is_empty():
+			(cards[0] as HomeCard).pressed.emit()
+			await _frames(20)
+			home._sheet.close()
+			home._side.close()
+			await _frames(20)
+		if id == "Library":
+			home._content._open_filter()
+			await _frames(5)
+			await _click_menu(home, "Under 30 min")
+			await _click_menu(home, "")
+			home._content._open_filter()
+			await _frames(5)
+			await _click_menu(home, "Any length")
+	(home._tab_buttons["Today"] as Button).pressed.emit()
+	await _frames(10)
+	home._open_you()
+	await _click_menu(home, "Settings")
+	await _frames(20)
+	if not home._side.is_open():
+		_fail("the rider's menu did not open Settings")
+		return false
+	home._side.close()
+	home._content._who.pressed.emit()
+	await _click_menu(home, "Solo")
+	home._content._place.pressed.emit()
+	await _frames(60)
+	var choose := _button(home, "Choose")
+	if choose == null:
+		_fail("Today's place did not open")
+		return false
+	choose.pressed.emit()
+	await _frames(60)
+	if home.get_node_or_null("ScenePicker") != null:
+		_fail("Choose did not come back to Today")
+		return false
+	return true
+
+
+## Pick a menu's row by its words ("" just closes any menu there is).
+func _click_menu(home: Node, text: String) -> void:
+	await _frames(5)
+	for m in home.find_children("*", "GlassMenu", true, false):
+		if text != "":
+			for it: Dictionary in (m as GlassMenu)._items:
+				if it.get("text", "") == text:
+					(m as GlassMenu).id_pressed.emit(it.id)
+		if is_instance_valid(m) and not m.is_queued_for_deletion():
+			m.queue_free()
+	await _frames(5)
+
+
+## Until joining has worked or not (a refusal takes the server a second).
+func _settled() -> void:
+	for i in 150:
+		await get_tree().create_timer(0.1).timeout
+		if Group.state != Group.State.CONNECTING:
+			await _frames(5)
+			return
+
+
+## "group=<server>" (and "password=<it>"): add it on Together through the real
+## controls, join, ride from Today, see the others, leave (R52).
+func _group(home: Node, server: String) -> void:
+	App.group_servers = []
+	App.group_name = ""
+	(home._tab_buttons["Together"] as Button).pressed.emit()
+	await _frames(30)
+	var add := _button(home, "Add server")
+	if add == null:
+		_fail("no Add server button")
+		return
+	add.pressed.emit()
+	await _frames(30)
+	var panel := home.find_children("*", "GroupPanel", true, false)[0] as GroupPanel
+	panel._name.text = "Check"
+	panel._server.text = server
+	_button(panel, "Join").pressed.emit()
+	await _settled()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("password="):      # the server asks for it; then it goes in
+			if Group.joined() or not panel._password_row.is_visible_in_tree():
+				_fail("the server did not ask for its password (%s)" % Group.problem)
+				return
+			panel._password.text = a.trim_prefix("password=")
+			_button(panel, "Join").pressed.emit()
+			await _settled()
+	if not Group.joined() or _button(home, "Leave") == null or App.group_servers.size() != 1:
+		_fail("could not join %s: %s" % [server, Group.problem])
+		return
+	(home._tab_buttons["Today"] as Button).pressed.emit()
+	await _frames(30)
+	home._content.start(true)
+	await _frames(90)
+	var rs := get_tree().current_scene
+	var start := _button(rs, "Start")
+	if start:
+		start.pressed.emit()
+	await get_tree().create_timer(6.0).timeout
+	var drawn: int = rs._scene.others._shown.size()
+	if drawn == 0:
+		_fail("nobody else on the trail")
+		return
+	await _key(KEY_H)
+	await _key(KEY_H)
+	var end := _button(rs, "End")
+	if end:
+		end.pressed.emit()
+	await _frames(60)
+	Group.leave()
+	print("[ridecheck] ok: rode %s with %d others in sight" % [App.group_server, drawn])
 	get_tree().quit(0)

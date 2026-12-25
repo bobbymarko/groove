@@ -1,0 +1,232 @@
+extends Node
+## Autoload "Group": riding with others (R52). Holds the connection to a group
+## ride server while the rider moves between screens, says where we are, and
+## keeps a RiderTrack for everyone else. OtherRiders draws them.
+
+signal changed                   ## joined, left, lost, or someone came or went
+
+enum State { OFF, CONNECTING, JOINED, LOST }
+
+const RETRY_SECONDS := 3.0
+const CONNECT_SECONDS := 10.0
+
+var state := State.OFF
+var problem := ""                ## why joining failed, for the sheet
+var title := ""                  ## the server's name
+var refused := false             ## the server said no (rather than not answering)
+var wants_password := false      ## the last try was refused for want of the right one
+var scene := ""                  ## the server's scenery, everyone's world
+var riders := {}                 ## id -> {name, track}
+var id := 0
+var address := ""                ## the server as typed, joined or being joined
+
+var _ws: WebSocketPeer
+var _url := ""
+var _name := ""
+var _password := ""
+var _key := ""
+var _was_joined := false
+var _clock := 0.0                ## since connecting began, or until the next try
+var _send_clock := 0.0
+var _me := PackedByteArray()     ## our latest state; empty when not on a ride
+
+
+## secret: this install's own, never sent; the server gets a key made from it
+## that only it ever sees, to tell a banned rider by.
+func join(server: String, rider_name: String, password := "", secret := "") -> void:
+	leave()
+	wants_password = false
+	refused = false
+	_password = password
+	_name = GroupProtocol.clean_name(rider_name)
+	address = server.strip_edges()
+	_url = GroupProtocol.url_for(address)
+	if _url == "":
+		problem = "That address doesn't work"
+		changed.emit()
+		return
+	_key = (secret + "|" + _url.get_slice("://", 1).to_lower()).sha256_text().left(32) if secret != "" else ""
+	_was_joined = false
+	_connect()
+
+
+func leave() -> void:
+	if _ws:
+		_ws.close()
+		_ws.poll()
+	_ws = null
+	state = State.OFF
+	problem = ""
+	riders.clear()
+	_me = PackedByteArray()
+	id = 0
+	changed.emit()
+
+
+## Others out on the trail, not just in the menus.
+func riding() -> int:
+	return riders.values().filter(func(r: Dictionary) -> bool: return r.track.fresh).size()
+
+
+func joined() -> bool:
+	return state == State.JOINED or state == State.LOST
+
+
+## Called every frame of a group ride.
+func report(distance: float, speed: float, cadence: float, riding: bool) -> void:
+	_me = GroupProtocol.state(Time.get_ticks_msec(), distance, speed, cadence, riding)
+
+
+## Off the bike: others stop seeing us, but we stay in the group.
+func stop_riding() -> void:
+	if not _me.is_empty():
+		_me = PackedByteArray()
+		if state == State.JOINED:
+			_ws.send_text(JSON.stringify({"t": "stop"}))
+
+
+## Beside the others: the middle rider of those out there, or the start.
+func start_distance(fallback: float) -> float:
+	var at: Array[float] = []
+	for r in riders.values():
+		if r.track.fresh:
+			at.append(r.track.distance)
+	if at.is_empty():
+		return fallback
+	at.sort()
+	return maxf(at[(at.size() - 1) / 2], fallback)
+
+
+func _process(delta: float) -> void:
+	step(delta)
+
+
+func step(delta: float) -> void:
+	if state == State.OFF:
+		return
+	_clock += delta
+	if _ws == null:
+		if _clock >= RETRY_SECONDS:
+			_connect()
+		return
+	_ws.poll()
+	match _ws.get_ready_state():
+		WebSocketPeer.STATE_CLOSED:
+			var why := _ws.get_close_reason()
+			if why == "":
+				_lost()
+			else:
+				_refused(why)     # the message itself can be lost as the line closes
+			return
+		WebSocketPeer.STATE_OPEN:
+			if id == 0 and not _ws.has_meta("hello"):
+				_ws.set_meta("hello", true)
+				_ws.send_text(JSON.stringify({"t": "hello", "v": GroupProtocol.VERSION, "name": _name, "key": _key, "password": _password}))
+			while _ws != null and _ws.get_available_packet_count() > 0:
+				_hear(_ws.get_packet(), _ws.was_string_packet())
+	if _ws == null:
+		return
+	if state != State.JOINED:
+		if _clock > CONNECT_SECONDS:
+			_ws.close()
+			_lost()
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	for r in riders.values():
+		r.track.step(now, delta)
+	_send_clock += delta
+	if _me.is_empty():
+		if _send_clock >= 5.0:       # keep the line open from the menus
+			_send_clock = 0.0
+			_ws.send_text("{}")
+	elif _send_clock >= 1.0 / GroupProtocol.UPDATE_HZ:
+		_send_clock = 0.0
+		_ws.send(_me)
+
+
+func _connect() -> void:
+	_clock = 0.0
+	id = 0
+	state = State.LOST if _was_joined else State.CONNECTING
+	_ws = WebSocketPeer.new()
+	_ws.inbound_buffer_size = 1 << 17
+	if _ws.connect_to_url(_url) != OK:
+		_lost()
+	changed.emit()
+
+
+func _lost() -> void:
+	_ws = null
+	_clock = 0.0
+	id = 0
+	riders.clear()
+	if _was_joined:
+		state = State.LOST           # keep trying: the ride goes on
+	else:
+		state = State.OFF
+		if problem == "":
+			problem = "Couldn't reach that server"
+	changed.emit()
+
+
+func _hear(b: PackedByteArray, text: bool) -> void:
+	if not text:
+		var now := Time.get_ticks_msec() / 1000.0
+		var snap := GroupProtocol.read_snapshot(b)
+		for rid in riders:
+			if snap.has(rid):
+				riders[rid].track.update(snap[rid], now)
+			elif riders[rid].track.fresh:
+				riders[rid].track = RiderTrack.new()   # they left the trail
+		return
+	var m := GroupProtocol.read_text(b)
+	match str(m.get("t", "")):
+		"welcome":
+			var where := str(m.get("scene", ""))
+			if not ScenePreset.PRESETS.has(where) or (_was_joined and where != scene):
+				_give_up("That server needs a different version of Groove")
+				return
+			id = int(m.get("id", 0))
+			scene = where
+			title = str(m.get("title", "")).left(200)
+			title = GroupProtocol.clean_name(title) if title != "" else ""
+			state = State.JOINED
+			problem = ""
+			_was_joined = true
+			_send_clock = 0.0
+			riders.clear()
+			for r in m.get("riders", []):
+				if r is Dictionary:
+					_add(r)
+			changed.emit()
+		"join":
+			_add(m)
+			changed.emit()
+		"leave":
+			riders.erase(int(m.get("id", 0)))
+			changed.emit()
+		"refuse":
+			_refused(str(m.get("why", "")))
+
+
+func _add(r: Dictionary) -> void:
+	riders[int(r.get("id", 0))] = {"name": GroupProtocol.clean_name(r.get("name", "")), "track": RiderTrack.new()}
+
+
+func _refused(why: String) -> void:
+	match why:
+		"kicked": _give_up("You were removed from that ride")
+		"banned": _give_up("You can't join that server")
+		"password":
+			wants_password = true
+			_give_up("That server needs the right password")
+		"full": _give_up("That ride is full")
+		"version": _give_up("That server needs a different version of Groove")
+		_: _give_up("The server closed the connection")
+
+
+func _give_up(why: String) -> void:
+	leave()
+	refused = true
+	problem = why
+	changed.emit()

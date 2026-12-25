@@ -1,0 +1,21 @@
+[Unit]
+Description=Groove group ride server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/groove-server/groove-server
+User=groove
+Restart=on-failure
+RestartSec=5
+# It can never crowd out other sites on the machine.
+MemoryMax=256M
+CPUQuota=50%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/groove-server
+
+[Install]
+WantedBy=multi-user.target

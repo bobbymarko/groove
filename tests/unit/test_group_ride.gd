@@ -1,0 +1,216 @@
+extends TestCase
+## Group rides (R52): the messages, the smoothing, and two riders on a real server.
+
+const Client := preload("res://core/group/group_ride.gd")
+
+
+func test_state_round_trip() -> void:
+	var s := GroupProtocol.read_state(GroupProtocol.state(123456, 98765.4321, 8.25, 91.0, true))
+	assert_true(absf(s.distance - 98765.4321) < 0.001 and absf(s.speed - 8.25) < 0.011 and s.cadence == 91.0 and s.riding)
+
+
+func test_nonsense_states_are_refused() -> void:
+	assert_true(GroupProtocol.read_state(PackedByteArray([1, 2, 3])).is_empty())
+	for bad in [NAN, INF, -5.0, 1.0e9]:
+		assert_true(GroupProtocol.read_state(GroupProtocol.state(0, bad, 5.0, 80.0, true)).is_empty(), str(bad))
+	assert_true(GroupProtocol.read_snapshot(PackedByteArray([1, 2, 3])).is_empty())
+
+
+func test_names_are_cleaned() -> void:
+	assert_true(GroupProtocol.clean_name("  Jack\n\t ") == "Jack")
+	assert_true(GroupProtocol.clean_name("") == "Rider")
+	assert_true(GroupProtocol.clean_name("x".repeat(500)).length() == GroupProtocol.MAX_NAME)
+
+
+func test_addresses() -> void:
+	assert_true(GroupProtocol.url_for("ride.example.com") == "wss://ride.example.com")
+	assert_true(GroupProtocol.url_for("192.168.1.20") == "ws://192.168.1.20:8799")
+	assert_true(GroupProtocol.url_for("localhost") == "ws://127.0.0.1:8799")
+	assert_true(GroupProtocol.url_for("localhost:9000") == "ws://127.0.0.1:9000")
+	assert_true(GroupProtocol.url_for("ws://localhost:9000/x") == "ws://127.0.0.1:9000/x")
+	assert_true(GroupProtocol.url_for("localhost.example.com") == "wss://localhost.example.com")
+	assert_true(GroupProtocol.url_for("example.com:9000") == "ws://example.com:9000")
+	assert_true(GroupProtocol.url_for(" ") == "")
+
+
+## Updates five times a second, up to 150 ms late and uneven: drawn at 60 fps
+## the rider never rolls back, never lurches, and stays close to the truth.
+func test_track_is_smooth_over_a_jittery_line() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var t := RiderTrack.new()
+	var queue: Array = []
+	var sent := 0.0
+	var now := 0.0
+	var worst_step := 0.0
+	var worst_off := 0.0
+	var back := false
+	while now < 30.0:
+		if now >= sent:
+			queue.append([now + 0.03 + rng.randf() * 0.12, {"time": sent + 500.0, "distance": 100.0 + 8.0 * sent, "speed": 8.0, "cadence": 85.0, "riding": true}])
+			sent += 0.2
+		while not queue.is_empty() and queue[0][0] <= now:
+			t.update(queue.pop_front()[1], now)
+		var before := t.distance
+		t.step(now, 1.0 / 60.0)
+		if now > 3.0:
+			back = back or t.distance < before
+			worst_step = maxf(worst_step, absf((t.distance - before) * 60.0 - 8.0))
+			worst_off = maxf(worst_off, absf(t.distance - (100.0 + 8.0 * now)))
+		now += 1.0 / 60.0
+	assert_true(not back, "rolled back")
+	assert_true(worst_step < 1.0, "speed wobbled by %.2f m/s" % worst_step)
+	assert_true(worst_off < 1.5, "off by %.2f m" % worst_off)
+
+
+func test_track_stops_when_news_stops() -> void:
+	var t := RiderTrack.new()
+	t.update({"time": 0.0, "distance": 50.0, "speed": 10.0, "cadence": 80.0, "riding": true}, 0.0)
+	for i in 600:
+		t.step(i / 60.0, 1.0 / 60.0)
+	assert_true(t.distance < 50.0 + 10.0 * RiderTrack.CARRY + 0.5 and t.speed < 0.1)
+
+
+func _until(nodes: Array, done: Callable) -> bool:
+	for i in 300:
+		for n in nodes:
+			n.step(0.02)
+		if done.call():
+			return true
+		OS.delay_msec(5)
+	return false
+
+
+func test_two_riders_meet() -> void:
+	var s := GroupServer.new()
+	s.scene = "autumn"
+	s.max_riders = 2
+	assert_true(s.listen(0, "127.0.0.1") == OK)
+	var url := "ws://127.0.0.1:%d" % s.port()
+	var a: Node = Client.new()
+	var b: Node = Client.new()
+	var c: Node = Client.new()
+	a.join(url, "Bob")
+	assert_true(_until([s, a], func() -> bool: return a.joined()), "first rider joins")
+	b.join(url, "Jack")
+	assert_true(_until([s, a, b], func() -> bool: return a.riders.size() == 1 and b.riders.size() == 1), "they know of each other")
+	assert_true(b.scene == "autumn" and b.riders.values()[0].name == "Bob" and a.riders.values()[0].name == "Jack")
+	assert_true(b.start_distance(20.0) == 20.0)
+	a.report(3000.0, 7.0, 90.0, true)
+	assert_true(_until([s, a, b], func() -> bool: return b.riders.values()[0].track.fresh), "Jack sees Bob ride")
+	assert_true(absf(b.start_distance(20.0) - 3000.0) < 20.0, "a late rider starts beside the others")
+	a.stop_riding()
+	assert_true(_until([s, a, b], func() -> bool: return not b.riders.values()[0].track.fresh), "off the bike, off the trail")
+	c.join(url, "Late")
+	assert_true(_until([s, a, b, c], func() -> bool: return c.problem == "That ride is full"), "a full ride says so")
+	a.leave()
+	assert_true(_until([s, b], func() -> bool: return b.riders.is_empty()), "leaving is noticed")
+	var port := s.port()
+	s.stop()
+	assert_true(_until([b], func() -> bool: return b.state == Client.State.LOST), "a lost line keeps trying")
+	assert_true(b.joined() and b.scene == "autumn", "and the ride goes on")
+	assert_true(s.listen(port, "127.0.0.1") == OK)
+	assert_true(_until([s, b], func() -> bool: return b.state == Client.State.JOINED), "back by itself")
+	for n in [a, b, c, s]:
+		n.free()
+
+
+func _dir() -> String:
+	var d := OS.get_cache_dir().path_join("groove-test-%d" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(d)
+	for f in DirAccess.get_files_at(d):
+		DirAccess.remove_absolute(d.path_join(f))
+	return d
+
+
+func test_password_kick_and_ban() -> void:
+	var d := _dir()
+	var h := GroupHost.new()
+	assert_true(h.start(["port=18799", "address=127.0.0.1", "password=pedal", "name=Club"], d) == "")
+	var s := h.server
+	var url := "ws://127.0.0.1:18799"
+	var a: Node = Client.new()
+	a.join(url, "Jack", "", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.wants_password), "no password, no entry")
+	a.join(url, "Jack", "wrong", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.wants_password), "nor a wrong one")
+	assert_true(s.riders() == 0)
+	a.join(url, "Jack", "pedal", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.joined()) and a.title == "Club", "the right one gets in")
+	assert_true(h._obey("list", "") == "1 of 50 riders: Jack", h._obey("list", ""))
+	assert_true(h._obey("kick", "nobody").begins_with("Nobody"))
+	h._obey("kick", "jack")
+	assert_true(_until([s, a], func() -> bool: return a.problem == "You were removed from that ride"), "kicked, and does not come straight back")
+	a.join(url, "Jack", "pedal", "jacks-secret")
+	assert_true(_until([s, a], func() -> bool: return a.joined()), "a kick is not a ban")
+	h._obey("ban", "Jack")
+	assert_true(_until([s, a], func() -> bool: return a.problem == "You can't join that server"), "banned")
+	s.stop()
+	var again := GroupHost.new()
+	assert_true(again.start(["port=18798", "address=127.0.0.1"], d) == "")
+	a.join("ws://127.0.0.1:18798", "Someone else", "", "jacks-secret")
+	assert_true(_until([again.server, a], func() -> bool: return a.joined()), "the key differs from server to server")
+	again.server.stop()
+	var same := GroupHost.new()
+	assert_true(same.start(["port=18799", "address=127.0.0.1"], d) == "")
+	a.join(url, "Someone else", "", "jacks-secret")
+	assert_true(_until([same.server, a], func() -> bool: return a.problem == "You can't join that server"), "a new name and a restart do not lift a ban")
+	same._obey("unban", "Jack")
+	a.join(url, "Jack", "", "jacks-secret")
+	assert_true(_until([same.server, a], func() -> bool: return a.joined()), "unbanned")
+	same.server.stop()
+	for n in [a, h, again, same]:
+		n.free()
+
+
+func test_options() -> void:
+	var d := _dir()
+	assert_true(GroupHost.options(["scene=moon"], d).has("problem"))
+	assert_true(GroupHost.options(["port=abc"], d).has("problem"))
+	assert_true(GroupHost.options(["password=a=b"], d).password == "a=b")
+	var f := FileAccess.open(d.path_join("server.cfg"), FileAccess.WRITE)
+	f.store_string("[server]\nscene=\"autumn\"\nmax=12\n")
+	f.close()
+	var o := GroupHost.options(["max=8"], d)
+	assert_true(o.scene == "autumn" and o.max == "8", str(o))
+	for id in GroupHost.SCENES:
+		assert_true(ScenePreset.PRESETS.has(id), id)
+
+
+func test_peek_without_joining() -> void:
+	var s := GroupServer.new()
+	s.scene = "coast"
+	s.title = "Club"
+	assert_true(s.listen(0, "127.0.0.1") == OK)
+	var url := "ws://127.0.0.1:%d" % s.port()
+	var a: Node = Client.new()
+	a.join(url, "Jack")
+	assert_true(_until([s, a], func() -> bool: return a.joined()))
+	a.report(100.0, 7.0, 90.0, true)
+	var riding := func() -> bool: return s.about().riders[0].riding
+	assert_true(_until([s, a], riding), "the server knows Jack is on the trail")
+	var p := ServerPeek.new()
+	p.addresses = [url]
+	assert_true(_until([s, a, p], func() -> bool: return p.answers.has(url)), "it answers")
+	var got: Dictionary = p.answers[url]
+	assert_true(got.up and got.title == "Club" and got.scene == "coast" and not got.locked, str(got))
+	assert_true(got.riders.size() == 1 and got.riders[0].name == "Jack" and got.riders[0].riding, str(got))
+	assert_true(s.riders() == 1 and a.riders.is_empty(), "asking is not joining")
+	s.password = "pedal"
+	p.answers.clear()
+	p._clock = INF
+	assert_true(_until([s, a, p], func() -> bool: return p.answers.has(url)))
+	assert_true(p.answers[url].locked and p.answers[url].riders[0].name == "", "behind a password, how many but not who")
+	a.leave()
+	s.stop()
+	p.answers.clear()
+	p._clock = INF
+	assert_true(_until([p], func() -> bool: return p.answers.has(url)) and not p.answers[url].up, "a server that is off says nothing")
+	for n in [a, p, s]:
+		n.free()
+
+
+func test_peek_survives_nonsense() -> void:
+	var r := ServerPeek._read({"riders": [1, "x", {"name": 5, "riding": "yes"}], "title": 7, "scene": null, "locked": 1})
+	assert_true(r.riders.size() == 1 and not r.riders[0].riding and not r.locked, str(r))
+	assert_true(ServerPeek._read({"riders": "all"}).riders.is_empty())

@@ -45,9 +45,10 @@ func test_every_target_is_there() -> void:
 				assert_eq(sheet, "settings")
 				var row := RegEx.create_from_string('HudStyle\\.row\\([^,]+, "%s"' % what)
 				assert_true(row.search(settings_src) != null, "no Settings row " + what)
-			"home":
+			"you":
 				assert_eq(sheet, "")
-				assert_true(home_src.contains('"%s", open_' % what), "no Home button " + what)
+				assert_true(home_src.contains("func guide_you()"), "Home has no guide_you")
+				assert_true(home_src.contains('"How to ride", open_guide'), "no How to ride in it")
 			"library":
 				assert_eq(sheet, "")
 				assert_true(home_src.contains("func guide_library()"), "Home has no guide_library")
