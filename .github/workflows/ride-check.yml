@@ -45,7 +45,7 @@ jobs:
       - name: The release
         run: |
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" -p "Groove-$VERSION-${{ matrix.system }}-x86_64.zip"
-          mkdir game && cd game && unzip -q "../Groove-$VERSION-${{ matrix.system }}-x86_64.zip" && ls -l
+          mkdir game && cd game && 7z x -y "../Groove-$VERSION-${{ matrix.system }}-x86_64.zip" > /dev/null && ls -l
       - name: Alone
         working-directory: game
         run: |
@@ -56,7 +56,7 @@ jobs:
         run: |
           case "${{ matrix.system }}" in windows) z=win64.exe ;; *) z=linux.x86_64 ;; esac
           curl -sSfL -o godot.zip "https://github.com/godotengine/godot/releases/download/$GODOT/Godot_v${GODOT}_$z.zip"
-          mkdir godot srv data && unzip -q godot.zip -d godot
+          mkdir godot srv data && 7z x -y -ogodot godot.zip > /dev/null
           G=$(ls godot/*console.exe 2>/dev/null || ls godot/Godot*)
           cp server/{project.godot,main.gd,main.tscn} core/group/group_{protocol,server,host}.gd srv/
           "$G" --headless --path srv --import > import.log 2>&1 || true
