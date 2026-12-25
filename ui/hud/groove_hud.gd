@@ -27,6 +27,8 @@ const GAUGE_H := 6.0
 const GAUGE_RANGE := 0.4           ## the gauge spans target ± 40 %
 const GAUGE_BAND := 0.05           ## the green band: within 5 % of target
 const GRADIENT_H := 345.0
+const DASH_W := 0.42               ## the dash for "no reading yet", as parts of the text size
+const DASH_H := 0.045
 
 ## What the ride screen tells it. Empty strings hide a line.
 var block := ""
@@ -134,11 +136,11 @@ func _draw() -> void:
 	# --- centre: your power, the gauge, the target ---
 	var cx := size.x * 0.5
 	var hero_base := TOP + cap_height(HERO)
-	var watts := str(power) if power >= 0 else "—"
-	var hw := text_width(watts, HERO)
+	var watts := str(power) if power >= 0 else ""
+	var hw := number_width(watts, HERO)
 	var uw := text_width("W", BODY)
 	var x0 := cx - (hw + UNIT_GAP + uw) * 0.5
-	_text(watts, x0, hero_base, HERO, HudStyle.TEXT)
+	_number(watts, x0, hero_base, HERO, HudStyle.TEXT)
 	_text("W", x0 + hw + UNIT_GAP, hero_base - 1.0, BODY, dim)     # optical: the small W reads low against the digits
 	var under := hero_base + 25.0
 	if target > 0:
@@ -163,14 +165,28 @@ func _draw() -> void:
 	# --- right: cadence and heart rate, the first on the left column's stat line ---
 	var right := size.x - MARGIN
 	var base := stat_top + cap_height(STAT)
-	_stat_right(str(cadence) if cadence >= 0 else "—", "rpm", right, base, cadence_color)
-	_stat_right(str(heart) if heart > 0 else "—", "bpm", right, base + GAP + cap_height(STAT), Color("ff5c7a"))
+	_stat_right(str(cadence) if cadence >= 0 else "", "rpm", right, base, cadence_color)
+	_stat_right(str(heart) if heart > 0 else "", "bpm", right, base + GAP + cap_height(STAT), Color("ff5c7a"))
 
 
 func _stat_right(value: String, unit: String, right: float, baseline: float, color: Color) -> void:
 	var uw := text_width(unit, BODY)
 	_text(unit, right - uw, baseline, BODY, HudStyle.TEXT_DIM)
-	_text(value, right - uw - UNIT_GAP - text_width(value, STAT), baseline, STAT, color)
+	_number(value, right - uw - UNIT_GAP - number_width(value, STAT), baseline, STAT, color)
+
+
+## A reading, or a slim dim dash while there is none ("" as the text). The font's
+## own dash is as heavy as the digits: at the hero size it is a solid white block.
+func _number(text: String, x: float, baseline: float, style: Dictionary, color: Color) -> void:
+	if text != "":
+		_text(text, x, baseline, style, color)
+		return
+	var h := maxf(roundf(float(style.size) * DASH_H), 3.0)
+	_pill(Rect2(x, baseline - (cap_height(style) + h) * 0.5, number_width("", style), h), HudStyle.TEXT_DIM)
+
+
+static func number_width(text: String, style: Dictionary) -> float:
+	return text_width(text, style) if text != "" else roundf(float(style.size) * DASH_W)
 
 
 func _pill(r: Rect2, color: Color) -> void:

@@ -65,7 +65,10 @@ func test_erg_uses_file_ftp() -> void:
 
 
 func test_erg_without_ftp_uses_rider_ftp() -> void:
-	var w := ErgParser.parse(ERG.replace("FTP = 250\n", ""), "erg", 125)
+	# A Windows checkout gives this file CRLF line ends, and the header line must go either way.
+	var no_ftp := ERG.replace("\r", "").replace("FTP = 250\n", "")
+	assert_false("FTP" in no_ftp)
+	var w := ErgParser.parse(no_ftp, "erg", 125)
 	assert_true(w != null)
 	assert_near(w.segments[1].power_low, 2.0)
 
