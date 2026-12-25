@@ -14,6 +14,10 @@ const HEAD := 1.95               ## metres above the ground: just over a head
 
 const LISTED := 5
 const KITS: Array[Color] = [Color("c8452f"), Color("2f6fb0"), Color("d9a02b"), Color("3f8f5a"), Color("8a4f9e"), Color("d8d9dc"), Color("d06a9a"), Color("2f9a9a")]
+const MEN_HAIR: Array[String] = ["hair_short_a", "hair_messy", "hair_crop"]
+const WOMEN_HAIR: Array[String] = ["hair_ponytail", "hair_bob", "hair_braid"]
+const HAIR: Array[String] = ["#3a2a1e", "#16130f", "#8a5a2a"]
+const BOTTOMS: Array[String] = ["bottom_shorts", "bottom_cycling"]
 
 var list: GridContainer          ## name, gap; the ride screen places it
 var _rows: Array[Label] = []
@@ -82,8 +86,8 @@ func update(delta: float, distance: float) -> void:
 func _make(id: int, rider_name: String) -> Dictionary:
 	var r := Rider.new()
 	r.fat_bike = _scene.rider.fat_bike
+	r.look = stand_in(id)
 	_scene.rider.get_parent().add_child(r)
-	_dress(r, KITS[id % KITS.size()])
 	return {"rider": r, "tag": _outlined(_tags, rider_name, 600)}
 
 
@@ -95,16 +99,17 @@ static func _outlined(parent: Control, text: String, weight: int) -> Label:
 	return l
 
 
-## A jersey colour each, to tell riders apart until they have looks of their own.
-func _dress(r: Rider, kit: Color) -> void:
-	for n in r.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		for i in mi.get_surface_override_material_count():
-			var m := mi.get_surface_override_material(i) as ShaderMaterial
-			if m and m.get_shader_parameter("body_zones"):
-				var dark := kit.darkened(0.45)
-				m.set_shader_parameter("sleeve_light", Vector3(kit.r, kit.g, kit.b))
-				m.set_shader_parameter("sleeve_dark", Vector3(dark.r, dark.g, dark.b))
+## Someone for each rider until looks are sent: the same person for the same id.
+## Few skins, since each is some 22 MB of video memory.
+static func stand_in(id: int) -> Dictionary:
+	var woman := id % 2 == 1
+	var n := id / 2
+	var look := CharacterLook.default_look("female" if woman else "male")
+	look.skin = ["tan", "dark"][n % 2] if woman else ["fair", "brown"][n % 2]
+	look.parts.hair = {"id": (WOMEN_HAIR if woman else MEN_HAIR)[n % 3], "color": HAIR[(n + id) % HAIR.size()]}
+	look.parts.top.color = "#" + KITS[id % KITS.size()].to_html(false)
+	look.parts.bottom = {"id": BOTTOMS[n % BOTTOMS.size()], "color": "#22252c"}
+	return CharacterLook.sanitize(look)
 
 
 func _place(r: Rider, track: RiderTrack, lane: float) -> void:

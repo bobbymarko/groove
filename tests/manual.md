@@ -78,3 +78,9 @@ Status 2026-09-02: step 1 imported into COROS fine; Strava forwarding still bein
 ## Group rides (R52)
 
 Two computers, one running `tools/server.sh`: both add it on Home's Together and start any workout. Each sees the other's rider move smoothly, with the right name and gap. Pause one: the other sees them stop. Stop the server for ten seconds and start it again: both reconnect by themselves. macOS asks once to allow finding devices on the local network.
+
+## Character (R54)
+
+1. Home → your button (top right) → Character. Change something in every category; turn and zoom with the mouse.
+2. Done, quit, open again: the look is kept.
+3. Look: Smooth, start a ride: that rider, on that bike.

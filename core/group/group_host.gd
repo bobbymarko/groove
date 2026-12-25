@@ -106,7 +106,7 @@ func _obey(what: String, who: String) -> String:
 ## From the second run: hand a command over and wait for the answer.
 static func ask(args: PackedStringArray, folder: String) -> String:
 	if args[0] != "list" and args.size() < 2:
-		return "Who? For example: %s Jack" % args[0]
+		return "Who? For example: %s Sam" % args[0]
 	var box := folder.path_join("commands")
 	if not DirAccess.dir_exists_absolute(box):
 		return "The server isn't running"

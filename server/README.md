@@ -62,9 +62,9 @@ If the domain has an IPv6 (AAAA) record, the web server must listen on IPv6 too 
 
 ```bash
 ./groove-server list
-./groove-server kick Jack
-./groove-server ban Jack
-./groove-server unban Jack
+./groove-server kick Sam
+./groove-server ban Sam
+./groove-server unban Sam
 ```
 
 With Docker, put `docker exec groove-server` in front and leave out the `./`. With systemd, put `sudo -u groove /opt/groove-server/` in front.

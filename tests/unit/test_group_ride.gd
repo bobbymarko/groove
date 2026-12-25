@@ -17,7 +17,7 @@ func test_nonsense_states_are_refused() -> void:
 
 
 func test_names_are_cleaned() -> void:
-	assert_true(GroupProtocol.clean_name("  Jack\n\t ") == "Jack")
+	assert_true(GroupProtocol.clean_name("  Sam\n\t ") == "Sam")
 	assert_true(GroupProtocol.clean_name("") == "Rider")
 	assert_true(GroupProtocol.clean_name("x".repeat(500)).length() == GroupProtocol.MAX_NAME)
 
@@ -92,12 +92,12 @@ func test_two_riders_meet() -> void:
 	var c: Node = Client.new()
 	a.join(url, "Bob")
 	assert_true(_until([s, a], func() -> bool: return a.joined()), "first rider joins")
-	b.join(url, "Jack")
+	b.join(url, "Sam")
 	assert_true(_until([s, a, b], func() -> bool: return a.riders.size() == 1 and b.riders.size() == 1), "they know of each other")
-	assert_true(b.scene == "autumn" and b.riders.values()[0].name == "Bob" and a.riders.values()[0].name == "Jack")
+	assert_true(b.scene == "autumn" and b.riders.values()[0].name == "Bob" and a.riders.values()[0].name == "Sam")
 	assert_true(b.start_distance(20.0) == 20.0)
 	a.report(3000.0, 7.0, 90.0, true)
-	assert_true(_until([s, a, b], func() -> bool: return b.riders.values()[0].track.fresh), "Jack sees Bob ride")
+	assert_true(_until([s, a, b], func() -> bool: return b.riders.values()[0].track.fresh), "Sam sees Bob ride")
 	assert_true(absf(b.start_distance(20.0) - 3000.0) < 20.0, "a late rider starts beside the others")
 	a.stop_riding()
 	assert_true(_until([s, a, b], func() -> bool: return not b.riders.values()[0].track.fresh), "off the bike, off the trail")
@@ -130,33 +130,33 @@ func test_password_kick_and_ban() -> void:
 	var s := h.server
 	var url := "ws://127.0.0.1:18799"
 	var a: Node = Client.new()
-	a.join(url, "Jack", "", "jacks-secret")
+	a.join(url, "Sam", "", "sams-secret")
 	assert_true(_until([s, a], func() -> bool: return a.wants_password), "no password, no entry")
-	a.join(url, "Jack", "wrong", "jacks-secret")
+	a.join(url, "Sam", "wrong", "sams-secret")
 	assert_true(_until([s, a], func() -> bool: return a.wants_password), "nor a wrong one")
 	assert_true(s.riders() == 0)
-	a.join(url, "Jack", "pedal", "jacks-secret")
+	a.join(url, "Sam", "pedal", "sams-secret")
 	assert_true(_until([s, a], func() -> bool: return a.joined()) and a.title == "Club", "the right one gets in")
-	assert_true(h._obey("list", "") == "1 of 50 riders: Jack", h._obey("list", ""))
+	assert_true(h._obey("list", "") == "1 of 50 riders: Sam", h._obey("list", ""))
 	assert_true(h._obey("kick", "nobody").begins_with("Nobody"))
-	h._obey("kick", "jack")
+	h._obey("kick", "sam")
 	assert_true(_until([s, a], func() -> bool: return a.problem == "You were removed from that ride"), "kicked, and does not come straight back")
-	a.join(url, "Jack", "pedal", "jacks-secret")
+	a.join(url, "Sam", "pedal", "sams-secret")
 	assert_true(_until([s, a], func() -> bool: return a.joined()), "a kick is not a ban")
-	h._obey("ban", "Jack")
+	h._obey("ban", "Sam")
 	assert_true(_until([s, a], func() -> bool: return a.problem == "You can't join that server"), "banned")
 	s.stop()
 	var again := GroupHost.new()
 	assert_true(again.start(["port=18798", "address=127.0.0.1"], d) == "")
-	a.join("ws://127.0.0.1:18798", "Someone else", "", "jacks-secret")
+	a.join("ws://127.0.0.1:18798", "Someone else", "", "sams-secret")
 	assert_true(_until([again.server, a], func() -> bool: return a.joined()), "the key differs from server to server")
 	again.server.stop()
 	var same := GroupHost.new()
 	assert_true(same.start(["port=18799", "address=127.0.0.1"], d) == "")
-	a.join(url, "Someone else", "", "jacks-secret")
+	a.join(url, "Someone else", "", "sams-secret")
 	assert_true(_until([same.server, a], func() -> bool: return a.problem == "You can't join that server"), "a new name and a restart do not lift a ban")
-	same._obey("unban", "Jack")
-	a.join(url, "Jack", "", "jacks-secret")
+	same._obey("unban", "Sam")
+	a.join(url, "Sam", "", "sams-secret")
 	assert_true(_until([same.server, a], func() -> bool: return a.joined()), "unbanned")
 	same.server.stop()
 	for n in [a, h, again, same]:
@@ -184,17 +184,17 @@ func test_peek_without_joining() -> void:
 	assert_true(s.listen(0, "127.0.0.1") == OK)
 	var url := "ws://127.0.0.1:%d" % s.port()
 	var a: Node = Client.new()
-	a.join(url, "Jack")
+	a.join(url, "Sam")
 	assert_true(_until([s, a], func() -> bool: return a.joined()))
 	a.report(100.0, 7.0, 90.0, true)
 	var riding := func() -> bool: return s.about().riders[0].riding
-	assert_true(_until([s, a], riding), "the server knows Jack is on the trail")
+	assert_true(_until([s, a], riding), "the server knows Sam is on the trail")
 	var p := ServerPeek.new()
 	p.addresses = [url]
 	assert_true(_until([s, a, p], func() -> bool: return p.answers.has(url)), "it answers")
 	var got: Dictionary = p.answers[url]
 	assert_true(got.up and got.title == "Club" and got.scene == "coast" and not got.locked, str(got))
-	assert_true(got.riders.size() == 1 and got.riders[0].name == "Jack" and got.riders[0].riding, str(got))
+	assert_true(got.riders.size() == 1 and got.riders[0].name == "Sam" and got.riders[0].riding, str(got))
 	assert_true(s.riders() == 1 and a.riders.is_empty(), "asking is not joining")
 	s.password = "pedal"
 	p.answers.clear()
@@ -214,3 +214,13 @@ func test_peek_survives_nonsense() -> void:
 	var r := ServerPeek._read({"riders": [1, "x", {"name": 5, "riding": "yes"}], "title": 7, "scene": null, "locked": 1})
 	assert_true(r.riders.size() == 1 and not r.riders[0].riding and not r.locked, str(r))
 	assert_true(ServerPeek._read({"riders": "all"}).riders.is_empty())
+
+
+func test_stand_ins_are_told_apart() -> void:
+	var tops := {}
+	for id in 8:
+		var look := OtherRiders.stand_in(id)
+		assert_eq(look, OtherRiders.stand_in(id), "the same person every time")
+		assert_eq(look.parts.hair.id, CharacterLook.sanitize(look).parts.hair.id)
+		tops[look.parts.top.color] = true
+	assert_eq(tops.size(), 8, "a jersey colour each")

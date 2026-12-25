@@ -29,7 +29,7 @@ A Linux x86_64 zip is there when a release has one: unzip and run `./Groove.x86_
 - Records rides to FIT with power, cadence, heart rate and speed; summary with NP, IF, TSS, kcal and pizza slices; sharing to intervals.icu and Strava with a confirmation step; screenshots saved for manual posting.
 
 ## Mods
-Jack (therealfrog) maintains a mod loader for Groove: [groove-modloader](https://github.com/therealfrog/groove-modloader). It adds custom bikes, mounts (a horse, for one) and splash screens, packed as `.zip` mods, with installers for Windows, Mac and Linux.
+therealfrog maintains a mod loader for Groove: [groove-modloader](https://github.com/therealfrog/groove-modloader). It adds custom bikes, mounts (a horse, for one) and splash screens, packed as `.zip` mods, with installers for Windows, Mac and Linux.
 
 ## Running it
 Requirements: macOS with Godot 4.7.2, a Rust toolchain for the Bluetooth extension, and a Bluetooth smart trainer for real rides (a simulator is built in).

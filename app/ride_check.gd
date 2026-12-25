@@ -164,6 +164,8 @@ func _tabs(home: Node) -> bool:
 		_fail("the rider's menu did not open Settings")
 		return false
 	home._side.close()
+	if not await _character(home):
+		return false
 	home._content._who.pressed.emit()
 	await _click_menu(home, "Solo")
 	home._content._place.pressed.emit()
@@ -176,6 +178,33 @@ func _tabs(home: Node) -> bool:
 	await _frames(60)
 	if home.get_node_or_null("ScenePicker") != null:
 		_fail("Choose did not come back to Today")
+		return false
+	return true
+
+
+## The Character screen: every category, look and both views, then Done.
+func _character(home: Node) -> bool:
+	home._open_you()
+	await _click_menu(home, "Character")
+	await _frames(20)
+	var ed := home.get_node_or_null("CharacterEditor") as CharacterEditor
+	if ed == null:
+		_fail("the rider's menu did not open Character")
+		return false
+	var before: Dictionary = App.character.duplicate(true)
+	for i in CharacterEditor.PRESETS.size():
+		ed.apply_preset(i)
+		await _frames(5)
+	for v: String in ed._view_buttons:
+		(ed._view_buttons[v] as Button).pressed.emit()
+		await _frames(20)
+	ed.undo()
+	await _frames(5)
+	ed.close()
+	App.character = before
+	await _frames(20)
+	if home.get_node_or_null("CharacterEditor") != null:
+		_fail("the Character screen did not close")
 		return false
 	return true
 
