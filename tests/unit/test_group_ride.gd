@@ -175,3 +175,42 @@ func test_options() -> void:
 	assert_true(o.scene == "autumn" and o.max == "8", str(o))
 	for id in GroupHost.SCENES:
 		assert_true(ScenePreset.PRESETS.has(id), id)
+
+
+func test_peek_without_joining() -> void:
+	var s := GroupServer.new()
+	s.scene = "coast"
+	s.title = "Club"
+	assert_true(s.listen(0, "127.0.0.1") == OK)
+	var url := "ws://127.0.0.1:%d" % s.port()
+	var a: Node = Client.new()
+	a.join(url, "Jack")
+	assert_true(_until([s, a], func() -> bool: return a.joined()))
+	a.report(100.0, 7.0, 90.0, true)
+	var riding := func() -> bool: return s.about().riders[0].riding
+	assert_true(_until([s, a], riding), "the server knows Jack is on the trail")
+	var p := ServerPeek.new()
+	p.addresses = [url]
+	assert_true(_until([s, a, p], func() -> bool: return p.answers.has(url)), "it answers")
+	var got: Dictionary = p.answers[url]
+	assert_true(got.up and got.title == "Club" and got.scene == "coast" and not got.locked, str(got))
+	assert_true(got.riders.size() == 1 and got.riders[0].name == "Jack" and got.riders[0].riding, str(got))
+	assert_true(s.riders() == 1 and a.riders.is_empty(), "asking is not joining")
+	s.password = "pedal"
+	p.answers.clear()
+	p._clock = INF
+	assert_true(_until([s, a, p], func() -> bool: return p.answers.has(url)))
+	assert_true(p.answers[url].locked and p.answers[url].riders[0].name == "", "behind a password, how many but not who")
+	a.leave()
+	s.stop()
+	p.answers.clear()
+	p._clock = INF
+	assert_true(_until([p], func() -> bool: return p.answers.has(url)) and not p.answers[url].up, "a server that is off says nothing")
+	for n in [a, p, s]:
+		n.free()
+
+
+func test_peek_survives_nonsense() -> void:
+	var r := ServerPeek._read({"riders": [1, "x", {"name": 5, "riding": "yes"}], "title": 7, "scene": null, "locked": 1})
+	assert_true(r.riders.size() == 1 and not r.riders[0].riding and not r.locked, str(r))
+	assert_true(ServerPeek._read({"riders": "all"}).riders.is_empty())

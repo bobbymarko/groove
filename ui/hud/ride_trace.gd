@@ -10,6 +10,7 @@ const HR_MAX := 190.0
 var ftp := 200
 var show_hr := true
 var show_background := true       ## false: drawn straight on its pane (the summary)
+var soft := false                ## Home's cards: a light fill under a bright edge, like the groove
 var _power: PackedFloat32Array = []
 var _hr: PackedFloat32Array = []
 
@@ -35,6 +36,7 @@ func _draw() -> void:
 	var peak := maxf(1.5, _max(_power) / ftp * 1.05)
 	var buckets := mini(int(r.size.x), n)
 	var bw := r.size.x / buckets
+	var last_y := -1.0
 	for b in buckets:
 		var i0 := int(float(b) / buckets * n)
 		var i1 := maxi(int(float(b + 1) / buckets * n), i0 + 1)
@@ -44,9 +46,20 @@ func _draw() -> void:
 		var frac := (sum / (i1 - i0)) / ftp
 		var h := clampf(frac / peak, 0.0, 1.0) * r.size.y
 		var col := WorkoutColors.for_fraction(frac)
+		if soft:
+			var x := b * bw
+			var y := r.size.y - h
+			draw_polygon(PackedVector2Array([Vector2(x, y), Vector2(x + bw, y), Vector2(x + bw, r.size.y), Vector2(x, r.size.y)]),
+				PackedColorArray([Color(col, 0.42), Color(col, 0.42), Color(col, 0.05), Color(col, 0.05)]))
+			if last_y >= 0.0 and absf(last_y - y) > 1.0:
+				draw_line(Vector2(x, last_y), Vector2(x, y), col, 2.5)
+			draw_line(Vector2(x, y), Vector2(x + bw, y), col, 2.5)
+			last_y = y
+			continue
 		draw_rect(Rect2(b * bw, r.size.y - h, maxf(bw - (1.0 if bw > 2.0 else 0.0), 1.0), h), col)
 	var ftp_y := r.size.y - (1.0 / peak) * r.size.y
-	draw_line(Vector2(0, ftp_y), Vector2(r.size.x, ftp_y), Color(1, 1, 1, 0.3), 1.0)
+	if not soft:
+		draw_line(Vector2(0, ftp_y), Vector2(r.size.x, ftp_y), Color(1, 1, 1, 0.3), 1.0)
 	if show_hr:
 		var pts := PackedVector2Array()
 		var step := maxi(1, n / maxi(int(r.size.x), 1))

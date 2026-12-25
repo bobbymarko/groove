@@ -1,58 +1,6 @@
 class_name RidesPanel
 extends RefCounted
-## Recent rides inside a side sheet: a list with a trace thumbnail per ride,
-## and a detail view that replaces it in place (back arrow returns to the list).
-
-
-static func open_in(sheet: SideSheet, animate: bool) -> void:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	sheet.header(v, "Recent rides", Callable(), "Open rides folder", func() -> void: OS.shell_open(RideRecorder.rides_dir_abs()))
-	var entries := App.list_rides()
-	if entries.is_empty():
-		HudStyle.label(v, "No rides yet.", 15, 500, HudStyle.TEXT_DIM)
-	else:
-		var scroll := ScrollContainer.new()
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		v.add_child(scroll)
-		var list := VBoxContainer.new()
-		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		list.add_theme_constant_override("separation", 6)
-		scroll.add_child(list)
-		for r in entries:
-			_row(list, r, sheet)
-	if animate:
-		sheet.show_content(v)
-	else:
-		sheet.replace_content(v)
-
-
-static func _row(list: Control, r: Dictionary, sheet: SideSheet) -> void:
-	var row := HudStyle.panel(list, HudStyle.PANEL_ROW, 8, 10)
-	row.mouse_filter = Control.MOUSE_FILTER_STOP
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	row.add_child(h)
-	var trace := RideTrace.new()
-	trace.custom_minimum_size = Vector2(120, 44)
-	trace.show_hr = false
-	trace.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	trace.set_samples(r.trace, int(r.meta.get("ftp", App.ftp)))
-	h.add_child(trace)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(left)
-	var name_l := HudStyle.label(left, str(r.meta.get("workout", "Ride")), 16, 700)
-	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	HudStyle.label(left, _when(r) + ("" if r.finished else "      unfinished"), 12, 500, HudStyle.TEXT_DIM)
-	var mins := HudStyle.label(h, "%d min" % (int(r.samples) / 60), 18, 900)
-	mins.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			open_ride(sheet, r))
-	HudStyle.hover_item(row)
+## One past ride in a side sheet, opened from Home's History.
 
 
 static func _when(r: Dictionary) -> String:
@@ -63,7 +11,7 @@ static func _when(r: Dictionary) -> String:
 static func open_ride(sheet: SideSheet, r: Dictionary) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	sheet.header(v, str(r.meta.get("workout", "Ride")), func() -> void: open_in(sheet, false))
+	sheet.header(v, str(r.meta.get("workout", "Ride")))
 	var ftp := int(r.meta.get("ftp", App.ftp))
 	var m := RideMetrics.compute(r.trace, ftp)
 	var state := "Completed" if r.completed else ("Ended early" if r.finished else "Unfinished")
@@ -122,7 +70,7 @@ static func open_ride(sheet: SideSheet, r: Dictionary) -> void:
 	bar.add_theme_constant_override("separation", 8)
 	v.add_child(bar)
 	HudStyle.button(bar, HudStyle.file_manager_label(), 13, func() -> void: OS.shell_show_in_file_manager(ProjectSettings.globalize_path(fit)))
-	sheet.replace_content(v)
+	sheet.show_content(v)
 
 
 ## Per connected service: its upload state, or a checkbox if it has not been

@@ -94,6 +94,9 @@ func _read(p: Dictionary, delta: float) -> void:
 			"hello":
 				if p.id == 0 and is_inf(p.refuse_at):
 					_welcome(p, m)
+			"peek":
+				if p.id == 0 and is_inf(p.refuse_at):
+					_say(p, about())     # they hang up: closing here could lose the answer
 			"stop":
 				p.state = PackedByteArray()
 
@@ -125,6 +128,15 @@ func _welcome(p: Dictionary, m: Dictionary) -> void:
 			_say(o, {"t": "join", "id": p.id, "name": p.name})
 	if log_joins:
 		print("%s joined, %d riding" % [p.name, riders()])
+
+
+## What anyone may know without joining. Behind a password, how many but not who.
+func about() -> Dictionary:
+	var here: Array[Dictionary] = []
+	for p in _peers:
+		if p.id > 0:
+			here.append({"name": p.name if password == "" else "", "riding": not p.state.is_empty()})
+	return {"t": "peek", "title": title, "scene": scene, "locked": password != "", "riders": here}
 
 
 func _free_id() -> int:

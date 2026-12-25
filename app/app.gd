@@ -26,6 +26,8 @@ var last_ride_journal := ""
 var prompt_upload := false   # the summary screen asks about sharing the ride just finished
 var group_server := ""       ## the last group ride server joined (R52), as typed
 var group_name := ""         ## what others see there
+var group_servers: Array = []   ## servers on Home's Together: {address, title, scene}, in the order added
+var group_stay := false      ## still in the group when Groove was last open: join again
 var guide_seen := false      # the How to ride guide opened by itself once, on a first start
 var dry_run := false         # tooling: ride without recording, screenshots or uploads
 ## Route rides (R41): the route being ridden (null for an ordinary workout ride),
@@ -80,6 +82,7 @@ var _windowed_mode := Window.MODE_MAXIMIZED   ## what the window was before full
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(USER_WORKOUTS_DIR))
 	if OS.get_cmdline_user_args().has("ridecheck"):   # loaded by path: App compiles before the screens it drives
+		dry_run = true            # before Home opens: it must not join or save anything
 		add_child(load("res://app/ride_check.gd").new())
 	for row in TUNING_SPEC:
 		scene_tuning[row[0]] = float(row[5])
@@ -90,6 +93,14 @@ func _ready() -> void:
 		auto_pause = bool(_cfg.get_value("rider", "auto_pause", auto_pause))
 		group_server = str(_cfg.get_value("group", "server", group_server))
 		group_name = str(_cfg.get_value("group", "name", group_name))
+		group_stay = bool(_cfg.get_value("group", "stay", false))
+		var saved: Variant = _cfg.get_value("group", "servers") if _cfg.has_section_key("group", "servers") else null
+		if saved is Array:
+			for s in saved:
+				if s is Dictionary and str(s.get("address", "")) != "":
+					group_servers.append({"address": str(s.address), "title": str(s.get("title", "")), "scene": str(s.get("scene", ""))})
+		elif group_server != "":       # from when there was only the last one
+			group_servers.append({"address": group_server, "title": "", "scene": ""})
 		guide_seen = bool(_cfg.get_value("app", "guide_seen", guide_seen))
 		route_difficulty = float(_cfg.get_value("rider", "route_difficulty", route_difficulty))
 		look_mode = str(_cfg.get_value("scene", "look_mode", look_mode))
@@ -133,6 +144,7 @@ func _ready() -> void:
 		for path in RouteLibrary.list():
 			if not RouteLibrary.has_scenery(path) or not RouteElevation.has_dem(path):
 				look_up_route(path)
+	Group.changed.connect(_on_group_changed)
 	Sync.configure_intervals.call_deferred(get_secret("intervals_api_key"))
 	Sync.configure_strava.call_deferred(get_secret("strava_client_id"), get_secret("strava_client_secret"))
 	# Dev launch option: `-- summary=latest` (or a journal path) opens that ride's summary.
@@ -159,14 +171,79 @@ func set_secret(name: String, value: String) -> void:
 	_secrets.save_encrypted_pass(SECRETS_PATH, _install_key())
 
 
-## The last group ride password that was typed (R52).
-func group_password() -> String:
-	return get_secret("group_password")
+## The password typed for a group ride server (R52).
+func group_password(address: String) -> String:
+	var known: Variant = _secrets.get_value("secrets", "group_passwords", {})
+	if known is Dictionary and known.has(address):
+		return str(known[address])
+	return get_secret("group_password") if address == group_server else ""   # from when only the last was kept
 
 
-func save_group_password(value: String) -> void:
-	if not dry_run and value != group_password():
-		set_secret("group_password", value)
+func save_group_password(address: String, value: String) -> void:
+	if dry_run or value == group_password(address):
+		return
+	var known: Variant = _secrets.get_value("secrets", "group_passwords", {})
+	var all: Dictionary = (known as Dictionary).duplicate() if known is Dictionary else {}
+	all[address] = value
+	_secrets.set_value("secrets", "group_passwords", all)
+	_secrets.save_encrypted_pass(SECRETS_PATH, _install_key())
+
+
+## Join a server and keep it on Home's Together; it is joined again next time
+## Groove opens, until the rider goes back to Solo.
+func join_group(address: String, password := "") -> void:
+	address = address.strip_edges()
+	group_server = address
+	save_group_password(address, password)
+	save_settings()
+	Group.join(address, group_name, password, group_secret())
+
+
+func leave_group() -> void:
+	group_stay = false
+	save_settings()
+	Group.leave()
+
+
+func group_entry(address: String) -> Dictionary:
+	for s in group_servers:
+		if s.address == address:
+			return s
+	return {}
+
+
+## What a server says of itself, kept so its card is right before it answers.
+func note_group_server(address: String, title: String, scene: String, add := false) -> void:
+	var s := group_entry(address)
+	if s.is_empty():
+		if not add:
+			return
+		s = {"address": address}
+		group_servers.append(s)
+	elif s.title == title and s.scene == scene:
+		return
+	s.title = title
+	s.scene = scene
+	save_settings()
+
+
+func forget_group_server(address: String) -> void:
+	if Group.address == address and Group.state != Group.State.OFF:
+		leave_group()
+	group_servers = group_servers.filter(func(s: Dictionary) -> bool: return s.address != address)
+	save_settings()
+
+
+func _on_group_changed() -> void:
+	if Group.state == Group.State.OFF and group_stay and Group.refused:
+		group_stay = false            # sent away: don't come knocking again
+		save_settings()
+	if Group.state != Group.State.JOINED:
+		return
+	if not group_stay:
+		group_stay = true
+		save_settings()
+	note_group_server(Group.address, Group.title, Group.scene, true)
 
 
 ## This install's own random value for group rides; it never leaves the
@@ -203,13 +280,19 @@ func list_rides() -> Array[Dictionary]:
 	for f in files:
 		if not f.ends_with(".jsonl"):
 			continue
-		var path := RideRecorder.RIDES_DIR.path_join(f)
-		var j := RideRecorder.load_journal(path)
-		if j.is_empty() or j.samples.is_empty():
-			continue
-		out.append({"journal": path, "fit": path.get_basename() + ".fit", "meta": j.meta, "samples": j.samples.size(),
-			"trace": j.samples, "completed": bool(j.get("end", {}).get("completed", false)), "finished": j.has("end")})
+		var r := load_ride(RideRecorder.RIDES_DIR.path_join(f))
+		if not r.is_empty():
+			out.append(r)
 	return out
+
+
+## One of them, or {} when there is nothing in it.
+func load_ride(path: String) -> Dictionary:
+	var j := RideRecorder.load_journal(path)
+	if j.is_empty() or j.samples.is_empty():
+		return {}
+	return {"journal": path, "fit": path.get_basename() + ".fit", "meta": j.meta, "samples": j.samples.size(),
+		"trace": j.samples, "completed": bool(j.get("end", {}).get("completed", false)), "finished": j.has("end")}
 
 
 func save_settings() -> void:
@@ -222,6 +305,8 @@ func save_settings() -> void:
 	_cfg.set_value("app", "guide_seen", guide_seen)
 	_cfg.set_value("group", "server", group_server)
 	_cfg.set_value("group", "name", group_name)
+	_cfg.set_value("group", "servers", group_servers)
+	_cfg.set_value("group", "stay", group_stay)
 	_cfg.set_value("rider", "route_difficulty", route_difficulty)
 	_cfg.set_value("scene", "look_mode", look_mode)
 	_cfg.set_value("scene", "real_default", true)

@@ -2,7 +2,7 @@
 
 Like Minecraft: one official server, and a small one anyone can run themselves. Social riding, not racing: the server believes what each rider's app says.
 
-1. **Ride together** (R52, built): riders on one server see each other in shared scenery.
+1. **Ride together** (R52, built): riders on one server see each other in shared scenery. Home's Together tab (R53) keeps the servers and shows who is on them.
 2. **Host your own** (built): a small Linux download, with or without Docker, with a server name, password, rider limit, kick and ban.
 3. **Group rides**: a shared start time, and "stay together" for different fitness levels.
 4. **Public server list**: servers can choose to be listed. The only central piece; joining by address works without it.

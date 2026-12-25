@@ -14,7 +14,7 @@ const DIM := Color(0, 0, 0, 0.3)
 
 ## Each bit: what the coach says, the sheet it shows ("devices" or "settings"; none
 ## when left out, so Back always finds the right one), and what it points at:
-##   "home:<button>"   a button on Home's header
+##   "you"             the rider's button on Home (Settings, How to ride)
 ##   "sheet:<button>"  a button in the open sheet ("|" between words it changes to)
 ##   "list"            the Devices list
 ##   "setting:<row>"   a Settings row, by its caption
@@ -38,8 +38,8 @@ const STEPS: Array[Dictionary] = [
 		"point": "library"},
 	{"say": "The workout starts when you pedal and pauses when you stop. With ERG on, the trainer holds the watts for you."},
 	{"say": "While you ride, Space pauses, Up and Down make it harder or easier, and Esc ends the ride."},
-	{"say": "That's it. How to ride shows this again.",
-		"point": "home:How to ride"},
+	{"say": "That's it. How to ride, in here, shows this again.",
+		"point": "you"},
 ]
 
 var home: Control
@@ -195,7 +195,7 @@ func _find(point: String) -> Control:
 	var kind := point.get_slice(":", 0)
 	var what := point.get_slice(":", 1)
 	match kind:
-		"home": return find_button(home, what)
+		"you": return home.call("guide_you") as Control
 		"sheet": return find_button(_side(), what)
 		"list": return find_list(_panel(DevicesPanel))
 		"setting":

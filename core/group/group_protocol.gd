@@ -1,7 +1,8 @@
 class_name GroupProtocol
 extends RefCounted
 ## What riders and a group ride server say to each other (R52), over a WebSocket.
-## Text messages (JSON) are rare: hello, welcome, join, leave, stop, refuse.
+## Text messages (JSON) are rare: hello, welcome, join, leave, stop, refuse, and
+## peek: who is there, asked without joining (ServerPeek).
 ## Binary ones carry where riders are, UPDATE_HZ times a second.
 ## Only a name, position, speed and cadence are ever sent: no heart rate, power,
 ## weight or places.

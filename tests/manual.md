@@ -15,7 +15,7 @@ Run these on real hardware at the end of any milestone that touches the device l
 
 Needs the KICKR CORE and a Bluetooth heart-rate strap.
 
-1. `tools/run-dev.sh`. On Home, press "Devices…". Press Scan. Turn the pedals and put the strap on.
+1. `tools/run-dev.sh`. On Home, click the trainer's name (or "Connect trainer"). Press Scan. Turn the pedals and put the strap on.
 2. Select the trainer, press "Connect selected". Card shows "Connected" and live watts within a few seconds.
 3. Select the strap, connect. Card shows "Connected" and live bpm.
 4. Home shows both devices and the button reads "Ride". Start the workout. Target power is felt in the pedals,
@@ -46,9 +46,9 @@ Status 2026-09-02: step 1 imported into COROS fine; Strava forwarding still bein
 ## Planned workouts from intervals.icu
 
 1. Settings → intervals.icu key set and green. Add a bike workout to today's date on the intervals.icu calendar and one a few days out.
-2. Reopen the home screen (or wait five minutes and revisit). Expect a highlighted **Today** section with the workout card, a day-named section for the later one, then **Library**.
-3. Click a planned card: the side sheet shows the plan and **Ride** starts it like a library workout.
-4. Disconnect the network and revisit home: cached cards stay, a status line reports the failed refresh.
+2. Reopen the home screen (or wait five minutes and revisit). Expect it large on **Today**, and the later one under its day on the right.
+3. Click the later one: it takes the front. **Details** shows its plan; **Ride** starts it.
+4. Disconnect the network and revisit home: the plan stays, a line on the right reports the failed refresh.
 
 ## Recorded values (regression for the 2026-09-04 zero-ride bug)
 
@@ -71,10 +71,10 @@ Status 2026-09-02: step 1 imported into COROS fine; Strava forwarding still bein
 ## Updates (R36)
 
 1. Settings → About shows the running version; Check now reports "Up to date" against GitHub.
-2. Launch the release build with `--args -- version=0.0.1`: the home footer shows "Update to <latest>"; the sheet shows the release notes and Download and install.
+2. Launch the release build with `--args -- version=0.0.1`: the rider's button on Home has a dot and its menu "Update to <latest>"; the sheet shows the release notes and Download and install.
 3. macOS: Download and install. Expect: progress to 100 %, "Verifying", "Unpacking", "Installing", the app relaunches as the new version, and `Groove.previous.app` beside it disappears on that launch. A copy in `~/Downloads` that macOS translocated is refused with "Move Groove to Applications first".
 4. Windows: the sheet offers Download from GitHub and opens the release page.
 
 ## Group rides (R52)
 
-Two computers, one running `tools/server.sh`: both join it in Ride together and start any workout. Each sees the other's rider move smoothly, with the right name and gap. Pause one: the other sees them stop. Stop the server for ten seconds and start it again: both reconnect by themselves. macOS asks once to allow finding devices on the local network.
+Two computers, one running `tools/server.sh`: both add it on Home's Together and start any workout. Each sees the other's rider move smoothly, with the right name and gap. Pause one: the other sees them stop. Stop the server for ten seconds and start it again: both reconnect by themselves. macOS asks once to allow finding devices on the local network.

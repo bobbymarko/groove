@@ -13,10 +13,12 @@ const CONNECT_SECONDS := 10.0
 var state := State.OFF
 var problem := ""                ## why joining failed, for the sheet
 var title := ""                  ## the server's name
+var refused := false             ## the server said no (rather than not answering)
 var wants_password := false      ## the last try was refused for want of the right one
 var scene := ""                  ## the server's scenery, everyone's world
 var riders := {}                 ## id -> {name, track}
 var id := 0
+var address := ""                ## the server as typed, joined or being joined
 
 var _ws: WebSocketPeer
 var _url := ""
@@ -31,11 +33,13 @@ var _me := PackedByteArray()     ## our latest state; empty when not on a ride
 
 ## secret: this install's own, never sent; the server gets a key made from it
 ## that only it ever sees, to tell a banned rider by.
-func join(address: String, rider_name: String, password := "", secret := "") -> void:
+func join(server: String, rider_name: String, password := "", secret := "") -> void:
 	leave()
 	wants_password = false
+	refused = false
 	_password = password
 	_name = GroupProtocol.clean_name(rider_name)
+	address = server.strip_edges()
 	_url = GroupProtocol.url_for(address)
 	if _url == "":
 		problem = "That address doesn't work"
@@ -57,6 +61,11 @@ func leave() -> void:
 	_me = PackedByteArray()
 	id = 0
 	changed.emit()
+
+
+## Others out on the trail, not just in the menus.
+func riding() -> int:
+	return riders.values().filter(func(r: Dictionary) -> bool: return r.track.fresh).size()
 
 
 func joined() -> bool:
@@ -218,5 +227,6 @@ func _refused(why: String) -> void:
 
 func _give_up(why: String) -> void:
 	leave()
+	refused = true
 	problem = why
 	changed.emit()

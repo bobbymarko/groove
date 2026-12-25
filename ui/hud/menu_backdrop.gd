@@ -18,7 +18,16 @@ const CARDS := [
 	{"preset": "birchwood", "hour": 8.2, "animal": "fox", "back": 8.0, "at": 1100.0},
 	{"preset": "winter", "hour": 15.6, "animal": "deer", "back": 12.0, "at": 1500.0},
 ]
+## Sceneries with no animal to show, for when the rider's place is one of them.
+const PLACES := {
+	"desert": {"preset": "desert", "hour": 17.2, "animal": "", "back": 12.0, "at": 600.0},
+	"coast": {"preset": "coast", "hour": 17.6, "animal": "", "back": 12.0, "at": 900.0},
+	"dunes": {"preset": "dunes", "hour": 16.8, "animal": "", "back": 12.0, "at": 600.0},
+	"tropical": {"preset": "tropical", "hour": 9.5, "animal": "", "back": 12.0, "at": 600.0},
+	"apocalypse": {"preset": "apocalypse", "hour": 16.0, "animal": "", "back": 12.0, "at": 600.0},
+}
 const WASH := 0.5
+const SWAP := 0.35            ## s: to dark before another place is built
 const OPEN := 1.4             ## s: the picture comes up out of the dark
 const PIVOT := 6.5            ## s: the camera turns and drifts into its view
 const REVEAL_AT := 2.6        ## s after the picture starts: the menus come in
@@ -35,7 +44,10 @@ static var force_at := -1.0   ## tooling: from here along the trail
 
 var wash := WASH              ## how much ink lies over the world once the menus are up (set before it enters the tree)
 var intro := true             ## false: no pivot, the picture just fades up (the summary)
+var place := ""               ## the scenery to show; "" for any of the shots
 var scene: RideScene
+var _still: TextureRect       ## what hold() left
+var _token := 0               ## the latest place asked for
 var _ink: ColorRect
 var _cover: ColorRect
 var _card: Dictionary
@@ -72,8 +84,48 @@ func _ready() -> void:
 	_build_world.call_deferred()
 
 
+## Another place: dark, then up out of it again as on arriving. Nothing to do
+## when it is already there and live.
+func show_place(id: String) -> void:
+	if id == place and scene != null:
+		return
+	place = id
+	_token += 1
+	var token := _token
+	if _clock < 0.0 and scene == null and _still == null:
+		return                       # not built yet: _build_world will find the new place
+	set_process(false)
+	var t := create_tween()
+	t.tween_property(_cover, "modulate:a", 1.0, SWAP)
+	await t.finished
+	if token != _token:
+		return
+	if scene:
+		scene.queue_free()
+		scene = null
+	if _still:
+		_still.queue_free()
+		_still = null
+	# As in ScenePicker: the old world's shared settings are free a frame after it goes.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if token != _token or not is_inside_tree():
+		return
+	_clock = -1.0
+	_waited = 0.0
+	_build_world()
+	set_process(true)
+
+
+static func card_for(id: String) -> Dictionary:
+	for c: Dictionary in CARDS:
+		if c.preset == id:
+			return c
+	return PLACES.get(id, CARDS[0])
+
+
 func _build_world() -> void:
-	_card = CARDS[force_card if force_card >= 0 else randi() % CARDS.size()]
+	_card = CARDS[force_card] if force_card >= 0 else (card_for(place) if place != "" else CARDS[randi() % CARDS.size()])
 	scene = RideScene.new()
 	scene.ambient = true
 	scene.look_override = "real"
@@ -81,7 +133,8 @@ func _build_world() -> void:
 	scene.hour_override = float(_card.hour)
 	scene.rain_override = 0.0
 	scene.distance = force_at if force_at >= 0.0 else float(_card.at)   # (the animals are placed the same way every time: Wildlife.reseed)
-	scene.debug_animals.append(str(_card.animal))
+	if _card.animal != "":
+		scene.debug_animals.append(str(_card.animal))
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(scene)
@@ -96,7 +149,7 @@ func _process(delta: float) -> void:
 	if _clock < 0.0:
 		_waited += delta
 		var animal := _animal()
-		if animal == null and _waited < WAIT:
+		if animal == null and _card.animal != "" and _waited < WAIT:
 			_aim()                         # keep the camera somewhere sensible meanwhile
 			return
 		_frame(animal)
@@ -129,7 +182,10 @@ func _process(delta: float) -> void:
 func hold() -> void:
 	if scene == null:
 		return
+	_token += 1                    # a place still on its way gives up
+	set_process(true)
 	var still := TextureRect.new()
+	_still = still
 	still.texture = ImageTexture.create_from_image(scene._viewport.get_texture().get_image())
 	still.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	still.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
