@@ -17,7 +17,9 @@ const SHIN := 0.46
 
 var crank_angle := 0.0
 var lean := 0.0              # radians, positive leans right
-var fat_bike := true         ## Winter's fat bike (built from primitives); false: the city bike model (set before _ready)
+## The fat bike (built from primitives) in place of the city bike, as in Winter. Set before
+## _ready. Mod loaders read it to pick where a mod's bike shows.
+var fat_bike := false
 const CITY_BIKE := "res://assets/bike/city_bike.glb"
 ## The city bike's own measurements (its wheels are a little smaller, its
 ## bottom bracket lower and a touch further forward than the fat bike's).
@@ -25,8 +27,13 @@ const CITY_BB := Vector3(0.0, 0.27, 0.0)
 const CITY_WHEEL_R := 0.34
 const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer (measured on the model)
 const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light sits
+## The BMX: a copy of camp's made-up trail BMX (camp/art/blender/build_bike.py), as releases leave camp/ out. Faces +X.
+const BMX := "res://assets/bike/bmx.glb"
+const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
+const SADDLE_FROM := Vector3(0.0, 0.9, 0.05)  ## the saddle is what is above and behind this (measured on the model)
 var _bb := BB                ## bottom bracket of the bike in use
 var _bar_at := BAR           ## handlebar of the bike in use (where the hands go)
+var _grip_x := 0.27          ## how far out from the middle the hands hold it
 var _wheel_r := WHEEL_R      ## wheel radius of the bike in use (how fast the wheels turn)
 
 var _front_wheel: MeshInstance3D
@@ -39,6 +46,7 @@ var _thigh_l: MeshInstance3D
 var _thigh_r: MeshInstance3D
 var _shin_l: MeshInstance3D
 var _shin_r: MeshInstance3D
+var _bmx_crank: Node3D       ## the BMX's chainring and both arms, in one piece
 var _body: Node3D
 var _mixamo: RiderBody
 var _stopped := 0.0          # 0 = feet on the pedals, 1 = one foot down on the ground
@@ -53,15 +61,21 @@ var _headlight: SpotLight3D
 const FOOT_DOWN := Vector3(0.36, 0.0, -0.02)   # rig-Left (+X) foot planted beside the bike
 var _helmet: Node3D
 var lean_amount := 0.75   # torso lean in radians (debug-tunable)
+## What the rider looks like and which bike (CharacterLook); set before _ready.
+## An empty look is the default rider.
+var look: Dictionary = {}
+var mod_bike: Node3D          ## a mod's bike or ride standing in for the game's (CharacterLook.mod_bikes)
 
 
 func _ready() -> void:
 	_body = Node3D.new()
 	add_child(_body)
-	# Bike: the city bike model everywhere but the snow, else the fat bike from primitives.
-	var city := not fat_bike and _build_city_bike()
-	if not city:
-		_rear_wheel = _wheel(Vector3(0.0, WHEEL_R, -0.55))
+	var bike_id := str(CharacterLook.sanitize(look).bike) if CharacterLook.available() else CharacterLook.DEFAULT_BIKE
+	if bike_id == "fat":
+		fat_bike = true        # picked in the Character screen; the city bike follows the scene (fat in the snow)
+	var drop := _saddle_drop()
+	var bmx := CharacterLook.bike_to_build({"bike": bike_id}) == "bmx" and _build_bmx(drop)
+	var city := bmx or (not fat_bike and _build_city_bike(drop))
 	# Bar light: a spot from the stem, forward and a little down. Off by day.
 	_headlight = SpotLight3D.new()
 	_headlight.position = CITY_LIGHT if city else Vector3(0.0, 1.03, 0.56)
@@ -75,22 +89,17 @@ func _ready() -> void:
 	_headlight.shadow_enabled = false
 	add_child(_headlight)
 	if not city:
-		_front_wheel = _wheel(Vector3(0.0, WHEEL_R, 0.62))
-		_bar(Vector3(0.0, WHEEL_R, -0.55), BB, 0.05, Palette.BIKE)                 # chainstay
-		_bar(BB, Vector3(0.0, 0.95, -0.12), 0.06, Palette.BIKE)                     # seat tube
-		_bar(Vector3(0.0, 0.95, -0.12), Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE) # top tube
-		_bar(BB, Vector3(0.0, 1.0, 0.5), 0.06, Palette.BIKE)                        # down tube
-		_bar(Vector3(0.0, 1.0, 0.5), Vector3(0.0, WHEEL_R, 0.62), 0.05, Palette.BIKE) # fork
-		_bar(Vector3(0.0, 1.0, 0.5), BAR, 0.05, Palette.BIKE)                       # stem
-		_box(Vector3(0.0, 1.05, 0.56), Vector3(0.62, 0.04, 0.04), Palette.HELMET)   # handlebar
-		_box(Vector3(0.0, 1.0, -0.12), Vector3(0.14, 0.05, 0.26), Palette.HELMET)   # saddle
+		_build_fat_bike(drop)
 	# Cranks and pedals are the game's on either bike, so they turn with the legs.
 	_crank_l = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
 	_crank_r = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
 	_pedal_l = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
 	_pedal_r = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
+	if bmx:
+		_dress_bmx_cranks()
 	if RiderBody.available():
 		_build_mixamo_body()
+		_build_mod_bike(bike_id)
 		return
 	# Block rider fallback: torso leans forward from hips to shoulders, arms bend
 	# at the elbow, round head under a domed helmet, a red pack on the back.
@@ -115,11 +124,70 @@ func _ready() -> void:
 	_update_legs()
 
 
+## The fat bike: round tubes on two fat tyres, with a bar and saddle to the same
+## measure as the other bikes', so the same riders fit it.
+func _build_fat_bike(drop: float) -> void:
+	var rear := Vector3(0.0, WHEEL_R, -0.55)
+	var front := Vector3(0.0, WHEEL_R, 0.62)
+	_rear_wheel = _wheel(rear)
+	_front_wheel = _wheel(front)
+	var seat := Vector3(0.0, SADDLE_TOP - drop - 0.06, -0.12)
+	var kit: Node = (load(BMX) as PackedScene).instantiate() if ResourceLoader.exists(BMX) else null
+	if kit:
+		# The BMX's saddle, where riders sit on that.
+		var bb := _turned((kit.find_child("frame__bb", true, false) as Node3D).position)
+		var tube := (_turned((kit.find_child("frame__seat", true, false) as Node3D).position) - bb).normalized()
+		seat = bb + tube * ((seat.y - bb.y) / tube.y)
+		_bmx_part(kit, "saddle", self).position = seat + Vector3(0.0, 0.0, 0.03)
+		kit.free()
+	else:
+		_box(seat, Vector3(0.14, 0.05, 0.26), Palette.HELMET)
+	var head := Vector3(0.0, 0.9, 0.46)            # top of the head tube
+	var neck := Vector3(0.0, 0.78, 0.5)            # and its foot, over the front tyre
+	var collar := BB.lerp(seat, 0.72)              # where the seat post goes in
+	_tube(BB, collar, 0.022, Palette.BIKE)                       # seat tube
+	_tube(collar, seat + Vector3(0.0, 0.02, 0.0), 0.014, Palette.HELMET)   # seat post
+	_tube(collar, head, 0.024, Palette.BIKE)                     # top tube
+	_tube(BB, neck, 0.028, Palette.BIKE)                         # down tube
+	_tube(neck, head + (head - neck) * 0.15, 0.028, Palette.BIKE)          # head tube
+	_tube(BB + Vector3(-0.05, 0.0, 0.0), BB + Vector3(0.05, 0.0, 0.0), 0.03, Palette.HELMET)
+	for side: float in [-1.0, 1.0]:
+		var out := Vector3(side * 0.085, 0.0, 0.0)  # clear of the tyre
+		_tube(BB + Vector3(side * 0.04, 0.0, 0.0), BB.lerp(rear, 0.35) + out, 0.013, Palette.BIKE)   # chainstay
+		_tube(BB.lerp(rear, 0.35) + out, rear + out, 0.013, Palette.BIKE)
+		_tube(collar, collar.lerp(rear, 0.25) + out, 0.012, Palette.BIKE)                             # seatstay
+		_tube(collar.lerp(rear, 0.25) + out, rear + out, 0.012, Palette.BIKE)
+		_tube(neck, neck + out, 0.02, Palette.BIKE)                                                   # fork
+		_tube(neck + out, front + out, 0.017, Palette.BIKE)
+		_tube(BAR + Vector3(side * 0.2, 0.0, 0.0), BAR + Vector3(side * 0.335, 0.0, 0.0), 0.0155, SPOKE)    # grip
+	_tube(rear - Vector3(0.1, 0.0, 0.0), rear + Vector3(0.1, 0.0, 0.0), 0.012, Palette.HELMET)
+	_tube(front - Vector3(0.1, 0.0, 0.0), front + Vector3(0.1, 0.0, 0.0), 0.012, Palette.HELMET)
+	_tube(head + (head - neck) * 0.15, BAR, 0.017, Palette.HELMET)                                     # stem
+	_tube(BAR - Vector3(0.21, 0.0, 0.0), BAR + Vector3(0.21, 0.0, 0.0), 0.012, Palette.HELMET)          # handlebar
+
+
+## A round tube from a to b.
+func _tube(a: Vector3, b: Vector3, radius: float, col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = a.distance_to(b)
+	cyl.radial_segments = 12
+	cyl.rings = 1
+	mi.mesh = cyl
+	mi.material_override = MeshLib.cel_material(false, col)
+	mi.position = (a + b) * 0.5
+	mi.basis = Basis(Quaternion(Vector3.UP, (b - a).normalized()))
+	add_child(mi)
+	return mi
+
+
 ## The city bike: "Bicycle m." by Milionna (CC BY 4.0), slimmed by
 ## tools/slim_bike.py into a frame and two wheels whose origins are their hubs.
 ## Drawn with the cel shader and its own colour textures, like the imported props.
 ## False if the model is missing (the fat bike is built instead).
-func _build_city_bike() -> bool:
+func _build_city_bike(drop: float) -> bool:
 	if not ResourceLoader.exists(CITY_BIKE):
 		return false
 	var scene := load(CITY_BIKE) as PackedScene
@@ -132,16 +200,177 @@ func _build_city_bike() -> bool:
 		root.free()
 		return false
 	root.name = "CityBike"
+	var frame := root.find_child("Frame", true, false) as MeshInstance3D
+	if frame and drop > 0.0:
+		frame.mesh = _lower_saddle(frame.mesh, drop)
 	add_child(root)
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(i, _city_material(mi.mesh.surface_get_material(i)))
 	_front_wheel = front
 	_rear_wheel = rear
+	# Slimming the model left only the knobs of its tyres, with gaps between them:
+	# a solid tyre under the knobs, so nobody sees through the wheel.
+	for wheel: MeshInstance3D in [front, rear]:
+		var rubber := TorusMesh.new()
+		rubber.outer_radius = 0.3335
+		rubber.inner_radius = 0.272
+		rubber.rings = 48
+		rubber.ring_segments = 12
+		var tyre := MeshInstance3D.new()
+		tyre.name = "Tyre"
+		tyre.mesh = rubber
+		tyre.material_override = MeshLib.cel_material(false, Color(0.02, 0.02, 0.022))
+		tyre.rotation.z = PI * 0.5
+		wheel.add_child(tyre)
 	_bb = CITY_BB
 	_bar_at = CITY_BAR
 	_wheel_r = CITY_WHEEL_R
 	return true
+
+
+## The BMX, painted in the rider's colour. False if its file is missing.
+func _build_bmx(drop: float) -> bool:
+	if not ResourceLoader.exists(BMX):
+		return false
+	var kit := (load(BMX) as PackedScene).instantiate()
+	var at := {}
+	for socket in ["axle_front", "axle_rear", "bb", "grip_l", "seat"]:
+		var n := kit.find_child("frame__" + socket, true, false) as Node3D
+		if n == null:
+			kit.free()
+			return false
+		at[socket] = _turned(n.position)
+	var root := Node3D.new()
+	root.name = "Bmx"
+	add_child(root)
+	var frame := _bmx_part(kit, "frame", root)
+	var paints: Array = []
+	for i in frame.mesh.get_surface_count():
+		paints.append(frame.get_surface_override_material(i))
+	frame.mesh = _slim_grips(frame.mesh, (kit.find_child("frame__grip_l", true, false) as Node3D).position)
+	for i in paints.size():
+		frame.set_surface_override_material(i, paints[i])
+	_bmx_part(kit, "fork", root)
+	_front_wheel = _bmx_wheel(kit, at.axle_front)
+	_rear_wheel = _bmx_wheel(kit, at.axle_rear)
+	# The saddle on its post, up the line of the seat tube to where riders sit.
+	var tube: Vector3 = (at.seat - at.bb).normalized()
+	var top := SADDLE_TOP - drop - 0.06
+	var seat: Vector3 = at.bb + tube * ((top - at.bb.y) / tube.y)
+	var post := _bmx_part(kit, "seatpost", root)
+	post.position = seat + Vector3(0.0, 0.02, 0.0)
+	post.basis = Basis(Quaternion(Vector3.UP, tube)) * post.basis
+	_bmx_part(kit, "saddle", root).position = seat + Vector3(0.0, 0.0, 0.03)
+	_bb = at.bb
+	_bar_at = Vector3(0.0, at.grip_l.y, at.grip_l.z)
+	_grip_x = absf(at.grip_l.x) - 0.02   # the whole hand on the grip, none past its end
+	_wheel_r = at.axle_rear.y
+	kit.free()
+	return true
+
+
+static var _slim: ArrayMesh   # the BMX's frame with grips a hand fits round
+
+## The kit's grips are 5.4 cm thick, made for the camp's chunky riders. These riders'
+## fingers close round about 3 cm, so the ends of the bar are drawn in to that.
+static func _slim_grips(mesh: Mesh, grip: Vector3) -> ArrayMesh:
+	if _slim:
+		return _slim
+	_slim = ArrayMesh.new()
+	for i in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(i)
+		var pts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for k in pts.size():
+			var off := Vector2(pts[k].x - grip.x, pts[k].y - grip.y)
+			if absf(pts[k].z) > absf(grip.z) - 0.07 and off.length() < 0.04:
+				pts[k].x = grip.x + off.x * 0.57
+				pts[k].y = grip.y + off.y * 0.57
+				if mesh.surface_get_material(i).resource_name != "grip":
+					pts[k].z = signf(pts[k].z) * (absf(grip.z) - 0.055)   # the bar stops just inside the grip
+		arrays[Mesh.ARRAY_VERTEX] = pts
+		_slim.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_slim.surface_set_material(i, mesh.surface_get_material(i))
+	return _slim
+
+
+## The kit's +X forward to the game's +Z.
+static func _turned(v: Vector3) -> Vector3:
+	return Vector3(-v.z, v.y, v.x)
+
+
+## One of the BMX's parts under `parent`, facing the game's way, in its colours.
+func _bmx_part(kit: Node, part: String, parent: Node3D) -> MeshInstance3D:
+	var src := kit.find_child(part, true, false) as MeshInstance3D
+	var mi := MeshInstance3D.new()
+	mi.name = part.capitalize()
+	mi.mesh = src.mesh
+	mi.rotation.y = -PI * 0.5
+	var paint := Color.from_string(str(CharacterLook.sanitize(look).bike_color), Color(CharacterLook.DEFAULT_PAINT))
+	for i in src.mesh.get_surface_count():
+		var m := src.mesh.surface_get_material(i) as BaseMaterial3D
+		var col := m.albedo_color
+		if m.resource_name in ["frame", "accent"]:
+			col = paint
+		mi.set_surface_override_material(i, MeshLib.cel_material(false, col.srgb_to_linear()))
+	parent.add_child(mi)
+	return mi
+
+
+## A wheel that turns about X, as the game turns them, with the kit's wheel inside.
+func _bmx_wheel(kit: Node, axle: Vector3) -> MeshInstance3D:
+	var hub := MeshInstance3D.new()
+	hub.position = axle
+	add_child(hub)
+	_bmx_part(kit, "wheel", hub)
+	return hub
+
+
+## The BMX's own crank and pedals on the game's, which stay as what turns (now unseen).
+func _dress_bmx_cranks() -> void:
+	var kit := (load(BMX) as PackedScene).instantiate()
+	_crank_l.mesh = null
+	_crank_r.mesh = null
+	_bmx_crank = Node3D.new()
+	_bmx_crank.position = _bb
+	add_child(_bmx_crank)
+	_bmx_part(kit, "crank", _bmx_crank)
+	for pedal: MeshInstance3D in [_pedal_l, _pedal_r]:
+		pedal.mesh = null
+		_bmx_part(kit, "pedal", pedal)
+	kit.free()
+
+
+## How far this rider's saddle is slid down its post: riders sit at the same height
+## whatever they wear, so a rounder seat or thicker trousers need a lower saddle.
+func _saddle_drop() -> float:
+	if not CharacterLook.available():
+		return 0.0
+	if not CharacterLook.person_to_build(look).is_empty():
+		return 0.05                # a mod's person: as for most of the game's
+	var l := CharacterLook.sanitize(look)
+	var bottom := CharacterLook.part(str(l.parts.bottom.id))
+	return float(((bottom.get("bodies", {}) as Dictionary).get(l.body, {}) as Dictionary).get("saddle_down_m", 0.0))
+
+
+static var _lowered: Dictionary = {}   # cm -> the frame with its saddle that much lower
+
+## The city bike's frame with the saddle and the top of its post `drop` metres lower.
+static func _lower_saddle(mesh: Mesh, drop: float) -> Mesh:
+	var key := roundi(drop * 100.0)
+	if not _lowered.has(key):
+		var res := ArrayMesh.new()
+		for s in mesh.get_surface_count():
+			var arr := mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			for i in v.size():
+				if v[i].y > SADDLE_FROM.y and v[i].z < SADDLE_FROM.z:
+					v[i].y -= drop
+			arr[Mesh.ARRAY_VERTEX] = v
+			res.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			res.surface_set_material(s, mesh.surface_get_material(s))
+		_lowered[key] = res
+	return _lowered[key]
 
 
 static func _city_material(src: Material) -> ShaderMaterial:
@@ -155,10 +384,21 @@ static func _city_material(src: Material) -> ShaderMaterial:
 	return m
 
 
+## A mod's bike picked in the Character screen: the mod builds it under the
+## rider and hides the game's. Nothing happens when the mod is not installed
+## here (another rider's look in multiplayer): the default bike stays.
+func _build_mod_bike(bike_id: String) -> void:
+	var entry: Dictionary = CharacterLook.mod_bikes.get(bike_id, {})
+	var build: Callable = entry.get("build", Callable())
+	if build.is_valid():
+		mod_bike = build.call(self) as Node3D
+
+
 ## Rigged character on the bike, posed by IK each frame (see RiderBody).
 func _build_mixamo_body() -> void:
 	_mixamo = RiderBody.new()
 	_mixamo.name = "RiderBody"
+	_mixamo.look = look
 	_body.add_child(_mixamo)
 	# Helmet intentionally omitted until a proper model exists (Bob, 2026-09-03).
 	_helmet = null
@@ -177,13 +417,13 @@ func _pose_mixamo() -> void:
 		pedal_px = pedal_px.lerp(KICK_POS, sin(PI * _kick))   # out and back
 	# Palms rest on top of and slightly behind the bar so the fingers curl over the front.
 	var grip_off := Vector3(0.0, 0.045, -0.035)
-	var grip_nx := _bar_at + Vector3(-0.27, 0.0, 0.0) + grip_off
+	var grip_nx := _bar_at + Vector3(-_grip_x, 0.0, 0.0) + grip_off
 	if _swing > 0.0:
 		# First half winds up high, second half sweeps down and forward, then back to the bar.
 		var wind := sin(PI * clampf((_swing - 0.5) * 2.0, 0.0, 1.0))
 		var strike := sin(PI * clampf(_swing * 2.0, 0.0, 1.0)) * (1.0 if _swing < 0.5 else 0.0)
 		grip_nx = grip_nx.lerp(SWING_HIGH, wind).lerp(SWING_STRIKE, strike)
-	_mixamo.pose(Vector3(0.0, 1.0, -0.14), lean_amount, pedal_px, pedal_nx, _bar_at + Vector3(0.27, 0.0, 0.0) + grip_off, grip_nx)
+	_mixamo.pose(Vector3(0.0, 1.0, -0.14), lean_amount, pedal_px, pedal_nx, _bar_at + Vector3(_grip_x, 0.0, 0.0) + grip_off, grip_nx)
 	if _helmet:
 		var head_idx: int = _mixamo._bones.get("Head", -1)
 		if head_idx >= 0:
@@ -225,6 +465,8 @@ static func _pedal_offset(a: float, side_x: float) -> Vector3:
 
 
 func _update_cranks() -> void:
+	if _bmx_crank:
+		_bmx_crank.rotation.x = crank_angle + PI     # at rest its -X arm points down
 	for side_i in 2:
 		var side := -1.0 if side_i == 0 else 1.0
 		var a := crank_angle + (0.0 if side_i == 0 else PI)

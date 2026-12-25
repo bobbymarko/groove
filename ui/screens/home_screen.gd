@@ -396,7 +396,7 @@ func _open_you() -> void:
 	if Updates.update_available():
 		menu.add_item("Update to %s" % Updates.latest.version, acts.size())
 		acts.append(open_update)
-	for item: Array in [["Settings", open_settings], ["How to ride", open_guide], ["License", open_licenses]]:
+	for item: Array in [["Character", open_character], ["Settings", open_settings], ["How to ride", open_guide], ["License", open_licenses]]:
 		menu.add_item(item[0], acts.size())
 		acts.append(item[1])
 	menu.id_pressed.connect(func(id: int) -> void: acts[id].call())
@@ -490,6 +490,12 @@ func open_about() -> void:
 	var p := _side.find_child("SettingsPanel", true, false) as SettingsPanel
 	if p:
 		p.show_about()
+
+
+## Character: what the rider looks like and which bike, full screen (CharacterEditor).
+func open_character() -> void:
+	if get_node_or_null("CharacterEditor") == null:
+		CharacterEditor.open(self)
 
 
 func open_devices() -> void:

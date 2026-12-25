@@ -29,6 +29,9 @@ var group_name := ""         ## what others see there
 var group_servers: Array = []   ## servers on Home's Together: {address, title, scene}, in the order added
 var group_stay := false      ## still in the group when Groove was last open: join again
 var guide_seen := false      # the How to ride guide opened by itself once, on a first start
+## The rider's look and bike from the Character screen (CharacterLook): saved as
+## JSON, and what multiplayer sends so others see this rider as they made them.
+var character: Dictionary = {}
 var dry_run := false         # tooling: ride without recording, screenshots or uploads
 ## Route rides (R41): the route being ridden (null for an ordinary workout ride),
 ## whether it is a free ride (the trainer follows the real grade) or a workout on
@@ -102,6 +105,7 @@ func _ready() -> void:
 		elif group_server != "":       # from when there was only the last one
 			group_servers.append({"address": group_server, "title": "", "scene": ""})
 		guide_seen = bool(_cfg.get_value("app", "guide_seen", guide_seen))
+		character = CharacterLook.sanitize(JSON.parse_string(str(_cfg.get_value("rider", "character", "{}"))))
 		route_difficulty = float(_cfg.get_value("rider", "route_difficulty", route_difficulty))
 		look_mode = str(_cfg.get_value("scene", "look_mode", look_mode))
 		if look_mode == "8bit":
@@ -307,6 +311,7 @@ func save_settings() -> void:
 	_cfg.set_value("group", "name", group_name)
 	_cfg.set_value("group", "servers", group_servers)
 	_cfg.set_value("group", "stay", group_stay)
+	_cfg.set_value("rider", "character", JSON.stringify(character))
 	_cfg.set_value("rider", "route_difficulty", route_difficulty)
 	_cfg.set_value("scene", "look_mode", look_mode)
 	_cfg.set_value("scene", "real_default", true)

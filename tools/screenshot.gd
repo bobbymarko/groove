@@ -124,12 +124,6 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("lean="):
 				rs.rider.lean_amount = float(a.trim_prefix("lean="))
-			if a.begins_with("faxis="):
-				var mb1 := rs.rider.find_child("RiderBody", true, false)
-				var v := a.trim_prefix("faxis=")
-				var ax := {"x": Vector3.RIGHT, "y": Vector3.UP, "z": Vector3.BACK, "-x": Vector3.LEFT, "-y": Vector3.DOWN, "-z": Vector3.FORWARD}
-				if mb1 and ax.has(v):
-					mb1.finger_axis = ax[v]
 			if a.begins_with("sign="):
 				var mb0 := rs.rider.find_child("RiderBody", true, false)
 				if mb0:
