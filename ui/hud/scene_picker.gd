@@ -112,7 +112,7 @@ func _gather() -> void:
 	for id: String in ScenePreset.ORDER:
 		if offered(id):
 			_picks.append({"scene": id})
-	for path in RouteLibrary.list():
+	for path in RouteLibrary.all():
 		var r := RouteLibrary.load_route(path)
 		if r != null:
 			if _season != "live":

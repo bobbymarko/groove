@@ -16,8 +16,12 @@ const BANK := 4              ## a bridge reaches this many samples (8 m) onto ea
 const MAX_BRIDGE := 180.0    ## longer stretches over water are a causeway, not a bridge
 const RAMP := 15             ## samples (30 m) of approach to lift a deck clear of the water
 const DECK_CLEAR := 1.3      ## deck top above the water
+const CORNER := 4.0          ## m/s²: how hard a rider corners
+const BRAKE := 2.5           ## m/s²: and brakes
 const H_SMOOTH := 12         ## ground profile: moving average over ±12 samples (±24 m), twice
 
+## Where the ground is fine enough to show it (a showcase's sheets) the trail keeps its real line and its steps.
+var fine := false
 var route: Route
 var geo: Geo
 var start := 20.0
@@ -40,6 +44,8 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 	super()
 	route = r
 	geo = g
+	fine = dem != null and not dem.sheets.is_empty()
+	var smooth := 1 if fine else SMOOTH
 	var n := int(ceil(r.length / STEP_R)) + 1
 	_px.resize(n)
 	_pz.resize(n)
@@ -54,7 +60,7 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 			var ax := 0.0
 			var az := 0.0
 			var c := 0
-			for o in range(-SMOOTH, SMOOTH + 1):
+			for o in range(-smooth, smooth + 1):
 				var k := clampi(i + o, 0, n - 1)
 				ax += sx[k]
 				az += sz[k]
@@ -73,7 +79,7 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 		if grid != null and grid.has_water():
 			_cross_water(grid)
 		for pass_i in 2:
-			_h = _box(_h, H_SMOOTH)
+			_h = _box(_h, 4 if fine else H_SMOOTH)
 		# A repeated pass takes the first pass's heights too.
 		for i in n:
 			var at: float = snaps[0][i]
@@ -81,12 +87,19 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 				var j := int(at)
 				var hj := lerpf(_h[j], _h[mini(j + 1, n - 1)], at - j)
 				_h[i] = lerpf(_h[i], hj, snaps[1][i])
+		if fine:                       # a turning loop leaves and joins the road without a kink
+			for pass_i in 12:
+				for i in range(1, n - 1):
+					if _repeat[i] < 0.999 and (_repeat[mini(i + 6, n - 1)] > 0.0 or _repeat[maxi(i - 6, 0)] > 0.0):
+						_h[i] = (_h[i - 1] + _h[i] * 2.0 + _h[i + 1]) * 0.25
 
 
 func _build_grid() -> void:
 	_grid.clear()
 	_coarse.clear()
 	for i in _px.size():
+		if i < _repeat.size() and _repeat[i] > 0.999 and _repeat[mini(i + 1, _repeat.size() - 1)] > 0.999:
+			continue                   # the same road as an earlier pass, which is in the grid already
 		var key := Vector2i(floori(_px[i] / CELL), floori(_pz[i] / CELL))
 		var cell: PackedInt32Array = _grid.get(key, PackedInt32Array())
 		cell.append(i)
@@ -109,7 +122,9 @@ func _snap_repeats() -> Array:
 	at.fill(-1.0)
 	for i in range(SNAP_GAP, n):
 		var p := Vector2(_px[i], _pz[i])
-		var best := SNAP_OUT * SNAP_OUT
+		var snap_in := 0.6 if fine else SNAP_IN       # (switchback legs lie a few metres apart)
+		var snap_out := 1.2 if fine else SNAP_OUT
+		var best := snap_out * snap_out
 		var bq := Vector2.ZERO
 		var bj := -1.0
 		var cx := floori(p.x / CELL)
@@ -133,7 +148,7 @@ func _snap_repeats() -> Array:
 						bj = j + t
 		if bj < 0.0:
 			continue
-		var w := 1.0 - smoothstep(SNAP_IN, SNAP_OUT, sqrt(best))
+		var w := 1.0 - smoothstep(snap_in, snap_out, sqrt(best))
 		_px[i] = lerpf(p.x, bq.x, w)
 		_pz[i] = lerpf(p.y, bq.y, w)
 		at[i] = bj
@@ -275,6 +290,26 @@ func grade_at(z: float) -> float:
 	return clampf((h_at(z + 10.0) - h_at(z - 10.0)) / 20.0 * 100.0, -Route.MAX_GRADE, Route.MAX_GRADE)
 
 
+## The two distances are the same spot, where a loop closes.
+func is_loop_end(a: float, b: float) -> bool:
+	return is_loop and absf(absf(a - b) - route.length) < 7.0
+
+
+## The fastest a rider would take the trail here (m/s), braking in time for the
+## corners and steep steps just ahead.
+func brake_speed(z: float) -> float:
+	var most := 14.0
+	for i in 12:
+		var ahead := i * 2.5
+		var at := z + ahead
+		var v := minf(sqrt(CORNER / maxf(absf(curvature_at(at)), 0.001)), 14.0)
+		var drop := (h_at(at) - h_at(at + 3.0)) / 3.0
+		if drop > 0.2:
+			v = minf(v, lerpf(9.0, 4.0, smoothstep(0.2, 0.7, drop)))
+		most = minf(most, sqrt(v * v + 2.0 * BRAKE * ahead))
+	return maxf(most, 1.8)
+
+
 ## Signed curvature (1/m) in the ground plane; positive turns toward +x of the travel direction's left… as Trail: bends right positive.
 func curvature_at(z: float) -> float:
 	var a := position_at(z - 3.0)
@@ -317,6 +352,41 @@ func nearest(x: float, z: float, reach: float) -> Vector3:
 				if absf(hit.y) < best:
 					best = absf(hit.y)
 					out = hit
+	return out
+
+
+## Every separate stretch of trail within reach of (x, z), each its nearest point
+## (as nearest()): on stacked switchbacks, the leg above and the leg below too.
+func all_near(x: float, z: float, reach: float) -> PackedVector3Array:
+	var p := Vector2(x, z)
+	var out := PackedVector3Array()
+	var last := _px.size() - 1
+	var far2 := (reach + STEP_R) * (reach + STEP_R)
+	for gx in range(floori((x - reach - STEP_R) / CELL), floori((x + reach + STEP_R) / CELL) + 1):
+		for gz in range(floori((z - reach - STEP_R) / CELL), floori((z + reach + STEP_R) / CELL) + 1):
+			var cell: Variant = _grid.get(Vector2i(gx, gz))
+			if cell == null:
+				continue
+			for j in cell as PackedInt32Array:
+				if j >= last:
+					continue
+				var dx := _px[j] - x
+				var dz := _pz[j] - z
+				if dx * dx + dz * dz > far2:
+					continue
+				var hit := _on_segment(j, p)
+				var a := absf(hit.y)
+				if a >= reach:
+					continue
+				var fresh := true
+				for k in out.size():
+					if absf(out[k].x - hit.x) < 7.0:
+						fresh = false
+						if a < absf(out[k].y):
+							out[k] = hit
+						break
+				if fresh:
+					out.append(hit)
 	return out
 
 

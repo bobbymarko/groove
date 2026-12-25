@@ -25,6 +25,38 @@ func _frames(n: int) -> void:
 		await get_tree().process_frame
 
 
+## `ridecheck showcase`: a free ride on each route that comes with Groove, on the
+## ground and scenery packed in the app.
+func _showcase() -> void:
+	for path in Showcase.list():
+		var r := RouteLibrary.load_route(path)
+		if r == null:
+			_fail("%s did not load: %s" % [path, RouteLibrary.last_error])
+			return
+		App.route = r
+		App.route_free = true
+		App.workout = r.free_ride_workout()
+		Devices.use_simulated_devices()
+		get_tree().change_scene_to_file("res://ui/screens/ride_screen.tscn")
+		await _frames(120)
+		var rs := get_tree().current_scene
+		var scene: RideScene = rs._scene
+		var land := scene.terrain as MapTerrain
+		if land == null or land.dem.sheets.is_empty():
+			_fail("%s has no ground of its own" % r.name)
+			return
+		var start := _button(rs, "Start")
+		if start:
+			start.pressed.emit()
+		var before := scene.distance
+		await get_tree().create_timer(8.0).timeout
+		if scene.distance < before + 5.0:
+			_fail("%s: the rider did not move" % r.name)
+			return
+		print("[ridecheck] ok: %s, %.0f m ridden, %d tiles of ground" % [r.name, scene.distance - before, land._tiles.size()])
+	get_tree().quit(0)
+
+
 func _key(code: Key) -> void:
 	var e := InputEventKey.new()
 	e.keycode = code
@@ -59,6 +91,9 @@ func _run() -> void:
 		if a.begins_with("group="):
 			await _group(home, a.trim_prefix("group="))
 			return
+	if OS.get_cmdline_user_args().has("showcase"):
+		await _showcase()
+		return
 	if not await _tabs(home):
 		return
 	sheet.choose_scene(true, WorkoutLoader.load_file(WORKOUT, App.ftp))

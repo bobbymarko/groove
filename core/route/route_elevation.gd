@@ -33,7 +33,7 @@ static func dem_dir(gpx_path: String) -> String:
 
 
 static func has_dem(gpx_path: String) -> bool:
-	return FileAccess.file_exists(dem_dir(gpx_path).path_join("done.txt"))
+	return Showcase.is_showcase(gpx_path) or FileAccess.file_exists(dem_dir(gpx_path).path_join("done.txt"))
 
 
 ## Every tile the route needs: Vector3i(zoom, x, y).

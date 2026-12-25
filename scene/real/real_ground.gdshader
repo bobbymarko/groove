@@ -26,6 +26,7 @@ uniform int ground_a = 0;
 uniform int ground_b = 0;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
+#include "res://scene/real/canyon.gdshaderinc"
 uniform float trail_half_width = 0.75;
 
 uniform bool textured = false;
@@ -121,7 +122,7 @@ ivec4 look_slots(int g) {
 
 // How much of a look's field its patch material may take.
 float look_patch(int g) {
-	return g == 1 ? 1.0 : (g == 0 ? 0.0 : 0.5);
+	return g == 1 ? 1.0 : (g == 0 || canyon ? 0.0 : 0.5);
 }
 
 float slot_rough(int s) {
@@ -375,6 +376,17 @@ void fragment() {
 	float rut = exp(-pow(wander / 0.13, 2.0));          // the wheel line down the middle
 	float packed = exp(-pow(wander / (trail_half_width * 0.5), 2.0));   // the ridden band about it: stones pressed in
 	float rock = smoothstep(0.38, 0.55, slope + (n2 - 0.5) * 0.25);
+	vec3 stone_tint = rock_tint;
+	vec3 stone_bump = vec3(0.0);
+	if (canyon) {
+		// Slickrock lies bare on far gentler slopes than a wood's banks.
+		stone_tint = canyon_stone(wpos, wn, dist, stone_bump);
+		rock = smoothstep(0.13, 0.24, slope + (n2 - 0.5) * 0.16 + (n3 - 0.5) * 0.06);
+		// Up on the rock there is hardly any soil: it lies in the hollows and where things grow.
+		float grown = texture(plants_near, (p - air_near_box.xy) * air_near_box.zw).r;
+		float soil = smoothstep(0.42, 0.56, n2 * 0.6 + n1 * 0.25 + n3 * 0.15 + grown * 0.5);
+		rock = max(rock, (1.0 - soil) * smoothstep(1420.0, 1500.0, wpos.y));
+	}
 	float k_b = 0.0;
 	if (b_share > 0.002 && ground_b != ground_a) {
 		// Patchy, not a straight line: noise pushes the edge about.
@@ -427,6 +439,10 @@ void fragment() {
 		}
 		far_col = mix(far_col, meadow_col, meadow);
 		far_col = mix(far_col, rock_tint * (0.55 + 0.6 * n3) * (0.8 + 0.3 * n2), rock * (1.0 - trail));
+		if (canyon) {
+			far_col = mix(mix(canyon_air(wpos, stone_tint), stone_tint, smoothstep(0.86, 0.62, wn.y)), look_far(ground_a, 1.0, n1, n2), trail);
+			nrm = normalize(wn + stone_bump * rock);
+		}
 		float wk = far_woods(p, dist, rock);
 		far_col = mix(far_col, woods_tone(p, snowy), wk);
 		if (wk > 0.0) {
@@ -434,7 +450,9 @@ void fragment() {
 			nrm = normalize(wn - vec3(wt.x, 0.0, wt.y));
 		}
 		hill_tilt *= hill * meadow * (1.0 - wk) * (1.0 - rock);
-		nrm = normalize(nrm - vec3(hill_tilt.x, 0.0, hill_tilt.y));
+		if (!canyon) {
+			nrm = normalize(nrm - vec3(hill_tilt.x, 0.0, hill_tilt.y));
+		}
 		col = far_col;
 		rough = mix(0.92, 0.85, rock);
 		rough = mix(rough, 0.97, wk);
@@ -476,8 +494,8 @@ void fragment() {
 				vec3 rn;
 				float rr;
 				float rh;
-				rock_surface(wpos, dwx, dwy, wn, dist, rock_tint, vec3(0.0, 1.0, 0.0), rock_moss, rock_snow * snowy, 1000.0, 10.0, ra, rn, rr, rh);
-				float k = height_blend(s.h, rh, rock * (1.0 - trail), 0.15);
+				rock_surface(wpos, dwx, dwy, normalize(wn + stone_bump), dist, canyon ? mix(vec3(dot(stone_tint, vec3(0.3333))), stone_tint, 0.86) * 1.25 : stone_tint, vec3(0.0, 1.0, 0.0), rock_moss, rock_snow * snowy, 1000.0, canyon ? 0.62 : 10.0, ra, rn, rr, rh);
+				float k = height_blend(s.h, rh, rock * (1.0 - trail), canyon ? 0.5 : 0.15);
 				s.col = mix(s.col, ra, k);
 				n_near = normalize(mix(n_near, rn, k));
 				r_near = mix(r_near, rr, k);
@@ -543,7 +561,7 @@ void fragment() {
 	}
 	ALBEDO = col;
 	ROUGHNESS = rough;
-	SPECULAR = mix(spec, 0.5, wet);
+	SPECULAR = mix(canyon ? 0.15 : spec, 0.5, wet);     // (dry sandstone has no sheen, even against a low sun)
 	NORMAL = normalize((VIEW_MATRIX * vec4(nrm, 0.0)).xyz);
 	Shade sh = shade_ground(wpos, dist);
 	SHADE_APPLY(sh)

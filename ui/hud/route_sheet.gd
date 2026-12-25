@@ -1,6 +1,6 @@
 class_name RouteSheet
 extends SideSheet
-## Side sheet for one imported route (R41): its profile and scenery, then how
+## Side sheet for one route (R41): its profile and scenery, then how
 ## to ride it: a free ride (the trainer follows the real grade, scaled by the
 ## hill feel) or a workout on the route (ERG as usual; the route gives the hills
 ## and the scenery).
@@ -70,6 +70,8 @@ func _build(v: VBoxContainer) -> void:
 	App.lookup_progress.connect(cb)
 	scen.tree_exiting.connect(func() -> void: App.lookup_progress.disconnect(cb))
 	scen.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if Showcase.is_showcase(path) and Showcase.info(path).get("virtual", false):
+		HudStyle.label(v, "Virtual only: the real trail is closed to bikes.", 15, 500, HudStyle.TEXT_DIM)
 	if route.estimated:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 10)
@@ -137,7 +139,8 @@ func _build(v: VBoxContainer) -> void:
 	_ride.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ride.custom_minimum_size.y = 44
 	HudStyle.button(bar, "Simulator", 15, _go.bind(true), "secondary")
-	HudStyle.label(v, "Scenery from map data © OpenStreetMap contributors", 11, 500, HudStyle.TEXT_DIM)
+	HudStyle.label(v, "Trail © OpenStreetMap contributors. Ground and aerial pictures: USGS" if Showcase.is_showcase(path)
+		else "Scenery from map data © OpenStreetMap contributors", 11, 500, HudStyle.TEXT_DIM)
 
 
 ## "4.2 km of woods, 6.1 km of open fields, water near the trail in 2 places."
@@ -171,6 +174,8 @@ static func _describe(b: Dictionary) -> String:
 		return "snow"
 	if id == "desert":
 		return "desert"
+	if id == "canyon":
+		return "red rock canyon"
 	var season: String = {"summer": "summer", "spring": "spring", "autumn": "autumn", "birchwood": "birch"}.get(id, id)
 	if trees > 1.0:
 		return "%s woods" % season

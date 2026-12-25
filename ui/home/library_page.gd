@@ -1,6 +1,6 @@
 class_name LibraryPage
 extends Control
-## Home's Library tab: every workout, then every imported route.
+## Home's Library tab: every workout, then every route: Groove's own, then the imported ones.
 
 const FILTER_LABELS := ["Any length", "Under 30 min", "30 to 60 min", "Over 60 min", "", "All", "Imported", "Bundled"]
 
@@ -40,7 +40,7 @@ func refresh() -> void:
 				m.id_pressed.connect(func(_id: int) -> void:
 					home.confirm_delete("Delete workout?", w.name, func() -> bool: return App.delete_workout(f))))
 	HomeUI.fill(_workouts)
-	var routes := RouteLibrary.list()
+	var routes := RouteLibrary.all()
 	if not routes.is_empty():
 		HomeUI.space(_list, 12)
 		HomeUI.section(_list, "Routes")
@@ -96,6 +96,10 @@ func _route(g: GridContainer, path: String) -> void:
 		App.lookup_progress.connect(cb)
 		note.tree_exiting.connect(func() -> void: App.lookup_progress.disconnect(cb))
 	c.pressed.connect(func() -> void: home.open_route(path))
+	if Showcase.is_showcase(path):
+		if Showcase.info(path).get("virtual", false):
+			c.note("Virtual only")
+		return                      # comes with Groove: not the rider's to delete
 	c.menu(func(m: GlassMenu) -> void:
 		m.add_item("Delete", 1)
 		m.id_pressed.connect(func(_id: int) -> void:

@@ -23,6 +23,8 @@ static func preset() -> String:
 	match kind():
 		"course": return Course.season_of(App.ride_season)
 		"route":
+			if Showcase.is_showcase(App.ride_route_path):
+				return str(Showcase.info(App.ride_route_path).get("biome", "summer"))
 			if App.ride_season != "live":
 				return App.ride_season
 			var r := RouteLibrary.load_route(App.ride_route_path)
