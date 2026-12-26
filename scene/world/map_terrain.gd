@@ -15,7 +15,8 @@ const FLORA_REACH := 448.0    ## tiles with plants (trees, as flat pictures, dit
 var bed_in := 4.0              ## within this of the path the ground is the trail's bed
 var blend_out := 16.0       ## ...blending back to the real ground by here
 const DETAIL_RANGE := 60.0    ## real trees within this, flat pictures beyond (a full circle of them, not a strip)
-const DECK_IN := 3.0          ## the trail's bed and ribbon run this far under each end of a bridge deck
+var _creek_spots: Dictionary = {}   ## tile -> its creek points (x, water level, z, half width), for the stones along them
+var deck_in := 3.0          ## the trail's bed and ribbon run this far under each end of a bridge deck
 const FAR_EVERY := 150.0      ## the far ring is rebuilt round the rider every this many metres...
 const FAR_IN := 500.0         ## ...from here out, so it always meets the tiles (REACH) with room to spare
 const FAR_OUT := 7000.0
@@ -59,16 +60,23 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 	if not sheets.is_empty():
 		alpine = plants.biome_id == "alpine"
 		if alpine:
+			deck_in = 1.0              # (short footbridges: open right up to their ends)
 			bed_in = 1.7               # (open slopes here, no cliffs under the wheels)
 			blend_out = 7.0
 			_barren = RealFlora.for_biome("alpine_rock")
 			floras["alpine_rock"] = _barren
+			for s in dem.streams:
+				for q in s:
+					var key := Vector2i(floori(q.x / TILE), floori(q.z / TILE))
+					var spots: PackedVector4Array = _creek_spots.get(key, PackedVector4Array())
+					spots.append(q)
+					_creek_spots[key] = spots
 			plants.tree_size = func(x: float, z: float) -> float:
 				return lerpf(1.0, 0.34, smoothstep(1650.0, 2130.0, dem.height(x, z)))
 		_canyon_material(_material as ShaderMaterial)
 	# Trees are gone before the tile that would bring them in can appear (a tile's corner is 45 m nearer than its middle).
 	RealFlora.set_ranges(DETAIL_RANGE * float(RealQuality.get_value("range_mult")), FLORA_REACH - 48.0)
-	if grid != null and grid.has_water() and _water_material == null:
+	if _water_material == null and ((grid != null and grid.has_water()) or not rt.bridges.is_empty()):
 		_make_water_materials("river")
 
 
@@ -83,10 +91,10 @@ func _height_near(x: float, z: float, n: Vector3) -> float:
 		h = _wet(h, x, z)
 	if n.z == 0.0 or absf(n.y) >= blend_out:
 		return h
-	if not sheets.is_empty() and rt.bridges.is_empty():
+	if not sheets.is_empty():
 		return _between_legs(h, x, z)
 	# On a bridge the ground below is the river's; the deck carries the trail.
-	var keep := 1.0 - smoothstep(DECK_IN, DECK_IN + 3.0, rt.bridge_depth(n.x))
+	var keep := 1.0 - smoothstep(deck_in, deck_in * 2.0, rt.bridge_depth(n.x))
 	if keep <= 0.0:
 		return h
 	var a := absf(n.y)
@@ -109,10 +117,14 @@ func _between_legs(h: float, x: float, z: float) -> float:
 	for n in rt.all_near(x, z, blend_out):
 		var a := absf(n.y)
 		var w := 1.0 - smoothstep(bed_in, blend_out, a)
+		if not rt.bridges.is_empty():
+			w *= 1.0 - smoothstep(deck_in, deck_in * 2.0, rt.bridge_depth(n.x))    # (under a deck: the water's own ground)
+		if w <= 0.0:
+			continue
 		most = maxf(most, w)
 		w = w / pow(a * a + 0.05, 2.0) + 1e-6          # (a leg owns its own tread, however close the next)
 		sum += w
-		beds += w * (rt.h_at(n.x) + _groove(a))
+		beds += w * (rt.h_at(n.x) + _groove(a) * rt.off_deck(n.x))
 	return lerpf(h, beds / sum, most) if sum > 0.0 else h
 
 
@@ -588,6 +600,18 @@ func _scatter_alpine(x0: float, z0: float) -> Dictionary:
 		return Vector3.ZERO if g.r >= 0.14 or g.b > 0.12 or d.steepness(x, z) > 1.0 else Vector3(1.0, 0.0, 1.0)
 	out["alpine"] = flora.scatter_area(x0, z0, TILE, near, height.bind(null), meadow, TRAIL_HALF_WIDTH + BANK_WIDTH)
 	out["alpine_rock"] = _barren.scatter_area(x0, z0, TILE, near, height.bind(null), stony, TRAIL_HALF_WIDTH + BANK_WIDTH)
+	# Boulders and cobbles in the creeks and along their banks.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(int(x0) + 3, int(z0) + 11))
+	for q: Vector4 in _creek_spots.get(Vector2i(floori(x0 / TILE), floori(z0 / TILE)), PackedVector4Array()):
+		if rng.randf() > 0.6:
+			continue
+		var reach := (q.w + 1.6) * sqrt(rng.randf())
+		var p := Vector2(q.x, q.z) + Vector2.from_angle(rng.randf() * TAU) * reach
+		var ad := float(near.call(p.x, p.y))
+		if ad < TRAIL_HALF_WIDTH + BANK_WIDTH + 1.2 or ad > 140.0 or d.steepness(p.x, p.y) > 0.8:
+			continue
+		_barren._boulder(out["alpine_rock"], rng, p.x, p.y, ad - 1.5, height.bind(null))
 	return out
 
 
@@ -699,13 +723,13 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 	while i < n:
 		# One run of consecutive samples near the rider (road a later pass
 		# repeats is drawn by the first pass only, or the two flicker).
-		if rt.sample_xz(i).distance_squared_to(c) > r2 or rt.is_repeat(i) or rt.bridge_depth(rt.sample_z(i)) > DECK_IN:
+		if rt.sample_xz(i).distance_squared_to(c) > r2 or rt.is_repeat(i) or rt.bridge_depth(rt.sample_z(i)) > deck_in:
 			i += 1
 			continue
 		var rows := 0
 		var base := verts.size()
 		var z := rt.sample_z(i)
-		while i < n and rt.sample_xz(i).distance_squared_to(c) <= r2 and not rt.is_repeat(i) and rt.bridge_depth(rt.sample_z(i)) <= DECK_IN:
+		while i < n and rt.sample_xz(i).distance_squared_to(c) <= r2 and not rt.is_repeat(i) and rt.bridge_depth(rt.sample_z(i)) <= deck_in:
 			var near_rider := rt.sample_xz(i).distance_to(c) < 160.0
 			var sub := 4 if near_rider else 1          # 0.5 m rows close by, 2 m beyond
 			for k in sub:
@@ -787,7 +811,7 @@ func _update_bridges() -> void:
 			var half := (float(b.to) - float(b.from)) * 0.5
 			var ground := func(x: float, z: float, _t: Trail) -> float: return height(x, z)
 			var mi := MeshInstance3D.new()
-			mi.mesh = BridgeGen.mesh(BridgeGen.build(zc, half, 0.0, maxf(half - RouteTrail.BANK * RouteTrail.STEP_R, 1.0), rt, ground))
+			mi.mesh = BridgeGen.mesh(BridgeGen.build(zc, half, 0.0, maxf(half - (3.0 if b.get("short", false) else RouteTrail.BANK * RouteTrail.STEP_R), 0.8), rt, ground, b.get("rails", true)))
 			mi.material_override = _wood_material
 			add_child(mi)
 			_bridges[k] = mi

@@ -78,6 +78,8 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 			_h[i] = dem.height(_px[i], _pz[i])
 		if grid != null and grid.has_water():
 			_cross_water(grid)
+		for c: Dictionary in dem.crossings:
+			_cross_creek(c)
 		for pass_i in 2:
 			_h = _box(_h, 4 if fine else H_SMOOTH)
 		# A repeated pass takes the first pass's heights too.
@@ -201,6 +203,32 @@ func _cross_water(grid: CoverGrid) -> void:
 				"repeat": is_repeat((run.x + run.y) / 2)})
 
 
+## A footbridge wherever the path passes a creek's crossing (there, and back again).
+func _cross_creek(c: Dictionary) -> void:
+	var n := _px.size()
+	var at: Vector2 = c.at
+	var reach := int(ceil(float(c.half) / STEP_R))
+	var i := 0
+	while i < n:
+		if Vector2(_px[i], _pz[i]).distance_to(at) > 4.0:
+			i += 1
+			continue
+		var mid := i
+		while i < n and Vector2(_px[i], _pz[i]).distance_to(at) < 6.0:
+			if Vector2(_px[i], _pz[i]).distance_to(at) < Vector2(_px[mid], _pz[mid]).distance_to(at):
+				mid = i
+			i += 1
+		var a := maxi(mid - reach, 0)
+		var b := mini(mid + reach, n - 1)
+		var ha := _h[a]
+		var hb := _h[b]
+		var lift := maxf(float(c.level) + 0.75 - lerpf(ha, hb, 0.5), 0.0)
+		for j in range(maxi(a - 5, 0), mini(b + 5, n - 1) + 1):
+			var out := maxi(maxi(a - j, j - b), 0)
+			_h[j] = maxf(_h[j], lerpf(ha, hb, clampf(float(j - a) / (b - a), 0.0, 1.0)) + lift) if out == 0 else _h[j] + lift * (1.0 - out / 6.0)
+		bridges.append({"from": a * STEP_R, "to": b * STEP_R, "level": c.level, "repeat": is_repeat(mid), "rails": c.rails, "short": true})
+
+
 ## How far inside a bridge span trail z is (metres from its nearer end; 0 off any bridge).
 func bridge_depth(z: float) -> float:
 	if bridges.is_empty():
@@ -210,6 +238,16 @@ func bridge_depth(z: float) -> float:
 		if s >= float(b.from) and s <= float(b.to):
 			return minf(s - float(b.from), float(b.to) - s)
 	return 0.0
+
+
+## 0 at a bridge's end, 1 from 3 m off it: the trail's groove fills to meet the planks.
+func off_deck(z: float) -> float:
+	var near := 3.0
+	if not bridges.is_empty():
+		var s := _route_s(z).x
+		for b in bridges:
+			near = minf(near, maxf(maxf(float(b.from) - s, s - float(b.to)), 0.0))
+	return near / 3.0
 
 
 ## Moving average over ±k samples (shorter at the ends), by running sums.

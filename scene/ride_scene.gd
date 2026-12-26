@@ -210,6 +210,10 @@ func _ready() -> void:
 			var marks_on := Landmarks.new()
 			marks_on.build(stands, (terrain as MapTerrain).rt.geo, terrain as MapTerrain)
 			_world.add_child(marks_on)
+		if not dem.streams.is_empty():
+			var creeks := Creeks.new()
+			creeks.build(dem)
+			_world.add_child(creeks)
 		_world.add_child(hill_shade)
 	backdrop = Backdrop.new()
 	_world.add_child(backdrop)

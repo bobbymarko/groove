@@ -105,11 +105,36 @@ func test_landmarks_keep_off_the_trail() -> void:
 		var g := Geo.for_route(r)
 		var t := RouteTrail.new(r, g, RouteDem.load_for(path, g))
 		for l: Dictionary in list:
-			var half := Vector2(l.size[0], l.size[1]) * 0.5
 			var turn := deg_to_rad(float(l.turn))
-			var p := Landmarks._off_trail(g.to_local(Vector2(l.at[0], l.at[1])), half, turn, t)
-			for i in range(-10, 11):
-				for j in range(-4, 5):
-					var q := p + Vector2(half.x * i / 10.0, half.y * j / 4.0).rotated(-turn)
-					var n := t.nearest(q.x, q.y, 6.0)
-					assert_true(n.z == 0.0 or absf(n.y) > 1.8)
+			var p := Landmarks._off_trail(g.to_local(Vector2(l.at[0], l.at[1])), Landmarks._spots(l.parts), turn, t)
+			for c in Landmarks._spots(l.parts):
+				var q := p + c.rotated(-turn)
+				var n := t.nearest(q.x, q.y, 6.0)
+				assert_true(n.z == 0.0 or absf(n.y) > 1.8)
+
+
+## Rainier's creeks run downhill in their beds, and every crossing has a deck clear
+## of the water, with the ground open underneath it.
+func test_creeks_and_footbridges() -> void:
+	var path := Showcase.DIR.path_join("mount-rainier/route.gpx")
+	var r := RouteLibrary.load_route(path)
+	var g := Geo.for_route(r)
+	var dem := RouteDem.load_for(path, g)
+	assert_true(dem.streams.size() > 20)
+	var wet := 0
+	var all := 0
+	var up := 0
+	for s in dem.streams:
+		for i in range(1, s.size()):
+			up += int(s[i].y > s[i - 1].y + 0.02)
+			all += 1
+			wet += int(dem.height(s[i].x, s[i].z) < s[i].y + 0.3)
+	assert_true(wet > all * 0.8)
+	assert_true(up < 4)                                 # (a bank too tall to cut through)
+	var t := RouteTrail.new(r, g, dem)
+	assert_eq(dem.crossings.size(), 8)
+	assert_eq(t.bridges.size(), 9)                       # Pebble Creek is crossed going up and coming down
+	for b in t.bridges:
+		var z := (float(b.from) + float(b.to)) * 0.5 + t.start
+		assert_true(t.h_at(z) > float(b.level) + 0.45)
+		assert_true(t.bridge_depth(z) >= 3.0)

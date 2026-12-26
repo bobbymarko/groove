@@ -11,6 +11,8 @@ const FAR_ZOOM := 10
 var geo: Geo
 var sheets: Array[GroundSheet] = []   ## a showcase's own ground, finest first (its tiles stay empty)
 var plants: Image = null        ## and how green each square of the finest is (one byte)
+var streams: Array[PackedVector4Array] = []   ## its creeks, downstream: x, water level, z, half width
+var crossings: Array = []       ## where the trail meets them: {at: Vector2, half: the bridge's, level, rails}
 var _tiles: Dictionary = {}     ## Vector3i(zoom, x, y) -> PackedByteArray (256 * 256 RGB), decoded per sample
 
 
@@ -39,6 +41,7 @@ static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 		if not b.is_empty() and (img.load_jpg_from_buffer(b) if b[0] == 0xff else img.load_png_from_buffer(b)) == OK:
 			img.convert(Image.FORMAT_RGB8)
 			dem.plants = img
+		dem._load_streams(gpx_path.get_base_dir().path_join("streams.json"))
 		return dem
 	var dir := RouteElevation.dem_dir(gpx_path)
 	var d := DirAccess.open(dir)
@@ -55,6 +58,20 @@ static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 		var parts := f.get_basename().split("_")
 		dem._tiles[Vector3i(int(parts[0]), int(parts[1]), int(parts[2]))] = img.get_data()
 	return dem
+
+
+func _load_streams(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for s: Dictionary in d.streams:
+		var line := PackedVector4Array()
+		for i in range(0, s.p.size(), 4):
+			var p := geo.to_local(Vector2(s.p[i], s.p[i + 1]))
+			line.append(Vector4(p.x, s.p[i + 2], p.y, s.p[i + 3]))
+		streams.append(line)
+	for c: Dictionary in d.crossings:
+		crossings.append({"at": geo.to_local(Vector2(c.at[0], c.at[1])), "half": float(c.half), "level": float(c.level), "rails": bool(c.rails)})
 
 
 func has_data() -> bool:

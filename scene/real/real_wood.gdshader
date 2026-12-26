@@ -44,6 +44,11 @@ void fragment() {
 	} else {
 		float sp = vnoise(UV * 5.0) * 0.5 + vnoise(UV * 17.0) * 0.5;
 		col *= 0.7 + 0.5 * sp;
+		// Laid blocks.
+		float course = floor(UV.y / 0.28);
+		vec2 block = vec2(UV.x / 0.55 + 0.5 * mod(course, 2.0), UV.y / 0.28);
+		vec2 joint = (0.5 - abs(fract(block) - 0.5)) * vec2(0.55, 0.28);
+		col *= mix(0.45, 0.85 + 0.35 * hash21(floor(block)), smoothstep(0.008, 0.03, min(joint.x, joint.y)));
 		col = mix(col, vec3(0.16, 0.2, 0.1), smoothstep(0.62, 0.8, vnoise(UV * 1.3 + 7.0)) * 0.5);  // moss
 		rough = 0.92;
 	}

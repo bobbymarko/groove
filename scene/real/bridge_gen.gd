@@ -5,7 +5,7 @@ class_name BridgeGen
 ## on each bank, and stone abutments at the ends. Runs on the terrain worker.
 
 const WOOD := Color(0.42, 0.3, 0.2, 1.0)
-const STONE := Color(0.45, 0.44, 0.41, 0.0)
+const STONE := Color(0.3, 0.29, 0.27, 0.0)
 const DECK_HALF := 1.3        # 2.6 m wide (the trail is 1.5 m)
 const RAIL_SIDE := 1.25
 
@@ -13,7 +13,8 @@ const RAIL_SIDE := 1.25
 ## zc: where the stream crosses; half: reach along the trail either side;
 ## deck_top: deck height against the trail's; creek_half: the water's half width
 ## (the bents stand just outside it); ground: func(x, z, t) -> terrain height.
-static func build(zc: float, half: float, deck_top: float, creek_half: float, t: Trail, ground: Callable) -> Dictionary:
+## rails: false for a low plank bridge over a trickle.
+static func build(zc: float, half: float, deck_top: float, creek_half: float, t: Trail, ground: Callable, rails := true) -> Dictionary:
 	var b := {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "uv": PackedVector2Array(), "uv2": PackedVector2Array(), "i": PackedInt32Array()}
 	# Planks across the trail, 0.24 m apart.
 	var s := -half
@@ -38,7 +39,7 @@ static func build(zc: float, half: float, deck_top: float, creek_half: float, t:
 		s = s1
 	# Posts every 2 m, rails between them at 0.55 m and 1.05 m.
 	var n := int(round(half * 2.0 / 2.0))
-	for side in [-1.0, 1.0]:
+	for side in ([-1.0, 1.0] if rails else []):
 		var prev := {}
 		for j in n + 1:
 			var f := _frame(zc - half + j * (half * 2.0 / n), deck_top, t)

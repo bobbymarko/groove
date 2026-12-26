@@ -16,7 +16,9 @@ Heights: USGS 3DEP (lidar, public domain). Aerial: USGS/USDA NAIP, four bands
 An info.json already in the folder may ask for: "far_air" (pictures finer than the far
 heights by this much) and "horizon" (metres: horizon.dem, the mountains beyond, dropped
 by the earth's curve). For an "alpine" biome plants.dem also holds trees (G) and snow (B).
-Water comes from OpenStreetMap: import the GPX in Groove once and copy its .cover here.
+"streams": true (creeks and falls from OpenStreetMap, ODbL: laid along the lidar's own
+gullies and cut into near.dem; streams.json, with where the trail crosses them).
+Lakes and rivers come from OpenStreetMap: import the GPX in Groove once and copy its .cover here.
 Needs only the standard library, curl and macOS sips.
 """
 import array, concurrent.futures, json, math, os, re, struct, subprocess, sys, zlib
@@ -115,7 +117,7 @@ def png(path, w, h, ch, data, up=True):
         + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
 
 
-def heights(src, out, name, box):
+def heights(src, out, name, box, water=None):
     w, h, bpp, px = tiff(src)
     v = array.array("f", bytes(px))
     if name == "horizon":
@@ -123,6 +125,8 @@ def heights(src, out, name, box):
         for y in range(h):
             for x in range(w):
                 v[y * w + x] = max(v[y * w + x], 0.0) - (((x - w / 2) * kx) ** 2 + ((y - h / 2) * ky) ** 2) / 14.8e6   # (light bends a little round it)
+    if water is not None:
+        water.cut(v, w, h, box)
     good = [x for x in v if -900 < x < 9000]
     base = math.floor(min(good))
     STEP = max(0.04, math.ceil((max(good) - base) / 650.0) / 100.0)
@@ -232,6 +236,181 @@ def woods_and_snow(r, g, b, green, w, h):
     return soft(woods), soft(snow)
 
 
+class Streams:
+    """Mapped creeks near the route, slid sideways into the gully the lidar shows, flowing only
+    downhill. cut() lowers their beds into the ground; save() writes streams.json."""
+    REACH, STEP, SIDE = 600.0, 2.0, 9
+
+    def __init__(self, path, box, pts):
+        if not os.path.exists(path):
+            q = "[out:json][timeout:60];(way[waterway~'^(stream|river)$'](%f,%f,%f,%f);way[bridge][highway](%f,%f,%f,%f););out body geom;" % ((box[1], box[0], box[3], box[2]) * 2)
+            subprocess.run(["curl", "-sfL", "-m", "90", "-A", UA, "--data-urlencode", "data=" + q, "https://overpass-api.de/api/interpreter", "-o", path], check=True)
+        self.ways = json.load(open(path))["elements"]
+        self.la0, self.lo0 = (box[1] + box[3]) / 2, (box[0] + box[2]) / 2
+        self.kx, self.ky = 111320.0 * math.cos(math.radians(self.la0)), 110540.0
+        self.near = set()
+        for a, o in pts[::10]:
+            x, y = self.xy(a, o)
+            self.near.add((int(x // 100), int(y // 100)))
+        self.lines = []      # [width, [(x, y, water level)]]
+
+    def xy(self, la, lo):
+        return (lo - self.lo0) * self.kx, (la - self.la0) * self.ky
+
+    def ll(self, x, y):
+        return round(self.la0 + y / self.ky, 6), round(self.lo0 + x / self.kx, 6)
+
+    def close(self, p):
+        k = int(self.REACH // 100)
+        cx, cy = int(p[0] // 100), int(p[1] // 100)
+        return any((cx + i, cy + j) in self.near for i in range(-k, k + 1) for j in range(-k, k + 1) if i * i + j * j <= k * k)
+
+    def cut(self, v, w, h, box):
+        dx, dy = (box[2] - box[0]) * self.kx / w, (box[3] - box[1]) * self.ky / h
+        x0, y1 = self.xy(box[3], box[0])
+        def ground(x, y):
+            fx, fy = min(max((x - x0) / dx - 0.5, 0.0), w - 1.01), min(max((y1 - y) / dy - 0.5, 0.0), h - 1.01)
+            i, j = int(fx), int(fy)
+            fx, fy, k = fx - i, fy - j, j * w + i
+            return (v[k] * (1 - fx) + v[k + 1] * fx) * (1 - fy) + (v[k + w] * (1 - fx) + v[k + w + 1] * fx) * fy
+        def rank(e):
+            n = e["tags"].get("name", "")
+            return 3.4 if e["tags"]["waterway"] == "river" or "River" in n else (2.4 if n else 1.3)
+        ways = [e for e in self.ways if e["type"] == "way" and e["tags"].get("waterway") in ("stream", "river")
+            and float(e["tags"].get("width", 0)) < 20 and "tunnel" not in e["tags"]]
+        for e in sorted(ways, key=lambda e: (-rank(e), e["id"])):
+            pts = [self.xy(q["lat"], q["lon"]) for q in e["geometry"]]
+            run = []
+            for a, b in zip(pts, pts[1:]):
+                n = max(int(math.dist(a, b) / self.STEP), 1)
+                run += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n)]
+            run.append(pts[-1])
+            part = []
+            for q in run + [None]:
+                if q is not None and self.close(q):
+                    part.append(q)
+                elif part:
+                    if len(part) > 8:
+                        self.lay(part, rank(e), ground, q is None)
+                    part = []
+        old = array.array("f", v)
+        best = {}
+        for width, line in self.lines:
+            for i in range(len(line) - 1):
+                a, b = line[i], line[i + 1]
+                hw = self.half(width, line, i)
+                R = hw + 3.4
+                L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 or 1e-6
+                for py in range(max(int((y1 - max(a[1], b[1]) - R) / dy), 0), min(int((y1 - min(a[1], b[1]) + R) / dy) + 1, h)):
+                    for px in range(max(int((min(a[0], b[0]) - R - x0) / dx), 0), min(int((max(a[0], b[0]) + R - x0) / dx) + 1, w)):
+                        x, y = x0 + (px + 0.5) * dx, y1 - (py + 0.5) * dy
+                        t = min(max(((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2, 0.0), 1.0)
+                        d = math.hypot(x - a[0] - (b[0] - a[0]) * t, y - a[1] - (b[1] - a[1]) * t) - hw
+                        k = py * w + px
+                        if d < 3.4 and (k not in best or d < best[k][0]):
+                            best[k] = (d, a[2] + (b[2] - a[2]) * t)
+        self.wet = {}
+        for k, (d, level) in best.items():
+            if d < 0.5:
+                v[k] = level - 0.3
+            else:
+                s = min(max((d - 0.5) / 2.9, 0.0), 1.0)
+                s = s * s * (3 - 2 * s)
+                bank = min(max(old[k], level + 0.12), level + 0.2 + (d - 0.5) * 1.6)
+                v[k] = bank + (old[k] - bank) * s
+            self.wet[k] = d
+        print("creeks:", len(self.lines), "lines,", sum(len(q) for _, q in self.lines) * 2, "m")
+
+    @staticmethod
+    def half(width, line, i):
+        """Half the water's width: a thread at the spring, spread out where it falls."""
+        a, b = line[max(i - 1, 0)], line[min(i + 2, len(line) - 1)]
+        fall = (a[2] - b[2]) / max(math.dist(a[:2], b[:2]), 0.5)
+        return width * 0.5 * (0.55 + 0.45 * min(i / 150.0, 1.0)) * (1.0 + 1.9 * min(max((fall - 0.45) / 0.8, 0.0), 1.0))
+
+    def lay(self, line, width, ground, whole):
+        S = self.SIDE
+        rows, cost, back = [], [], []
+        for i, p in enumerate(line):
+            a, b = line[max(i - 3, 0)], line[min(i + 3, len(line) - 1)]
+            d = math.dist(a, b) or 1.0
+            nx, ny = -(b[1] - a[1]) / d, (b[0] - a[0]) / d
+            row = [(p[0] + nx * o, p[1] + ny * o) for o in range(-S, S + 1)]
+            hs = [ground(*q) for q in row]
+            low = min(hs)
+            own = [(q - low) * 1.2 + (o / S) ** 2 * 0.6 for q, o in zip(hs, range(-S, S + 1))]
+            if i:
+                now, frm = [], []
+                for k in range(2 * S + 1):
+                    c = min((cost[-1][j] + abs(k - j) * 0.5, j) for j in range(max(k - 1, 0), min(k + 2, 2 * S + 1)))
+                    now.append(c[0] + own[k])
+                    frm.append(c[1])
+                cost.append(now)
+                back.append(frm)
+            else:
+                cost.append(own)
+            rows.append(row)
+        k = min(range(2 * S + 1), key=lambda j: cost[-1][j])
+        out = []
+        for i in range(len(line) - 1, -1, -1):
+            out.append(rows[i][k])
+            if i:
+                k = back[i - 1][k]
+        out.reverse()
+        for _ in range(2):
+            out = [out[0]] + [((a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4) for a, b, c in zip(out, out[1:], out[2:])] + [out[-1]]
+        # Its mouth runs on into the creek it joins.
+        ends = [(math.dist(q[:2], out[-1]), q) for w, other in self.lines for q in other] if whole else []
+        if ends and min(ends)[0] < 25.0:
+            q = min(ends)[1]
+            n = max(int(math.dist(q[:2], out[-1]) / 2.0), 1)
+            e = out[-1]
+            out += [(e[0] + (q[0] - e[0]) * i / n, e[1] + (q[1] - e[1]) * i / n) for i in range(1, n + 1)]
+        level, res = 1e9, []
+        for q in out:
+            g = ground(*q)
+            level = max(min(level, g), g - 7.0)
+            res.append((q[0], q[1], level))
+        self.lines.append((width, res))
+
+    def bare(self, green):
+        """No meadow in the water or on its stones."""
+        for k, d in self.wet.items():
+            if d < 1.6:
+                green[k] = int(green[k] * min(max((d - 0.5) / 1.1, 0.0), 1.0))
+
+    def save(self, out):
+        gpx = [self.xy(float(a), float(o)) for a, o in re.findall(r'<trkpt lat="([-\d.]+)" lon="([-\d.]+)"', open(f"{out}/route.gpx").read())]
+        grid = {}
+        for width, line in self.lines:
+            for i in range(len(line) - 1):
+                grid.setdefault((int(line[i][0] // 10), int(line[i][1] // 10)), []).append((line, i, width))
+        decks = [[self.xy(q["lat"], q["lon"]) for q in e["geometry"]] for e in self.ways if e["type"] == "way" and "bridge" in e["tags"]]
+        found = []
+        for a, b in zip(gpx, gpx[1:]):
+            r = (b[0] - a[0], b[1] - a[1])
+            for i in (-1, 0, 1):
+                for j in (-1, 0, 1):
+                    for line, n, width in grid.get((int(a[0] // 10) + i, int(a[1] // 10) + j), ()):
+                        c, d = line[n], line[n + 1]
+                        s = (d[0] - c[0], d[1] - c[1])
+                        q = r[0] * s[1] - r[1] * s[0]
+                        if abs(q) < 1e-9:
+                            continue
+                        u = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / q
+                        t = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / q
+                        if 0 <= u < 1 and 0 <= t < 1:
+                            at = (a[0] + r[0] * u, a[1] + r[1] * u)
+                            if all(math.dist(at, f[0]) > 8.0 for f in found):
+                                deck = [math.dist(g[0], g[-1]) for g in decks if min(math.dist(at, g[0]), math.dist(at, g[-1])) < 16.0]
+                                slant = min(math.hypot(*r) * math.hypot(*s) / abs(q), 1.8)
+                                found.append((at, max(max(deck, default=0.0) / 2, self.half(width, line, n) * slant + 3.0, 4.0), c[2], bool(deck)))
+        json.dump({"streams": [{"p": [c for i, q in enumerate(line) for c in (*self.ll(*q[:2]), round(q[2] - 0.12, 2), round(self.half(width, line, i), 2))]} for width, line in self.lines],
+            "crossings": [{"at": self.ll(*at), "half": round(half, 1), "level": round(level, 2), "rails": rails} for at, half, level, rails in found]},
+            open(f"{out}/streams.json", "w"), separators=(",", ":"))
+        print("crossings:", [(round(q[1], 1), q[3]) for q in found])
+
+
 def there_and_back(gpx, src, box, out, name):
     """The route out, a drop-shaped loop to turn, the same way back and a loop at the start."""
     text = open(gpx).read()
@@ -321,7 +500,8 @@ def main():
         list(pool.map(lambda j: fetch(*j), [(DEM, b, bw, bh, "F32", f"{tmp}/horizon_dem.tif") for b, bw, bh in wide] + [
             (DEM, nb, nw, nh, "F32", f"{tmp}/near_dem.tif"), (DEM, fb, fw, fh, "F32", f"{tmp}/far_dem.tif"),
             (NAIP, nb, nw, nh, "U8", f"{tmp}/near_air.tif"), (NAIP, fb, fw * k, fh * k, "U8", f"{tmp}/far_air.tif")]))
-    heights(f"{tmp}/near_dem.tif", out, "near", nb)
+    water = Streams(f"{tmp}/water.json", nb, pts) if info.get("streams") else None
+    heights(f"{tmp}/near_dem.tif", out, "near", nb, water)
     heights(f"{tmp}/far_dem.tif", out, "far", fb)
     for b, _, _ in wide:
         heights(f"{tmp}/horizon_dem.tif", out, "horizon", b)
@@ -329,6 +509,8 @@ def main():
     w, h, bpp, px = colour(f"{tmp}/near_air.tif", out, "near", tmp)
     r, ir = px[0::bpp], px[3::bpp]
     green = bytearray(min(max(int(255 * (b - a) / max(a + b, 1) * 1.6), 0), 255) for a, b in zip(r, ir))
+    if water:
+        water.bare(green)
     if info.get("biome") == "alpine":
         rgb = bytearray(w * h * 3)
         rgb[0::3] = green
@@ -337,6 +519,8 @@ def main():
     else:
         png(f"{out}/plants.dem", w, h, 1, green)
     there_and_back(gpx, f"{tmp}/near_dem.tif", nb, out, name.replace("-", " ").title())
+    if water:
+        water.save(out)
 
 
 if __name__ == "__main__":
