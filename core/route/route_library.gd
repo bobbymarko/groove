@@ -44,6 +44,11 @@ static func list() -> Array[String]:
 	return out
 
 
+## Every route to choose from: the ones that come with Groove, then the user's.
+static func all() -> Array[String]:
+	return Showcase.list() + list()
+
+
 static func sidecar_path(gpx_path: String) -> String:
 	return gpx_path.get_basename() + ".route.json"
 
@@ -55,6 +60,9 @@ static func load_route(gpx_path: String) -> Route:
 		last_error = GpxParser.last_error
 		return null
 	r.source = gpx_path
+	if Showcase.is_showcase(gpx_path):
+		Showcase.dress(r)
+		return r
 	var side := sidecar_path(gpx_path)
 	if FileAccess.file_exists(side):
 		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))

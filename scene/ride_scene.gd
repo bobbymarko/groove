@@ -40,6 +40,7 @@ var wildlife: Wildlife           ## the realistic look's animals (R44); none amo
 var debug_animals: Array[String] = []   ## tooling: these species placed ahead at once
 var effort := 0.5                ## current target as a fraction of FTP (drives the horde)
 var rain: Rain
+var hill_shade: HillShade          ## a canyon ride: the shadow of its own walls
 var real_rain: RealRain          ## the realistic look's rain (the pixel streaks stay off)
 var rain_override := -1.0        ## tooling: fixed rain intensity
 var _rain := 0.0                 ## current rain intensity 0..1, eased toward the schedule
@@ -199,6 +200,9 @@ func _ready() -> void:
 			terrain.biome_map = BiomeMap.for_route(route, route_start)
 		terrain.use_real_ground(real.ground_type(), real.flora)
 	_world.add_child(terrain)
+	if real and dem != null and not dem.sheets.is_empty():
+		hill_shade = HillShade.new(dem.sheets)
+		_world.add_child(hill_shade)
 	backdrop = Backdrop.new()
 	_world.add_child(backdrop)
 	marks = TreadMarks.new()
@@ -554,6 +558,11 @@ func _process(raw_delta: float) -> void:
 	var delta := raw_delta * time_scale
 	var grade := trail.grade_at(distance)
 	var speed := physics.step(power, grade, delta, riding)
+	if trail is RouteTrail and trail.fine:      # a real mountain trail: brake for its hairpins
+		var most: float = trail.brake_speed(distance)
+		if speed > most:
+			speed = maxf(most, speed - RouteTrail.BRAKE * 2.0 * delta)
+			physics.speed = speed
 	if riding:
 		distance += speed * delta
 		avg_speed = lerpf(avg_speed, speed, clampf(delta / 15.0, 0.0, 1.0))
@@ -631,6 +640,8 @@ func _process(raw_delta: float) -> void:
 			if terrain.grass:
 				terrain.grass.eye_override = lod_eye
 		real.update(lod_eye, raw_delta, real_rain.wetness())
+		if hill_shade:
+			hill_shade.update(_sun.global_transform.basis.z.normalized())
 	rain.follow(camera.global_position)
 	backdrop.follow(rider.global_position)
 	if far_range:

@@ -79,6 +79,14 @@ shade_cloud_at={
 "type": "vec4",
 "value": Vector4(0, 0, 1, 0)
 }
+shade_hills={
+"type": "sampler2D",
+"value": ""
+}
+shade_hills_at={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 shade_amount={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

@@ -24,6 +24,7 @@ const PLACES := {
 	"coast": {"preset": "coast", "hour": 17.6, "animal": "", "back": 12.0, "at": 900.0},
 	"dunes": {"preset": "dunes", "hour": 16.8, "animal": "", "back": 12.0, "at": 600.0},
 	"tropical": {"preset": "tropical", "hour": 9.5, "animal": "", "back": 12.0, "at": 600.0},
+	"canyon": {"preset": "canyon", "hour": 16.6, "animal": "", "back": 12.0, "at": 650.0, "route": "res://assets/routes/angels-landing/route.gpx"},
 	"apocalypse": {"preset": "apocalypse", "hour": 16.0, "animal": "", "back": 12.0, "at": 600.0},
 }
 const WASH := 0.5
@@ -130,6 +131,8 @@ func _build_world() -> void:
 	scene.ambient = true
 	scene.look_override = "real"
 	scene.preset_override = str(_card.preset)
+	if _card.has("route"):
+		scene.route = RouteLibrary.load_route(str(_card.route))
 	scene.hour_override = float(_card.hour)
 	scene.rain_override = 0.0
 	scene.distance = force_at if force_at >= 0.0 else float(_card.at)   # (the animals are placed the same way every time: Wildlife.reseed)

@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Build a showcase route's bundled ground (assets/routes/<name>/) from public US data.
+
+  tools/build_showcase.py <name> <route.gpx> <download dir>
+
+Heights: USGS 3DEP (lidar, public domain). Aerial: USGS/USDA NAIP, four bands
+(public domain). Downloads are kept in <download dir> and reused. Writes:
+  near.dem, far.dem   heights, 16 bits split over R and G of a PNG (named .dem
+                      so Godot does not import it), with near.json / far.json
+  near.air, far.air   the ground's colour from above (JPEG)
+  near.nrm            the near ground's normals (JPEG): cliffs seen from afar
+  plants.dem          how green each 2 m square is (0..255), from red and infrared
+  route.gpx           there and back, turning in a small loop at each end
+Water comes from OpenStreetMap: import the GPX in Groove once and copy its .cover here.
+Needs only the standard library, curl and macOS sips.
+"""
+import array, concurrent.futures, json, math, os, re, struct, subprocess, sys, zlib
+
+UA = "GrooveRouteBuilder/0.1"
+DEM = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage"
+STEP = 0.04            # metres per height unit
+NEAR = (1250.0, 2.0)   # reach beyond the route, metres a pixel
+FAR = (8800.0, 20.0)
+FAR_AIR = 10.0
+
+
+def fetch(url, box, w, h, kind, out):
+    if os.path.exists(out):
+        return
+    q = f"{url}?bbox={','.join('%.6f' % v for v in box)}&bboxSR=4326&imageSR=4326&size={w},{h}&format=tiff&adjustAspectRatio=false&pixelType={kind}&interpolation=RSP_BilinearInterpolation&f=json"
+    get = ["curl", "-sfL", "-m", "240", "--retry", "3", "--retry-delay", "5", "--retry-all-errors", "-A", UA]
+    href = json.loads(subprocess.run(get + [q], check=True, stdout=subprocess.PIPE).stdout)["href"]
+    subprocess.run(get + ["-o", out + ".part", href], check=True)
+    os.replace(out + ".part", out)
+    # (Left to itself the server widens the box to square its degrees.)
+    got = corner(out)
+    if max(abs(got[0] - box[0]) * w, abs(got[1] - box[3]) * h) > max(box[2] - box[0], box[3] - box[1]) * 0.6 or \
+            abs(got[2] * w - (box[2] - box[0])) > 1e-5 or abs(got[3] * h - (box[3] - box[1])) > 1e-5:
+        os.remove(out)
+        sys.exit(f"{out}: the server sent another area than asked for: {got}")
+
+
+def corner(path):
+    """A GeoTIFF's west, north and degrees a pixel."""
+    b = open(path, "rb").read()
+    e = "<" if b[:2] == b"II" else ">"
+    o = struct.unpack(e + "I", b[4:8])[0]
+    at = {}
+    for i in range(struct.unpack(e + "H", b[o:o + 2])[0]):
+        tag, _, _, v = struct.unpack(e + "HHII", b[o + 2 + i * 12:o + 14 + i * 12])
+        at[tag] = v
+    west, north = struct.unpack(e + "2d", b[at[33922] + 24:at[33922] + 40])
+    return (west, north) + struct.unpack(e + "2d", b[at[33550]:at[33550] + 16])
+
+
+def tiff(path):
+    """An uncompressed TIFF's pixels: (width, height, bytes per pixel, rows as one bytearray)."""
+    b = open(path, "rb").read()
+    e = "<" if b[:2] == b"II" else ">"
+    at = struct.unpack(e + "I", b[4:8])[0]
+    tags = {}
+    size = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 11: 4, 12: 8, 16: 8}
+    for i in range(struct.unpack(e + "H", b[at:at + 2])[0]):
+        t, k, n, v = struct.unpack(e + "HHI4s", b[at + 2 + i * 12:at + 14 + i * 12])
+        if k not in (3, 4):
+            continue
+        z = size[k] * n
+        raw = v[:z] if z <= 4 else b[struct.unpack(e + "I", v)[0]:][:z]
+        tags[t] = struct.unpack(e + str(n) + ("H" if k == 3 else "I"), raw)
+    w, h = tags[256][0], tags[257][0]
+    assert tags.get(259, (1,))[0] == 1, "compressed"
+    bpp = sum(tags[258]) // 8
+    out = bytearray(w * h * bpp)
+    if 324 in tags:
+        tw, th, offs = tags[322][0], tags[323][0], tags[324]
+        across = (w + tw - 1) // tw
+        for k, o in enumerate(offs):
+            x0, y0 = (k % across) * tw, (k // across) * th
+            n = min(tw, w - x0) * bpp
+            for y in range(min(th, h - y0)):
+                s = o + y * tw * bpp
+                d = ((y0 + y) * w + x0) * bpp
+                out[d:d + n] = b[s:s + n]
+    else:
+        rows, n = tags.get(278, (h,))[0], w * bpp
+        for k, o in enumerate(tags[273]):
+            for y in range(k * rows, min((k + 1) * rows, h)):
+                s = o + (y - k * rows) * n
+                out[y * n:(y + 1) * n] = b[s:s + n]
+    return w, h, bpp, out
+
+
+def png(path, w, h, ch, data, up=True):
+    n = w * ch
+    zero = bytes(n)
+    raw = bytearray()
+    for y in range(h):
+        row = data[y * n:(y + 1) * n]
+        if up:
+            prev = data[(y - 1) * n:y * n] if y else zero
+            raw.append(2)
+            raw += bytes((a - b) & 255 for a, b in zip(row, prev))
+        else:
+            raw.append(0)
+            raw += row
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, {1: 0, 3: 2}[ch], 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
+
+
+def heights(src, out, name, box):
+    w, h, bpp, px = tiff(src)
+    v = array.array("f", bytes(px))
+    good = [x for x in v if -500 < x < 9000]
+    base = math.floor(min(good))
+    rgb = bytearray(w * h * 3)
+    for i, x in enumerate(v):
+        k = min(max(int((x - base) / STEP + 0.5), 0), 65535)
+        rgb[i * 3] = k >> 8
+        rgb[i * 3 + 1] = k & 255
+    png(f"{out}/{name}.dem", w, h, 3, rgb)
+    if name == "near":
+        normals(v, w, h, box, out)
+    json.dump({"west": box[0], "south": box[1], "east": box[2], "north": box[3], "w": w, "h": h, "base": base, "step": STEP},
+        open(f"{out}/{name}.json", "w"))
+    print(name, w, h, "heights", round(min(good)), "to", round(max(good)), "m")
+
+
+def normals(v, w, h, box, out):
+    dx = (box[2] - box[0]) * 111320.0 * math.cos(math.radians((box[1] + box[3]) / 2)) / w * 2
+    dz = (box[3] - box[1]) * 110540.0 / h * 2
+    px = bytearray(b"\x80\xff\x80" * (w * h))
+    for y in range(1, h - 1):
+        r = y * w
+        for x in range(1, w - 1):
+            i = r + x
+            gx, gz = (v[i - 1] - v[i + 1]) / dx, (v[i - w] - v[i + w]) / dz
+            k = 127.0 / math.sqrt(gx * gx + gz * gz + 1.0)
+            px[i * 3:i * 3 + 3] = bytes((int(128 + gx * k), int(128 + k), int(128 + gz * k)))
+    jpeg(px, w, h, out, "near", "nrm", out + "/tmp")
+
+
+def jpeg(rgb, w, h, out, name, ext, tmp):
+    png(f"{tmp}.png", w, h, 3, rgb, False)
+    subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "82", f"{tmp}.png", "--out", f"{tmp}.jpg"],
+        check=True, stdout=subprocess.DEVNULL)
+    os.replace(f"{tmp}.jpg", f"{out}/{name}.{ext}")
+    os.remove(f"{tmp}.png")
+
+
+def onto_ledge(pts, ground, kx, ky):
+    """The mapped line lies a few metres off the path the lidar shows. Every 2 m, slide it
+    sideways to where the ground is level across, changing height and offset gently (Viterbi)."""
+    la0, lo0 = pts[0][0], pts[0][1]
+    xy = [((p[1] - lo0) * kx, (p[0] - la0) * ky) for p in pts]
+    line, left = [xy[0]], 0.0
+    for a, b in zip(xy, xy[1:]):
+        d = math.dist(a, b)
+        t = 2.0 - left
+        while t <= d:
+            line.append((a[0] + (b[0] - a[0]) * t / d, a[1] + (b[1] - a[1]) * t / d))
+            t += 2.0
+        left = (left + d) % 2.0
+    g = lambda x, y: ground(la0 + y / ky, lo0 + x / kx)
+    offs = [o * 0.75 for o in range(-11, 12)]
+    grid, cost, back = [], [], []
+    for i, p in enumerate(line):
+        a, b = line[max(i - 2, 0)], line[min(i + 2, len(line) - 1)]
+        d = math.dist(a, b) or 1.0
+        nx, ny = -(b[1] - a[1]) / d, (b[0] - a[0]) / d
+        row, own = [], []
+        for o in offs:
+            x, y = p[0] + nx * o, p[1] + ny * o
+            h = g(x, y)
+            tilt = max(abs(g(x + nx * s, y + ny * s) - h) for s in (-2.0, 2.0)) / 2.0
+            row.append((x, y, h))
+            own.append(min(tilt, 3.0) ** 2 * 2.0 + (o / 5.0) ** 2)
+        if i:
+            now, frm = [], []
+            for k, q in enumerate(row):
+                best = min((cost[-1][j] + ((k - j) * 0.9) ** 2 + ((q[2] - grid[-1][j][2]) / 2.0 / 0.35) ** 2, j)
+                    for j in range(max(k - 2, 0), min(k + 3, len(offs))))
+                now.append(best[0] + own[k])
+                frm.append(best[1])
+            cost.append(now)
+            back.append(frm)
+        else:
+            cost.append(own)
+        grid.append(row)
+    k = min(range(len(offs)), key=lambda j: cost[-1][j])
+    out, moved = [], 0.0
+    for i in range(len(line) - 1, -1, -1):
+        out.append(grid[i][k])
+        moved += abs(offs[k])
+        if i:
+            k = back[i - 1][k]
+    out.reverse()
+    print("moved the line %.1f m on average onto the ledge" % (moved / len(line)))
+    hs = [q[2] for q in out]
+    return [(la0 + q[1] / ky, lo0 + q[0] / kx, sum(hs[max(i - 4, 0):i + 5]) / len(hs[max(i - 4, 0):i + 5])) for i, q in enumerate(out)]
+
+
+def there_and_back(gpx, src, box, out, name):
+    """The route out, a drop-shaped loop to turn, the same way back and a loop at the start."""
+    text = open(gpx).read()
+    pts = [(float(a), float(o), float(e)) for a, o, e in re.findall(r'<trkpt lat="([-\d.]+)" lon="([-\d.]+)"[^>]*>\s*<ele>([-\d.]+)', text)]
+    w, h, bpp, px = tiff(src)
+    v = array.array("f", bytes(px))
+    kx, ky = 111320.0 * math.cos(math.radians((box[1] + box[3]) / 2)), 110540.0
+    def ground(la, lo):
+        x = min(max(int((lo - box[0]) / (box[2] - box[0]) * w), 0), w - 1)
+        y = min(max(int((box[3] - la) / (box[3] - box[1]) * h), 0), h - 1)
+        return v[y * w + x]
+    pts = onto_ledge(pts, ground, kx, ky)
+    def loop(at, before):
+        head = math.atan2((at[0] - before[0]) * ky, (at[1] - before[1]) * kx)
+        best = None
+        for turn, L in [(t, l) for t in range(-180, 180, 10) for l in (22.0, 17.0, 13.0)]:   # where the ground is most level
+            a, ring = head + math.radians(turn), []
+            for i in range(1, 24):
+                t = math.pi / 4 - math.pi / 2 * i / 24
+                r = L * math.sqrt(max(math.cos(2 * t), 0.0))
+                la, lo = at[0] + r * math.sin(a + t) / ky, at[1] + r * math.cos(a + t) / kx
+                ring.append((la, lo, ground(la, lo)))
+            rough = max(abs(q[2] - ground(*at[:2])) for q in ring) + abs(turn) * 0.008 + (22.0 - L) * 0.15
+            if best is None or rough < best[0]:
+                best = (rough, ring, turn, L)
+        print("turning loop: ground within %.1f m, turned %d, %.0f m long" % (best[0], best[2], best[3]))
+        return best[1]
+    all_ = pts + loop(pts[-1], pts[-4]) + pts[::-1] + loop(pts[0], pts[3]) + [pts[0]]
+    rows = "\n".join('<trkpt lat="%.7f" lon="%.7f"><ele>%.1f</ele></trkpt>' % q for q in all_)
+    open(f"{out}/route.gpx", "w").write(f"""<?xml version="1.0" encoding="UTF-8"?>
+<!-- Path (c) OpenStreetMap contributors, ODbL. Heights: USGS 3DEP. -->
+<gpx version="1.1" creator="Groove" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>{name}</name><trkseg>
+{rows}
+</trkseg></trk></gpx>
+""")
+
+
+def colour(src, out, name, tmp):
+    w, h, bpp, px = tiff(src)
+    rgb = bytearray(w * h * 3)
+    for c in range(3):
+        rgb[c::3] = px[c::bpp]
+    jpeg(rgb, w, h, out, name, "air", f"{tmp}/{name}")
+    return w, h, bpp, px
+
+
+def main():
+    name, gpx, tmp = sys.argv[1:4]
+    out = f"assets/routes/{name}"
+    os.makedirs(out, exist_ok=True)
+    os.makedirs(tmp, exist_ok=True)
+    pts = [(float(a), float(o)) for a, o in re.findall(r'<trkpt lat="([-\d.]+)" lon="([-\d.]+)"', open(gpx).read())]
+    la, lo = [p[0] for p in pts], [p[1] for p in pts]
+    def frame(reach, res):
+        dy = reach / 110540.0
+        kx = 111320.0 * math.cos(math.radians((min(la) + max(la)) / 2))
+        b = (min(lo) - reach / kx, min(la) - dy, max(lo) + reach / kx, max(la) + dy)
+        return b, round((b[2] - b[0]) * kx / res), round((b[3] - b[1]) * 110540.0 / res)
+    nb, nw, nh = frame(*NEAR)
+    fb, fw, fh = frame(*FAR)
+    k = int(FAR[1] / FAR_AIR)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        list(pool.map(lambda j: fetch(*j), [
+            (DEM, nb, nw, nh, "F32", f"{tmp}/near_dem.tif"), (DEM, fb, fw, fh, "F32", f"{tmp}/far_dem.tif"),
+            (NAIP, nb, nw, nh, "U8", f"{tmp}/near_air.tif"), (NAIP, fb, fw * k, fh * k, "U8", f"{tmp}/far_air.tif")]))
+    heights(f"{tmp}/near_dem.tif", out, "near", nb)
+    heights(f"{tmp}/far_dem.tif", out, "far", fb)
+    colour(f"{tmp}/far_air.tif", out, "far", tmp)
+    w, h, bpp, px = colour(f"{tmp}/near_air.tif", out, "near", tmp)
+    r, ir = px[0::bpp], px[3::bpp]
+    green = bytearray(min(max(int(255 * (b - a) / max(a + b, 1) * 1.6), 0), 255) for a, b in zip(r, ir))
+    png(f"{out}/plants.dem", w, h, 1, green)
+    there_and_back(gpx, f"{tmp}/near_dem.tif", nb, out, name.replace("-", " ").title())
+
+
+if __name__ == "__main__":
+    main()

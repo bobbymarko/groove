@@ -14,6 +14,7 @@
 // wind.gdshaderinc (vnoise) first. Without the bake (no renderer) it falls back
 // to noise; without the scan, to the bake's own finer octaves.
 
+uniform float rock_lichen = 1.0;        // 0: a desert's clean stone
 uniform sampler2D rock_detail : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool rock_baked = false;
 uniform bool rock_scan = false;
@@ -163,8 +164,8 @@ void rock_surface(vec3 p, vec3 dpx, vec3 dpy, vec3 n0, float dist, vec3 tint, ve
 	// Lichen on the raised parts only, pale specks of other minerals.
 	float enc = smoothstep(0.5, 0.64, big2 * 0.6 + B.c * 0.5) * smoothstep(0.35, 0.6, hgt);
 	vec3 lichen = mix(vec3(0.4, 0.42, 0.37), vec3(0.46, 0.4, 0.22), smoothstep(0.5, 0.62, A.c));
-	alb = mix(alb, lichen * (0.55 + 0.7 * B.h), enc * 0.3);
-	alb = mix(alb, vec3(0.55, 0.54, 0.5) * (0.5 + 0.7 * C.h), smoothstep(0.62, 0.7, B.c * 0.6 + C.c * 0.5) * 0.4 * ck);
+	alb = mix(alb, lichen * (0.55 + 0.7 * B.h), enc * 0.3 * rock_lichen);
+	alb = mix(alb, vec3(0.55, 0.54, 0.5) * (0.5 + 0.7 * C.h), smoothstep(0.62, 0.7, B.c * 0.6 + C.c * 0.5) * 0.4 * ck * rock_lichen);
 	// Moss on faces that look up, thickest in the hollows, in patches a hand
 	// to an arm across with bare stone between (not one cap over the whole top:
 	// the patches come from noise at two sizes, weighing as much as the slope does).

@@ -9,6 +9,8 @@ const NEAR_ZOOM := 14
 const FAR_ZOOM := 10
 
 var geo: Geo
+var sheets: Array[GroundSheet] = []   ## a showcase's own ground, finest first (its tiles stay empty)
+var plants: Image = null        ## and how green each square of the finest is (one byte)
 var _tiles: Dictionary = {}     ## Vector3i(zoom, x, y) -> PackedByteArray (256 * 256 RGB), decoded per sample
 
 
@@ -27,6 +29,16 @@ static func decode(img: Image) -> PackedFloat32Array:
 static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 	var dem := RouteDem.new()
 	dem.geo = g
+	if Showcase.is_showcase(gpx_path):
+		for n in ["near.dem", "far.dem"]:
+			var s := GroundSheet.load_from(gpx_path.get_base_dir().path_join(n), g)
+			if s != null:
+				dem.sheets.append(s)
+		var img := Image.new()
+		if img.load_png_from_buffer(FileAccess.get_file_as_bytes(gpx_path.get_base_dir().path_join("plants.dem"))) == OK:
+			img.convert(Image.FORMAT_L8)
+			dem.plants = img
+		return dem
 	var dir := RouteElevation.dem_dir(gpx_path)
 	var d := DirAccess.open(dir)
 	if d == null:
@@ -45,7 +57,7 @@ static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 
 
 func has_data() -> bool:
-	return not _tiles.is_empty()
+	return not _tiles.is_empty() or not sheets.is_empty()
 
 
 func tile_count() -> int:
@@ -54,6 +66,12 @@ func tile_count() -> int:
 
 ## Ground height at local (x, z) metres: zoom 14 where cached, else zoom 10, else 0.
 func height(x: float, z: float) -> float:
+	if not sheets.is_empty():
+		var k := sheets[0].share(x, z)
+		if k >= 1.0 or sheets.size() == 1:
+			return sheets[0].height(x, z)
+		var far := sheets[1].height(x, z)
+		return far if k <= 0.0 else lerpf(far, sheets[0].height(x, z), k)
 	var ll := geo.to_latlon(Vector2(x, z))
 	var h: Variant = _sample(ll, NEAR_ZOOM)
 	if h == null:
@@ -86,3 +104,20 @@ func _px(zoom: int, gx: int, gy: int) -> Variant:
 	var b := tile as PackedByteArray
 	var k := ((gy & 255) * 256 + (gx & 255)) * 3
 	return b[k] * 256.0 + b[k + 1] + b[k + 2] / 256.0 - 32768.0
+
+
+## How green the ground is at (x, z), 0 bare .. 1 a full crown (showcases only).
+func green(x: float, z: float) -> float:
+	if plants == null:
+		return 0.0
+	var b := sheets[0].box
+	var ix := int((x - b.position.x) / b.size.x * plants.get_width())
+	var iz := int((z - b.position.y) / b.size.y * plants.get_height())
+	if ix < 0 or iz < 0 or ix >= plants.get_width() or iz >= plants.get_height():
+		return 0.0
+	return plants.get_pixel(ix, iz).r
+
+
+## Rise over run.
+func steepness(x: float, z: float) -> float:
+	return Vector2(height(x + 2.0, z) - height(x - 2.0, z), height(x, z + 2.0) - height(x, z - 2.0)).length() / 4.0

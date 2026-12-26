@@ -25,6 +25,8 @@ global uniform sampler2D shade_cloud : filter_linear, repeat_disable;   // r sun
 global uniform vec4 shade_near_at;   // xy world xz of the map's corner, z 1 / its size in metres, w how far from its middle it holds
 global uniform vec4 shade_far_at;
 global uniform vec4 shade_cloud_at;  // xy corner, z 1 / size, w the height of the plane it lies on
+global uniform sampler2D shade_hills : filter_linear, repeat_disable;   // r how high the land's own shadow reaches (over w), g sky seen from the ground
+global uniform vec4 shade_hills_at;  // xy corner, z 1 / size (0: no such map), w the height r is measured from
 global uniform vec4 shade_amount;    // x canopy (0 off), y cloud shadow strength, z leaf green, w the sun's shadow reach
 global uniform vec4 shade_trees;     // xy the eye's x and z, z where trees are gone (metres from it), w the same along the trail (strip rides)
 global uniform vec3 sun_dir;         // toward the sun or moon
@@ -70,6 +72,19 @@ float shade_cloud_sun(vec3 wp) {
 	return mix(1.0, t, shade_amount.y * (1.0 - edge));
 }
 
+// The land's own shade (HillShade, showcase routes): x sunlight left by the
+// canyon walls, y how much of the sky the ground there sees.
+vec2 shade_land(vec3 wp) {
+	if (shade_hills_at.z <= 0.0) {
+		return vec2(1.0);
+	}
+	vec2 uv = (wp.xz - shade_hills_at.xy) * shade_hills_at.z;
+	float edge = smoothstep(0.42, 0.49, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+	vec2 t = textureLod(shade_hills, uv, 0.0).rg;
+	float over = wp.y - shade_hills_at.w - t.x;
+	return mix(vec2(smoothstep(-5.0, 3.0, over), t.y), vec2(1.0), edge);
+}
+
 // The general case, from the cover (shade_cover) already looked up at wp.
 // dist: metres from the eye. open: 0 at the foot of the
 // wood .. 1 up in the light above it. own: cover a tree's own crown adds over
@@ -83,7 +98,13 @@ Shade shade_from(vec2 c, vec3 wp, float dist, float open, float own) {
 	s.contact = min(c.y, 1.0);
 	float occ = 1.0 - exp(-s.cover);
 	s.amb = (1.0 - 0.7 * occ) * mix(vec3(1.0), vec3(0.84, 1.0, 0.78), occ * shade_amount.z);
-	s.sun = shade_cloud_sun(wp);
+	vec2 land = shade_land(wp);
+	if (shade_hills_at.z > 0.0) {
+		// Deep in a canyon less sky, and light thrown back by red walls.
+		s.amb *= mix(vec3(0.62, 0.42, 0.3), vec3(1.0, 0.97, 0.93), land.y);
+		s.amb *= mix(vec3(1.25, 0.98, 0.78), vec3(1.0), land.x);
+	}
+	s.sun = shade_cloud_sun(wp) * land.x;
 	// Within the shadow maps' reach the trees' real shadows already fall;
 	// beyond it the crowns' cover shades the sun too, looked up where the
 	// sun's ray passes through them (a crown's middle is ~7 m up).

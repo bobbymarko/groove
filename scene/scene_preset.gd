@@ -89,6 +89,26 @@ const PRESETS := {
 		"cover": ["un/Plant_1.obj", "un/Plant_2.obj", "un/Plant_3.obj", "un/Grass.obj"],
 		"snow": false, "prop_snow": false, "sun_lift": 40.0, "dead_share": 0.0, "rain_chance": 0.0, "tree_density": 0.28,
 	},
+	"canyon": {
+		"name": "Canyon", "description": "Red rock walls, juniper and sage",
+		"colors": {
+			"SKY_TOP": "6fa8e6", "SKY_MID": "a8cbee", "SKY_LOW": "e6d7c0", "SKY_HORIZON": "f4e3c8", "FOG": "eadbc4",
+			"SNOW": "d8b77c", "SNOW_MID": "cba86a", "SNOW_SHADE": "b8935a", "SNOW_SHADOW": "8f7a5a", "SNOW_BRIGHT": "e8cd92",
+			"TRAIL": "b08a58", "TRAIL_DARK": "8e6c42", "ROCK": "b0664a", "ROCK_DARK": "7a4432",
+			"MOUNTAIN_FAR": "e6cdb8", "MOUNTAIN_FAR2": "d8b59d", "MOUNTAIN_MID": "c99a80", "MOUNTAIN_MID2": "b98066", "MOUNTAIN_NEAR": "a86a4c",
+			"MOUNTAIN_SNOW": "eedcc6",
+			"PINE": "5f9a4e", "PINE_LIGHT": "9cc86a", "PINE_DARK": "3a6a30", "TRUNK": "6a4a34", "BRANCH": "8a6446", "BERRY": "d04a4a",
+			"FLOWER": "f07090", "FLOWER_DARK": "b03060",
+		},
+		"trees": ["un/Cactus_1.obj", "un/Cactus_2.obj", "un/Cactus_3.obj", "un/Cactus_4.obj", "un/Cactus_5.obj",
+			"un/CactusFlowers_2.obj", "un/CactusFlowers_3.obj", "un/CactusFlowers_4.obj", "un/CactusFlowers_5.obj",
+			"un/PalmTree_1.obj", "un/PalmTree_2.obj", "un/PalmTree_3.obj", "un/PalmTree_4.obj"],
+		"tree_scale": [1.4, 2.2],
+		"dead": [],
+		"rocks": ["un/Rock_1.obj", "un/Rock_2.obj", "un/Rock_3.obj", "un/Rock_4.obj", "un/Rock_5.obj", "un/Rock_6.obj", "un/Rock_7.obj"],
+		"cover": ["un/Plant_1.obj", "un/Plant_2.obj", "un/Plant_3.obj", "un/Grass.obj"],
+		"snow": false, "prop_snow": false, "sun_lift": 40.0, "dead_share": 0.0, "rain_chance": 0.0, "tree_density": 0.28,
+	},
 	"birchwood": {
 		"name": "Birchwood", "description": "White birches and willows over soft green",
 		"colors": {

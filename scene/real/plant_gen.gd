@@ -885,6 +885,31 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 	return _mesh(t.wood if lod == 0 else null, t.leaf, bark_mat, leaf_mat)
 
 
+## A Utah juniper or pinyon: short, broad, dense to near the ground, often on two or three stems.
+static func juniper(seed_value: int, bark_mat: Material, leaf_mat: Material, leaf_col: Color, bark_col: Color, lod := 0) -> ArrayMesh:
+	var t := Crown.new()
+	t.rng = RandomNumberGenerator.new()
+	t.rng.seed = seed_value
+	t.leaf = _cards()
+	t.wood = Builder.new() if lod == 0 else t.leaf
+	t.lod = lod
+	t.bark_col = bark_col if lod == 0 else bark_col * FAR_WOOD
+	t.leaf_col = leaf_col
+	t.cells = [LEAF_SMALL]
+	t.card_size = 0.62
+	t.cards_per = [11, 9, 6]
+	var rng := t.rng
+	t.H = rng.randf_range(3.2, 5.2)
+	t.crown_c = Vector3(0.0, t.H * 0.5, 0.0)
+	var n := rng.randi_range(8, 10)
+	for i in n:
+		var a := TAU * 0.382 * float(i) + rng.randf_range(-0.3, 0.3)
+		var out := lerpf(1.5, 0.15, float(i) / float(n - 1))
+		var foot := Vector3(cos(a), 0.0, sin(a)) * t.H * 0.03 + Vector3.UP * t.H * 0.04 * float(i % 4)
+		_branch(t, foot, Vector3(cos(a) * out, 1.0, sin(a) * out).normalized(), t.H * lerpf(0.42, 0.6, float(i) / float(n - 1)) * rng.randf_range(0.85, 1.1), t.H * 0.026, 2)
+	return _mesh(t.wood if lod == 0 else null, t.leaf, bark_mat, leaf_mat)
+
+
 static func _branch(t: Crown, start: Vector3, dir: Vector3, L: float, r: float, depth: int) -> void:
 	var rng := t.rng
 	var pts := PackedVector3Array([start])

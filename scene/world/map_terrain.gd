@@ -12,8 +12,8 @@ extends TerrainStreamer
 const TILE := 64.0
 const REACH := 704.0          ## tiles kept within this distance of the rider
 const FLORA_REACH := 448.0    ## tiles with plants (trees, as flat pictures, dither away over the last 60 m)
-const BED := 4.0              ## within this of the path the ground is the trail's bed
-const BLEND_OUT := 16.0       ## ...blending back to the real ground by here
+var bed_in := 4.0              ## within this of the path the ground is the trail's bed
+var blend_out := 16.0       ## ...blending back to the real ground by here
 const DETAIL_RANGE := 60.0    ## real trees within this, flat pictures beyond (a full circle of them, not a strip)
 const DECK_IN := 3.0          ## the trail's bed and ribbon run this far under each end of a bridge deck
 const FAR_EVERY := 150.0      ## the far ring is rebuilt round the rider every this many metres...
@@ -22,11 +22,15 @@ const FAR_OUT := 7000.0
 
 var rt: RouteTrail
 var dem: RouteDem
+var sheets: Array[GroundSheet] = []   ## a showcase route: its own fine ground, drawn to the horizon as one still mesh
+var _still: ShaderMaterial
 var grid: CoverGrid               ## null: plants by the route's biomes alone
 var _bridges: Dictionary = {}     ## index in rt.bridges -> MeshInstance3D
 var _tiles: Dictionary = {}       ## Vector2i -> {node, lod, flora}
 var _queue: Array = []            ## [{key, lod, flora, d}] nearest first
-var _job: Thread
+var _jobs: Array[Thread] = []
+var _building := {}           ## tiles on their way: key -> Vector2(lod, plants)
+const JOBS := 3               ## tiles built side by side
 var _ribbon: MeshInstance3D
 var _ring: MeshInstance3D
 var _ring_water: MeshInstance3D
@@ -42,10 +46,16 @@ func _init(t: RouteTrail, d: RouteDem, g: CoverGrid = null) -> void:
 	rt = t
 	dem = d
 	grid = g if g != null and not g.is_empty() else null
+	if dem != null and not dem.sheets.is_empty():
+		sheets = dem.sheets
+		bed_in = 1.1               # a path cut into rock, not a bench across a hill
+		blend_out = 4.0
 
 
 func use_real_ground(kind: String, plants: RealFlora) -> void:
 	super(kind, plants)
+	if not sheets.is_empty():
+		_canyon_material(_material as ShaderMaterial)
 	# Trees are gone before the tile that would bring them in can appear (a tile's corner is 45 m nearer than its middle).
 	RealFlora.set_ranges(DETAIL_RANGE * float(RealQuality.get_value("range_mult")), FLORA_REACH - 48.0)
 	if grid != null and grid.has_water() and _water_material == null:
@@ -53,7 +63,7 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 
 
 func height(x: float, z: float, _t: Trail = null) -> float:
-	return _height_near(x, z, rt.nearest(x, z, BLEND_OUT))
+	return _height_near(x, z, rt.nearest(x, z, blend_out))
 
 
 ## The ground at (x, z), given the trail's nearest point n (RouteTrail.nearest).
@@ -61,8 +71,10 @@ func _height_near(x: float, z: float, n: Vector3) -> float:
 	var h := dem.height(x, z)
 	if grid != null:
 		h = _wet(h, x, z)
-	if n.z == 0.0 or absf(n.y) >= BLEND_OUT:
+	if n.z == 0.0 or absf(n.y) >= blend_out:
 		return h
+	if not sheets.is_empty() and rt.bridges.is_empty():
+		return _between_legs(h, x, z)
 	# On a bridge the ground below is the river's; the deck carries the trail.
 	var keep := 1.0 - smoothstep(DECK_IN, DECK_IN + 3.0, rt.bridge_depth(n.x))
 	if keep <= 0.0:
@@ -74,7 +86,24 @@ func _height_near(x: float, z: float, n: Vector3) -> float:
 	elif a < TRAIL_HALF_WIDTH + BANK_WIDTH:
 		groove = 0.09 * sin(PI * (a - TRAIL_HALF_WIDTH) / BANK_WIDTH)
 	var bed := rt.h_at(n.x) + groove
-	return lerpf(h, lerpf(bed, h, smoothstep(BED, BLEND_OUT, a)), keep)
+	return lerpf(h, lerpf(bed, h, smoothstep(bed_in, blend_out, a)), keep)
+
+
+## Ground cut for every leg of trail near (x, z) at once, each by its closeness:
+## between two switchbacks it slopes from one to the other, without a step
+## where the nearer one changes.
+func _between_legs(h: float, x: float, z: float) -> float:
+	var sum := 0.0
+	var beds := 0.0
+	var most := 0.0
+	for n in rt.all_near(x, z, blend_out):
+		var a := absf(n.y)
+		var w := 1.0 - smoothstep(bed_in, blend_out, a)
+		most = maxf(most, w)
+		w = w / pow(a * a + 0.05, 2.0) + 1e-6          # (a leg owns its own tread, however close the next)
+		sum += w
+		beds += w * (rt.h_at(n.x) + _groove(a))
+	return lerpf(h, beds / sum, most) if sum > 0.0 else h
 
 
 ## For Wildlife (see TerrainStreamer.cover_at): from the cover grid where the
@@ -134,14 +163,16 @@ func grass_at(x: float, z: float) -> Vector4:
 	var n := rt.nearest(x, z, 30.0)
 	var ad := absf(n.y) if n.z > 0.0 else 30.0
 	var h := _height_near(x, z, n)
-	if ad < BLEND_OUT and rt.bridge_depth(n.x) <= 0.0:
-		h -= _groove(ad) * (1.0 - smoothstep(BED, BLEND_OUT, ad))
+	if ad < blend_out and rt.bridge_depth(n.x) <= 0.0:
+		h -= _groove(ad) * (1.0 - smoothstep(bed_in, blend_out, ad))
 	var sg: Dictionary = biome_map.segments[0]
 	if biome_map.segments.size() > 1:
 		# Away from the trail: the biome where the rider is (a wide search for every spot would cost too much).
 		sg = biome_map.owner(x, n.x if n.z > 0.0 else _rider_s)
 	var id: String = sg.id
 	var thick := float(RealFlora.BIOMES[id].grass_density)
+	if dem.plants != null:
+		thick *= smoothstep(0.05, 0.3, dem.green(x, z)) * (1.0 - smoothstep(0.35, 0.7, dem.steepness(x, z)))
 	if grid != null:
 		thick *= 1.0 - smoothstep(0.05, 0.2, grid.water_at(x, z))
 		var k := grid.kind_at(x, z)
@@ -182,6 +213,8 @@ func rebuild() -> void:
 
 
 func _lod_for(d: float) -> float:
+	if not sheets.is_empty() and d < 100.0:
+		return 1.0
 	return 2.0 if d < 192.0 else (4.0 if d < 416.0 else 8.0)
 
 
@@ -214,17 +247,37 @@ func update_around(z: float) -> void:
 	if _first:
 		_first = false
 		# The ground under the rider must exist on the first frame.
-		for q in _queue.duplicate():
-			if q.d < 100.0:
-				_finish_tile(_build_tile(q.key, q.lod, q.flora))
-				_queue.erase(q)
+		var now := _queue.filter(func(q: Dictionary) -> bool: return q.d < 100.0)
+		var built := []
+		built.resize(now.size())
+		var job := WorkerThreadPool.add_group_task(func(i: int) -> void:
+			built[i] = _build_tile(now[i].key, now[i].lod, now[i].flora), now.size())
+		WorkerThreadPool.wait_for_group_task_completion(job)
+		for i in now.size():
+			_finish_tile(built[i])
+			_queue.erase(now[i])
 	_update_ribbon(z)
 	_update_bridges()
 	_update_far()
 	_pump_tiles()
+	if _still != null:
+		_cut_still(want)
+
+
+## The still mesh gives way as far out as the tiles stand without a gap.
+func _cut_still(want: Dictionary) -> void:
+	var r := REACH - TILE
+	for key: Vector2i in want:
+		if not _tiles.has(key):
+			var lo := Vector2(key) * TILE
+			r = minf(r, _rider.distance_to(_rider.clamp(lo, lo + Vector2.ONE * TILE)))
+	_still.set_shader_parameter("cut", Vector3(_rider.x, _rider.y, maxf(r - 4.0, 0.0)))
 
 
 func _enqueue(key: Vector2i, lod: float, fl: bool, d: float) -> void:
+	var on: Vector2 = _building.get(key, Vector2(INF, 0.0))
+	if on.x <= lod and (on.y > 0.0 or not fl):
+		return
 	for q in _queue:
 		if q.key == key:
 			q.lod = lod
@@ -235,29 +288,37 @@ func _enqueue(key: Vector2i, lod: float, fl: bool, d: float) -> void:
 
 
 func _pump_tiles() -> void:
-	if _job != null:
-		if _job.is_alive():
-			return
-		var res: Dictionary = _job.wait_to_finish()
-		_job = null
-		_apply_job(res)
+	for job in _jobs:
+		if not job.is_alive():
+			_jobs.erase(job)
+			_apply_job(job.wait_to_finish())    # (one a frame: putting a tile up takes its time too)
+			break
+	if _jobs.size() >= JOBS:
+		return
 	if _far_due:
 		_far_due = false
 		_ring_at = _rider
-		_job = Thread.new()
-		_job.start(_build_far.bind(_rider))
+		_start(_build_far.bind(_rider))
 		return
 	if _queue.is_empty():
 		return
 	_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.d < b.d)
-	var q: Dictionary = _queue.pop_front()
-	_job = Thread.new()
-	_job.start(_build_tile.bind(q.key, q.lod, q.flora))
+	while not _queue.is_empty() and _jobs.size() < JOBS:
+		var q: Dictionary = _queue.pop_front()
+		_building[q.key] = Vector2(q.lod, 1.0 if q.flora else 0.0)
+		_start(_build_tile.bind(q.key, q.lod, q.flora))
+
+
+func _start(work: Callable) -> void:
+	var t := Thread.new()
+	t.start(work)
+	_jobs.append(t)
 
 
 func _apply_job(res: Dictionary) -> void:
 	match res.get("kind", "tile"):
 		"tile":
+			_building.erase(res.key)
 			_finish_tile(res)
 		"ribbon":
 			_finish_ribbon(res)
@@ -266,13 +327,16 @@ func _apply_job(res: Dictionary) -> void:
 
 
 func _process(_delta: float) -> void:
-	if _job != null and not _job.is_alive():
-		_pump_tiles()
+	for job in _jobs:
+		if not job.is_alive():
+			_pump_tiles()
+			return
 
 
 func _exit_tree() -> void:
-	if _job != null:
-		_job.wait_to_finish()
+	for job in _jobs:
+		job.wait_to_finish()
+	_jobs.clear()
 
 
 # --- tiles ------------------------------------------------------------------------
@@ -324,7 +388,7 @@ func _build_tile(key: Vector2i, lod: float, with_flora: bool) -> Dictionary:
 			var c := a + n + 1
 			var d := c + 1
 			idx.append_array([a, b, d, a, d, c])
-	# Skirts: a strip hanging 3 m down from each edge hides seams between detail levels.
+	# Skirts: a strip hanging 3 m down from each edge (more on steep ground) hides seams between detail levels.
 	for side in 4:
 		var start_v := verts.size()
 		for k in n + 1:
@@ -334,7 +398,9 @@ func _build_tile(key: Vector2i, lod: float, with_flora: bool) -> Dictionary:
 			verts.append(v)
 			norms.append(norms[jj * (n + 1) + ii])
 			uvs.append(uvs[jj * (n + 1) + ii])
-			verts.append(v - Vector3(0, 3.0, 0))
+			# (on a cliff the seam between a fine and a coarse edge is many metres tall)
+			var ny := maxf(norms[jj * (n + 1) + ii].y, 0.05)
+			verts.append(v - Vector3(0, minf(3.0 + lod * 2.0 * sqrt(1.0 - ny * ny) / ny, 60.0), 0))
 			norms.append(norms[jj * (n + 1) + ii])
 			uvs.append(uvs[jj * (n + 1) + ii])
 		for k in n:
@@ -438,6 +504,14 @@ func _under_ribbon(x: float, z: float) -> float:
 	var n := rt.nearest(x, z, 3.0)
 	if n.z == 0.0 or rt.bridge_depth(n.x) > 0.0:
 		return 0.0
+	if not sheets.is_empty():
+		var sink := 0.3 * (1.0 - smoothstep(1.0, 1.55, absf(n.y)))
+		if sink > 0.0:
+			# Midway between two legs neither ribbon covers it: stay up there.
+			for m in rt.all_near(x, z, 3.0):
+				if absf(m.x - n.x) > 7.0 and not rt.is_loop_end(m.x, n.x):
+					sink *= smoothstep(0.1, 0.9, absf(m.y) - absf(n.y))
+		return sink
 	return 0.35 * (1.0 - smoothstep(1.6, 2.4, absf(n.y)))
 
 
@@ -453,15 +527,20 @@ func _scatter_tile(x0: float, z0: float, s: float) -> Dictionary:
 	var map := biome_map
 	var trail_ref := rt
 	var cover := grid
+	var real: RouteDem = dem if dem.plants != null else null
 	for id in ids:
 		var own := Callable()
 		if cover != null:
+			var one := map.segments.size() == 1      # (the same land all along: no need to ask where)
 			own = func(x: float, z: float) -> Vector3:
-				var nn := trail_ref.nearest(x, z, 400.0)
-				var sz := nn.x if nn.z > 0.0 else s
-				var sg := map.owner(x, sz)
+				var sg: Dictionary = map.segments[0]
+				if not one:
+					var nn := trail_ref.nearest(x, z, 400.0)
+					sg = map.owner(x, nn.x if nn.z > 0.0 else s)
 				if sg.id != id or cover.water_at(x, z) > 0.15:
 					return Vector3.ZERO
+				if real != null:
+					return _real_plants(real, cover, x, z)
 				return _cover_plants(cover.kind_at(x, z), sg)
 		elif map.segments.size() > 1:
 			own = func(x: float, z: float) -> Vector3:
@@ -475,6 +554,18 @@ func _scatter_tile(x0: float, z0: float, s: float) -> Dictionary:
 			return absf(nn.y) if nn.z > 0.0 else 999.0
 		out[id] = (floras[id] as RealFlora).scatter_area(x0, z0, TILE, near, height.bind(null), own, TRAIL_HALF_WIDTH + BANK_WIDTH)
 	return out
+
+
+## The same from the aerial photograph: trees where it is green, big ones (mix 1)
+## by the river and in the shade of the side canyons, pinyon and juniper (2) up on
+## the rock, nothing on a wall.
+static func _real_plants(d: RouteDem, cover: CoverGrid, x: float, z: float) -> Vector3:
+	var steep := d.steepness(x, z)
+	if steep > 1.1:
+		return Vector3.ZERO
+	var g := d.green(x, z)
+	var low := d.height(x, z) < 1345.0 and steep < 0.35 and cover.water_at(x + 30.0, z) + cover.water_at(x - 30.0, z) + cover.water_at(x, z + 30.0) + cover.water_at(x, z - 30.0) > 0.0
+	return Vector3(1.0, 1.7 * smoothstep(0.16, 0.42, g), 1.0 if low else 2.0)
 
 
 ## Vector3(1, tree density, tree mix) for a cover square: woods thick (and
@@ -564,7 +655,8 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var across := 18
-	var half := 2.2
+	var narrow := not sheets.is_empty()
+	var half := 1.6 if narrow else 2.2
 	var n := rt.sample_count()
 	var r2 := (RIBBON_R + 300.0) * (RIBBON_R + 300.0)
 	var i := 0
@@ -589,7 +681,15 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 				for a in across + 1:
 					var o := lerpf(-half, half, float(a) / across)
 					var q := p + side * o
-					verts.append(Vector3(q.x, height(q.x, q.z) + 0.03, q.z))
+					var lift := 0.03
+					if narrow:
+						# Its edges tuck into the ground, and it goes under where another
+						# leg of a switchback is nearer: two surfaces at one height shimmer.
+						lift = lerpf(0.07, -0.2, smoothstep(1.3, 1.6, absf(o)))
+						var own := rt.nearest(q.x, q.z, 3.0)
+						if own.z > 0.0 and absf(own.x - zz) > 7.0 and not rt.is_loop_end(own.x, zz):
+							lift = -0.45
+					verts.append(Vector3(q.x, height(q.x, q.z) + lift, q.z))
 					norms.append(Vector3.UP)
 					uvs.append(Vector2(o, _ground_b_share(zz, pair)))
 				rows += 1
@@ -600,6 +700,18 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 				var v := base + row * (across + 1) + a
 				var w := v + across + 1
 				idx.append_array([v, w + 1, v + 1, v, w, w + 1])   # facing up
+	if narrow:
+		# On a ledge its sides climb and fall: their real slope tells rock from soil.
+		var w := across + 1
+		for v in verts.size():
+			var a := v % w
+			var l := verts[v - 1 if a > 0 else v]
+			var rr := verts[v + 1 if a < across else v]
+			var b := verts[v - w] if v >= w and verts[v - w].distance_squared_to(verts[v]) < 9.0 else verts[v]
+			var f := verts[v + w] if v + w < verts.size() and verts[v + w].distance_squared_to(verts[v]) < 9.0 else verts[v]
+			var up := (rr - l).cross(f - b)
+			if up.length_squared() > 1e-9:
+				norms[v] = (up if up.y > 0.0 else -up).normalized()
 	return {"kind": "ribbon", "verts": verts, "norms": norms, "uvs": uvs, "idx": idx,
 		"pair": _ground_pair(rt.nearest_far(c.x, c.y).x)}
 
@@ -654,11 +766,133 @@ func _update_bridges() -> void:
 ## the first time, then rebuilt on the worker every FAR_EVERY metres: its
 ## hole must stay inside the tiles, or the sky shows through the gap.
 func _update_far() -> void:
+	if not sheets.is_empty():
+		if _still == null:
+			_build_still()
+		return
 	if _ring == null:
 		_ring_at = _rider
 		_finish_far(_build_far(_rider))
 	elif _rider.distance_to(_ring_at) >= FAR_EVERY:
 		_far_due = true
+
+
+## A showcase's land to the horizon, built once: squares of 10 m near the
+## route, 60 m beyond, each square hung with skirts, on every core at once.
+func _build_still() -> void:
+	_still = ShaderMaterial.new()
+	_still.shader = load("res://scene/real/canyon_far.gdshader")
+	_still.set_shader_parameter("noise_tex", (_material as ShaderMaterial).get_shader_parameter("noise_tex"))
+	_canyon_material(_still)
+	_still.set_shader_parameter("rough_nrm", _picture("near.nrm"))
+	var near: Rect2 = sheets[0].box
+	var cells: Array = []
+	for pass_i in 2:
+		var size := 640.0 if pass_i == 0 else 1920.0
+		var step := 10.0 if pass_i == 0 else 60.0
+		var box := near if pass_i == 0 else sheets[1].box
+		var from := (near.position / 1920.0).floor() * 1920.0
+		var to := (near.end / 1920.0).ceil() * 1920.0
+		if pass_i == 0:
+			box = Rect2(from, to - from)
+		var c := (box.position / size).ceil() * size
+		var x := c.x
+		while x + size <= box.end.x + 0.5:
+			var z := c.y
+			while z + size <= box.end.y + 0.5:
+				if pass_i == 0 or not (x >= from.x and z >= from.y and x + size <= to.x and z + size <= to.y):
+					cells.append([x, z, size, step])
+				z += size
+			x += size
+	var meshes := []
+	meshes.resize(cells.size())
+	var job := WorkerThreadPool.add_group_task(func(i: int) -> void:
+		meshes[i] = _still_cell(cells[i][0], cells[i][1], cells[i][2], cells[i][3]), cells.size())
+	WorkerThreadPool.wait_for_group_task_completion(job)
+	for a: Array in meshes:
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		mi.material_override = _still
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	if grid != null and grid.has_water():
+		var w := _far_water(near.get_center(), 0.0, near.size.length())
+		if not (w.verts as PackedVector3Array).is_empty():
+			var wa := []
+			wa.resize(Mesh.ARRAY_MAX)
+			wa[Mesh.ARRAY_VERTEX] = w.verts
+			wa[Mesh.ARRAY_NORMAL] = w.norms
+			wa[Mesh.ARRAY_TEX_UV] = w.uvs
+			wa[Mesh.ARRAY_INDEX] = w.idx
+			var wm := ArrayMesh.new()
+			wm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, wa)
+			var wmi := MeshInstance3D.new()
+			wmi.mesh = wm
+			wmi.material_override = _water_material
+			wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(wmi)
+
+
+## Worker: one square of the still mesh.
+func _still_cell(x0: float, z0: float, size: float, step: float) -> Array:
+	var n := int(size / step)
+	var w := n + 3                # one more all round: the outer row folds down as the skirt
+	var hs := PackedFloat32Array()
+	hs.resize(w * w)
+	for j in w:
+		for i in w:
+			hs[j * w + i] = dem.height(x0 + (i - 1) * step, z0 + (j - 1) * step)
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for j in w:
+		for i in w:
+			var ci := clampi(i, 1, n + 1)
+			var cj := clampi(j, 1, n + 1)
+			var k := cj * w + ci
+			var nn := Vector3(hs[k - 1] - hs[k + 1], 2.0 * step, hs[k - w] - hs[k + w]).normalized()
+			var drop := 0.0 if ci == i and cj == j else step * (0.3 + 1.5 * (1.0 / maxf(nn.y, 0.1) - 1.0))
+			verts.append(Vector3(x0 + (ci - 1) * step, hs[k] - 0.6 - drop, z0 + (cj - 1) * step))
+			norms.append(nn)
+	for j in w - 1:
+		for i in w - 1:
+			var a := j * w + i
+			idx.append_array([a, a + 1, a + w + 1, a, a + w + 1, a + w])
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = norms
+	out[Mesh.ARRAY_INDEX] = idx
+	return out
+
+
+func _picture(file: String) -> Texture2D:
+	var img := Image.new()
+	var b := FileAccess.get_file_as_bytes(rt.route.source.get_base_dir().path_join(file))
+	if b.is_empty() or (img.load_jpg_from_buffer(b) if b[0] == 0xff else img.load_png_from_buffer(b)) != OK:
+		return null
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+static func _inverse_box(b: Rect2) -> Vector4:
+	return Vector4(b.position.x, b.position.y, 1.0 / b.size.x, 1.0 / b.size.y)
+
+
+var _pictures := {}
+
+
+func _canyon_material(m: ShaderMaterial) -> void:
+	if _pictures.is_empty():
+		_pictures = {"air_near": _picture("near.air"), "air_far": _picture("far.air"), "plants_near": _picture("plants.dem")}
+	m.set_shader_parameter("canyon", true)
+	m.set_shader_parameter("rock_lichen", 0.12)
+	for k: String in _pictures:
+		m.set_shader_parameter(k, _pictures[k])
+	m.set_shader_parameter("air_near_box", _inverse_box(sheets[0].box))
+	m.set_shader_parameter("air_far_box", _inverse_box(sheets[1].box))
 
 
 func _build_far(c: Vector2) -> Dictionary:
@@ -699,16 +933,16 @@ func _build_far(c: Vector2) -> Dictionary:
 ## Lakes and rivers beyond the tiles, out to the cover grid's edge: a flat
 ## square per water cell at its level (where it overlaps a tile's water the two
 ## are the same surface).
-func _far_water(c: Vector2) -> Dictionary:
+func _far_water(c: Vector2, from := FAR_IN - 100.0, to := 1300.0) -> Dictionary:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var h := CoverGrid.CELL * 0.5
-	for cell in grid.water_cells(Rect2(c - Vector2(1300, 1300), Vector2(2600, 2600))):
+	for cell in grid.water_cells(Rect2(c - Vector2(to, to), Vector2(to, to) * 2.0)):
 		var p := Vector2((cell.x + 0.5) * CoverGrid.CELL, (cell.y + 0.5) * CoverGrid.CELL)
 		var d := p.distance_to(c)
-		if d < FAR_IN - 100.0 or d > 1300.0:
+		if d < from or d > to:
 			continue
 		var lv := grid.level_at(p.x, p.y)
 		var base := verts.size()

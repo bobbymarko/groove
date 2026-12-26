@@ -44,6 +44,12 @@ const BIOMES := {
 		"bush": 1.6, "rock": Color(0.56, 0.47, 0.4), "rocks": 2.2, "clouds": 0.22, "noon": 62.0,
 		"relief": 320.0, "relief_from": 280.0, "hills": 0.3,
 		"under": {"seed": 0.4, "seed_col": Color(0.34, 0.33, 0.28), "dry": 1.0, "dry_col": Color(0.4, 0.385, 0.31), "log": 0.25, "stick": 0.8, "stones": 2.0}},
+	# Zion's canyon (Showcase): pinyon and juniper on the rock ("broad"), cottonwoods by the river ("spruce": what a map's tall woods are).
+	"canyon": {"range": 1500.0, "range_rock": Color(0.45, 0.24, 0.15), "range_scrub": Color(0.3, 0.28, 0.17), "ground": "desert", "snow": 0.0, "spruce": 0.0, "broad": 1.0, "bare": 0.0, "trees": 1.0,
+		"grass": Color(0.42, 0.37, 0.22), "grass_h": 0.36, "grass_blades": 9, "grass_density": 0.3,
+		"bush": 1.3, "rock": Color(0.52, 0.3, 0.2), "rocks": 1.3, "clouds": 0.3, "noon": 62.0,
+		"soil": Vector3(0.44, 0.23, 0.13), "path": Vector3(0.52, 0.32, 0.21),
+		"under": {"seed": 0.4, "seed_col": Color(0.4, 0.37, 0.27), "dry": 1.0, "dry_col": Color(0.44, 0.4, 0.28), "log": 0.3, "stick": 0.7, "stones": 1.6}},
 	"birchwood": {"range": 700.0, "range_scrub": Color(0.18, 0.24, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 1.0, "bare": 0.0, "trees": 0.55, "birch": true,
 		"bark": Color(0.8, 0.78, 0.74), "leaves": [Color(0.3, 0.42, 0.08), Color(0.24, 0.38, 0.07)],
 		"grass": Color(0.16, 0.28, 0.07), "grass_h": 0.5, "grass_blades": 15, "grass_density": 1.0,
@@ -234,6 +240,12 @@ func _build(id: String) -> void:
 	rock_mat.set_shader_parameter("snow", snow)
 	rock_mat.set_shader_parameter("moss_amount", float(biome.get("moss", 0.0)))
 	SurfaceTex.rock(rock_mat)
+	if id == "canyon":
+		rock_mat.set_shader_parameter("rock_lichen", 0.12)
+		SurfaceTex.bark(bark_mat, "bark_oak")
+		_build_canyon(bark_mat, leaf_mat, needle_mat, twig_mat, rock_mat)
+		_bake_pictures(snow)
+		return
 	if biome.get("ground", "") == "desert":
 		_build_desert(bark_mat, leaf_mat, twig_mat, rock_mat)
 		_bake_pictures(snow)
@@ -571,6 +583,36 @@ func _build_desert(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, twig_mat:
 	# Creosote is the commonest by far: three of the eleven kinds, as it was five of sixteen.
 	for i in 3:
 		_add_small("bush", "bush", PlantGen.creosote(910 + i, _role(leaf_mat, "near_small")), PlantGen.creosote(910 + i, _role(leaf_mat, "far_small"), 1), _role(leaf_mat, "shade_small"))
+	_build_dry(bark_mat, leaf_mat, twig_mat, rock_mat)
+
+
+## High desert scrub on red rock: short dense junipers, cottonwoods below,
+## sagebrush and manzanita, a prickly pear here and there.
+func _build_canyon(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat: ShaderMaterial, rock_mat: ShaderMaterial) -> void:
+	var bark := Color(0.3, 0.25, 0.2)
+	for i in 4:
+		var c: Color = [Color(0.19, 0.25, 0.085), Color(0.22, 0.26, 0.11), Color(0.16, 0.22, 0.08), Color(0.24, 0.28, 0.12)][i]
+		_add(PlantGen.juniper(1000 + i, _role(bark_mat, "near"), _role(needle_mat, "near"), c, bark), "broad",
+				PlantGen.juniper(1000 + i, null, _role(needle_mat, "mid"), c, bark, 1),
+				PlantGen.juniper(1000 + i, null, _role(needle_mat, "shade"), c, bark, 2), c)
+	for i in 2:
+		var c: Color = [Color(0.17, 0.27, 0.06), Color(0.2, 0.29, 0.07)][i]
+		_add(PlantGen.broadleaf(1010 + i, _role(bark_mat, "near"), _role(leaf_mat, "near"), c, bark), "spruce",
+				PlantGen.broadleaf(1010 + i, null, _role(leaf_mat, "mid"), c, bark, false, false, 1),
+				PlantGen.broadleaf(1010 + i, null, _role(leaf_mat, "shade"), c, bark, false, false, 2), c)
+	var skin := ShaderMaterial.new()
+	skin.shader = load("res://scene/real/real_cactus.gdshader")
+	var cells := [PlantGen.LEAF_SMALL]
+	for v: Array in [[1020, Color(0.27, 0.29, 0.2)], [1021, Color(0.31, 0.32, 0.23)], [1022, Color(0.25, 0.27, 0.18)], [1023, Color(0.14, 0.19, 0.075)], [1024, Color(0.12, 0.16, 0.06)]]:
+		_add_small("bush", "bush", PlantGen.bush(v[0], _role(leaf_mat, "near_small"), v[1], cells, 0.6), PlantGen.bush(v[0], _role(leaf_mat, "far_small"), v[1], cells, 0.6, 0, 1), _role(leaf_mat, "shade_small"))
+		if int(v[0]) in [1020, 1023]:
+			_add_small("scrub", "bush", PlantGen.bush(v[0], _role(leaf_mat, "near_small"), v[1], cells, 0.6), PlantGen.bush(v[0], _role(leaf_mat, "far_small"), v[1], cells, 0.6, 0, 1))
+	_add_small("bush", "bush", PlantGen.prickly_pear(890, _role(skin, "near_low")), PlantGen.prickly_pear(890, _role(skin, "far_low"), 1), _role(skin, "shade_small"), LOW_FAR)
+	_build_dry(bark_mat, leaf_mat, twig_mat, rock_mat)
+
+
+## A dry land's floor: bleached deadwood, stalks, tufts, boulders.
+func _build_dry(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, twig_mat: ShaderMaterial, rock_mat: ShaderMaterial) -> void:
 	# Deadwood here is bleached grey and dry.
 	var grey := bark_mat.duplicate() as ShaderMaterial
 	var dry_twig := twig_mat.duplicate() as ShaderMaterial
