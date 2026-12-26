@@ -4,12 +4,12 @@
 # (tools/make-dmg.sh; the zip stays for the in-app updater) and build the Windows installer (tools/windows-installer.nsi). The Linux build is
 # made too when its GDBLE library is in addons/gdble (libgdble.linux.x86_64.so,
 # built on Linux with tools/build-gdble.sh); without it Linux is skipped.
-#   tools/release.sh 0.0.2
+#   tools/set-version.sh 0.0.21-beta.1 && tools/release.sh 0.0.21-beta.1     (or 0.0.21)
 # Needs the Godot 4.7.2 export templates, the GDBLE libraries for both
 # platforms in addons/gdble (see docs/dev-setup.md), the coach voice's Phonon
 # extension from CI (tools/fetch-phonon-ci.sh), NSIS (brew install makensis), and the
-# LLC's Developer ID certificate and "wfa-notary" login in the keychain. Upload with:
-#   gh release create v<version> build/Groove-<version>-macos.dmg build/Groove-<version>-macos.zip build/Groove-<version>-windows-setup.exe build/Groove-<version>-windows-x86_64.zip
+# LLC's Developer ID certificate and "wfa-notary" login in the keychain. Upload with tools/publish.sh,
+# which keeps betas away from everyone who has not asked for them.
 set -euo pipefail
 VERSION="${1:?usage: tools/release.sh <version>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -83,7 +83,7 @@ rm -f "build/Groove-$VERSION-windows-x86_64.zip"
 # The large files go into the installer in small pieces, so its progress bar moves as the bytes do.
 "$ROOT/tools/installer-pieces.sh" "$ROOT/build/Groove-windows" "$ROOT/build/Groove-windows-pieces"
 # (makensis crashes without a UTF-8 locale)
-LC_ALL=en_US.UTF-8 makensis -V2 -DVERSION="$VERSION" -DSRC="$ROOT/build/Groove-windows" \
+LC_ALL=en_US.UTF-8 makensis -V2 -DVERSION="$VERSION" -DNUMERIC="${VERSION%%-*}" -DSRC="$ROOT/build/Groove-windows" \
   -DPIECES="$ROOT/build/Groove-windows-pieces" \
   -DOUT="$ROOT/build/Groove-$VERSION-windows-setup.exe" tools/windows-installer.nsi > build/installer.log 2>&1 \
   || { echo "installer build failed, see build/installer.log"; exit 1; }

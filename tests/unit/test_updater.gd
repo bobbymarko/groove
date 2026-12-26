@@ -11,6 +11,25 @@ func test_compare_versions_numerically() -> void:
 	assert_eq(Updater.compare_versions("1.2.3", "1.2"), 1)
 
 
+func test_a_beta_comes_between_two_releases() -> void:
+	var order := ["0.0.20", "0.0.21-beta.1", "0.0.21-beta.2", "0.0.21-beta.10", "0.0.21", "0.0.22-beta.1", "0.1.0"]
+	for i in order.size():
+		for j in order.size():
+			assert_eq(Updater.compare_versions("v" + order[i], order[j]), signi(i - j), "%s, %s" % [order[i], order[j]])
+
+
+func test_beta_channel_takes_the_newest_of_all() -> void:
+	var rel := func(tag: String, mac := true, draft := false) -> Dictionary:
+		return {"tag_name": tag, "draft": draft, "prerelease": tag.contains("-"),
+			"assets": [{"name": "Groove-%s-%s" % [tag, "macos.zip" if mac else "windows-setup.exe"], "browser_download_url": "u", "size": 1}]}
+	var list := [rel.call("v0.0.20"), rel.call("v0.0.21-beta.2"), rel.call("v0.0.21-beta.10"), rel.call("v0.0.19")]
+	assert_eq(Updater.newest_release(list, "macOS").tag_name, "v0.0.21-beta.10")
+	list.append_array([rel.call("v0.0.21"), rel.call("v0.0.22-beta.1", true, true), rel.call("v0.0.22-beta.2", false), rel.call("nightly"), "junk"])
+	assert_eq(Updater.newest_release(list, "macOS").tag_name, "v0.0.21", "its release follows a beta; drafts, other systems and odd tags don't count")
+	assert_eq(Updater.newest_release(list, "Windows").tag_name, "v0.0.22-beta.2")
+	assert_true(Updater.newest_release([], "macOS").is_empty())
+
+
 func test_parse_release_picks_platform_asset_and_digest() -> void:
 	var json := {
 		"tag_name": "v0.0.3", "html_url": "https://github.com/bobbymarko/groove/releases/tag/v0.0.3",

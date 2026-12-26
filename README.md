@@ -6,7 +6,7 @@ Source: https://github.com/bobbymarko/groove. Product owner: Bobby Marko. The co
 
 ## Download
 
-Grab the latest macOS disk image from the [releases page](https://github.com/bobbymarko/groove/releases), open it and drag Groove to Applications. From 0.0.18 the app is signed and notarized, so it opens without warnings. For 0.0.17 and earlier, clear the quarantine flag once if macOS refuses to open it:
+Grab the latest macOS disk image from the [latest release](https://github.com/bobbymarko/groove/releases/latest), open it and drag Groove to Applications. From 0.0.18 the app is signed and notarized, so it opens without warnings. For 0.0.17 and earlier, clear the quarantine flag once if macOS refuses to open it:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Groove.app
@@ -15,6 +15,8 @@ xattr -dr com.apple.quarantine /Applications/Groove.app
 Apple Silicon and Intel are both in the one app. macOS will ask for Bluetooth permission on the first scan.
 
 Groove checks GitHub for new releases once a day and shows "Update to x.y.z" in the menu behind the rider's button on Home. On macOS that installs the update in place and relaunches; on Windows it opens the download page.
+
+To try new features early, choose **Betas too** under Settings → About. Betas can have rough edges; choose **Releases** to stop getting them, and you move on to the next release when it is out.
 
 A Windows x86_64 zip is on the same page: unzip, run `Groove.exe` with the `.pck` and `.dll` beside it, and pass SmartScreen with More info, Run anyway. It's unsigned and so far untested on real Windows hardware.
 
