@@ -102,13 +102,13 @@ func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	r.fat_bike = _scene.snowy()      # a city bike's own choice in snow; ours may be fat by choice
 	r.look = CharacterLook.sanitize(look) if not look.is_empty() else stand_in(id)
 	_scene.rider.get_parent().add_child(r)
-	_light_bike(r)
+	light_bike(r)
 	return {"rider": r, "tag": _outlined(_tags, rider_name, 600), "look": look}
 
 
 ## Bikes are painted for the Pixel and Smooth looks, whose bands of light glare in the
 ## realistic one (a black tyre went pale): plain lit materials in the same colours.
-static func _light_bike(r: Rider) -> void:
+static func light_bike(r: Rider) -> void:
 	for mi: MeshInstance3D in r.find_children("*", "MeshInstance3D", true, false):
 		if _is_cel(mi.material_override):
 			mi.material_override = _lit(mi.material_override)
@@ -128,6 +128,8 @@ static func _lit(cel: ShaderMaterial) -> StandardMaterial3D:
 		m.albedo_color = Color(c.x, c.y, c.z)
 	elif c is Color:
 		m.albedo_color = c
+	if cel.has_meta("linear"):            # the BMX's colours are already made linear, and this material does that itself
+		m.albedo_color = m.albedo_color.linear_to_srgb()
 	m.vertex_color_use_as_albedo = cel.get_shader_parameter("use_vertex_color") != false
 	if cel.get_shader_parameter("use_texture") == true:
 		m.albedo_texture = cel.get_shader_parameter("albedo_tex")

@@ -6,6 +6,8 @@ extends Node3D
 ## Skin under what is worn is tucked in (each covering part has a bit in the
 ## body's UV2), so it never pokes through cloth when the legs bend.
 
+## Skins whose picture is not the colour its swatch promises: the woman's Tan is painted nearly white.
+const TONES := {"female/tan": Vector3(0.84, 0.66, 0.53)}
 const SKIN_SHADER := preload("res://scene/rider/mh_skin.gdshader")
 const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
 const HAIR_SHADER := preload("res://scene/rider/mh_hair.gdshader")
@@ -130,6 +132,7 @@ func _dress_body(mi: MeshInstance3D, worn: int, deep: int) -> void:
 	if skin_orm != "":
 		m.set_shader_parameter("orm", _tex(skin_orm))
 		m.set_shader_parameter("has_orm", true)
+	m.set_shader_parameter("tone", TONES.get("%s/%s" % [look.body, look.skin], Vector3.ONE))
 	m.set_shader_parameter("worn", worn)
 	m.set_shader_parameter("deep", deep)
 	if str(look.parts.shoes.id) != "":
@@ -143,10 +146,12 @@ func _eye_material() -> StandardMaterial3D:
 		if e.id == look.eyes:
 			m.albedo_texture = _tex(e.tex)
 	# A wet, glassy eye: a sharp clear coat over the iris catches the light.
-	m.roughness = 0.35
-	m.metallic_specular = 0.6
+	# Faint, though: a strong one lays the sky over the iris, a glazed stare.
+	m.albedo_color = Color(0.9, 0.85, 0.81)      # nor are the whites ever pure white
+	m.roughness = 0.4
+	m.metallic_specular = 0.25
 	m.clearcoat_enabled = true
-	m.clearcoat = 1.0
+	m.clearcoat = 0.3
 	m.clearcoat_roughness = 0.04
 	return m
 

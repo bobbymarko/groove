@@ -234,6 +234,12 @@ func _build_ui() -> void:
 		if screen and screen.has_method("open_update"):
 			screen.call("open_update"), "primary")
 	get_btn.visible = false
+	HudStyle.segmented(HudStyle.row(about, "Versions"), ["Releases", "Betas too"], 1 if Updates.beta else 0,
+		func(i: int) -> void:
+			get_btn.visible = false
+			_update_status.visible = true
+			_update_status.text = "Checking…"
+			Updates.set_beta(i == 1))
 	Updates.checked.connect(func(available: bool, msg: String) -> void:
 		_set_status(_update_status, msg, not available and msg == "Up to date")
 		get_btn.visible = available

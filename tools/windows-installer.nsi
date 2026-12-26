@@ -42,7 +42,10 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText " "
 
-VIProductVersion "${VERSION}.0"
+!ifndef NUMERIC          ; a beta ("0.0.21-beta.1") passes its plain numbers: Windows takes no words here
+  !define NUMERIC "${VERSION}"
+!endif
+VIProductVersion "${NUMERIC}.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"

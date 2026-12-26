@@ -5,6 +5,10 @@ extends Node
 ## by running the release's installer quietly once Groove has quit (it waits
 ## for Groove.exe to be free, replaces it and starts the new one; see
 ## tools/windows-installer.nsi).
+##
+## Two channels. Everyone gets releases: GitHub's "latest", which is never a
+## pre-release. With `beta` on it is the newest of all, betas ("0.0.21-beta.1",
+## GitHub pre-releases) and releases alike, so a beta leads on to its release.
 
 signal checked(available: bool, message: String)
 signal progress(step: String, fraction: float)   ## fraction < 0: indeterminate
@@ -12,6 +16,7 @@ signal failed(message: String)
 
 const REPO := "bobbymarko/groove"
 const API_URL := "https://api.github.com/repos/%s/releases/latest"
+const BETA_API_URL := "https://api.github.com/repos/%s/releases?per_page=20"
 const CACHE_PATH := "user://updates.cfg"
 const UPDATES_DIR := "user://updates"
 const CHECK_EVERY := 24 * 3600
@@ -22,6 +27,7 @@ const STALL_AFTER := 20.0        ## s without a new byte: give this try up
 
 var current_version := ""
 var latest: Dictionary = {}     ## {version, url, notes, asset_name, asset_url, asset_size, sha256}
+var beta := false               ## set with set_beta
 var last_check := 0
 var last_error := ""
 
@@ -41,6 +47,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("version="):
 			current_version = arg.trim_prefix("version=")   # dev: pretend to be older
+	beta = is_beta(current_version)      # a beta downloaded by hand goes on getting them, until switched off
 	_load_cache()
 	if DisplayServer.get_name() == "headless":
 		return
@@ -107,6 +114,21 @@ func _on_menu_check(_tag: Variant = null) -> void:
 
 # --- checking -------------------------------------------------------------------
 
+## Get betas too, or only releases. Asks GitHub again, as the answer may differ.
+## Switched off on a beta, that beta stays until a release newer than it.
+func set_beta(on: bool) -> void:
+	if on == beta:
+		return
+	beta = on
+	latest = {}
+	last_check = 0
+	_save_cache(true)
+	if _checking:
+		_http.cancel_request()       # the answer on its way is for the other channel
+		_checking = false
+	check(true)
+
+
 func update_available() -> bool:
 	return not latest.is_empty() and compare_versions(str(latest.version), current_version) > 0
 
@@ -126,7 +148,7 @@ func check(force := false) -> void:
 func _ask() -> void:
 	_check_try += 1
 	var headers := PackedStringArray(["Accept: application/vnd.github+json", "User-Agent: Groove/" + current_version])
-	var err := _http.request(API_URL % REPO, headers)
+	var err := _http.request((BETA_API_URL if beta else API_URL) % REPO, headers)
 	if err != OK:
 		_checking = false
 		last_error = "request failed: %s" % error_string(err)
@@ -136,8 +158,10 @@ func _ask() -> void:
 func _on_check_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if worth_retrying(result, code) and _check_try < CHECK_TRIES:
 		print("[updates] check failed (%d, HTTP %d), trying again" % [result, code])
+		var asked := beta
 		await get_tree().create_timer(float(_check_try)).timeout
-		_ask()
+		if asked == beta:            # else switching channel has already asked anew
+			_ask()
 		return
 	_checking = false
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
@@ -145,7 +169,9 @@ func _on_check_completed(result: int, code: int, _headers: PackedStringArray, bo
 		checked.emit(update_available(), "Could not check for updates")
 		return
 	var json: Variant = JSON.parse_string(body.get_string_from_utf8())
-	if not (json is Dictionary):
+	if beta and json is Array:
+		json = newest_release(json, OS.get_name())
+	if not (json is Dictionary) or (json as Dictionary).is_empty():
 		last_error = "unexpected answer"
 		checked.emit(update_available(), "Could not check for updates")
 		return
@@ -160,6 +186,27 @@ func _status_text() -> String:
 	if latest.is_empty():
 		return "Could not check for updates"
 	return ("Groove %s is available" % latest.version) if update_available() else "Up to date"
+
+
+## The newest release for `platform` in GitHub's list, betas and all: {} when there is none.
+static func newest_release(list: Array, platform: String) -> Dictionary:
+	var best := {}
+	for r in list:
+		if not (r is Dictionary) or r.get("draft", false) or not is_version(str(r.get("tag_name", ""))):
+			continue
+		if parse_release(r, platform).asset_url == "":       # a beta may be for some systems only
+			continue
+		if best.is_empty() or compare_versions(str(r.tag_name), str(best.tag_name)) > 0:
+			best = r
+	return best
+
+
+static func is_version(tag: String) -> bool:
+	return RegEx.create_from_string("^v?\\d+(\\.\\d+)*(-[a-z]+(\\.\\d+)*)?$").search(tag) != null
+
+
+static func is_beta(version: String) -> bool:
+	return version.contains("-")
 
 
 ## The parts of a GitHub release the app needs, with the asset for `platform`
@@ -201,10 +248,20 @@ static func notes_to_text(md: String) -> String:
 	return "\n".join(lines).strip_edges()
 
 
-## -1, 0 or 1 comparing dotted versions numerically ("0.0.10" > "0.0.9").
+## -1, 0 or 1 comparing dotted versions numerically ("0.0.10" > "0.0.9"). A beta
+## comes before its release ("0.0.21-beta.2" < "0.0.21") and after the one before.
 static func compare_versions(a: String, b: String) -> int:
-	var pa := a.trim_prefix("v").split(".")
-	var pb := b.trim_prefix("v").split(".")
+	var base := _compare_dotted(a.trim_prefix("v").get_slice("-", 0), b.trim_prefix("v").get_slice("-", 0))
+	if base != 0 or is_beta(a) != is_beta(b):
+		return base if base != 0 else (-1 if is_beta(a) else 1)
+	if not is_beta(a):
+		return 0
+	return _compare_dotted(a.get_slice("-", 1).trim_prefix("beta."), b.get_slice("-", 1).trim_prefix("beta."))
+
+
+static func _compare_dotted(a: String, b: String) -> int:
+	var pa := a.split(".")
+	var pb := b.split(".")
 	for i in maxi(pa.size(), pb.size()):
 		var x := int(pa[i]) if i < pa.size() else 0
 		var y := int(pb[i]) if i < pb.size() else 0
@@ -396,14 +453,18 @@ func _load_cache() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CACHE_PATH) != OK:
 		return
+	beta = bool(cfg.get_value("updates", "beta", beta))
 	last_check = int(cfg.get_value("updates", "last_check", 0))
 	var parsed: Variant = JSON.parse_string(str(cfg.get_value("updates", "latest", "")))
 	if parsed is Dictionary:
 		latest = parsed
 
 
-func _save_cache() -> void:
+func _save_cache(chose_channel := false) -> void:
 	var cfg := ConfigFile.new()
+	cfg.load(CACHE_PATH)             # keeps whether betas were ever chosen
 	cfg.set_value("updates", "last_check", last_check)
+	if chose_channel:
+		cfg.set_value("updates", "beta", beta)
 	cfg.set_value("updates", "latest", JSON.stringify(latest))
 	cfg.save(CACHE_PATH)

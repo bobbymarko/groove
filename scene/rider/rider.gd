@@ -36,6 +36,8 @@ var _bar_at := BAR           ## handlebar of the bike in use (where the hands go
 var _grip_x := 0.27          ## how far out from the middle the hands hold it
 var _wheel_r := WHEEL_R      ## wheel radius of the bike in use (how fast the wheels turn)
 
+var front_still := false      ## on a trainer (BikeTrainer) only the back wheel turns
+
 var _front_wheel: MeshInstance3D
 var _rear_wheel: MeshInstance3D
 var _crank_l: MeshInstance3D
@@ -312,7 +314,9 @@ func _bmx_part(kit: Node, part: String, parent: Node3D) -> MeshInstance3D:
 		var col := m.albedo_color
 		if m.resource_name in ["frame", "accent"]:
 			col = paint
-		mi.set_surface_override_material(i, MeshLib.cel_material(false, col.srgb_to_linear()))
+		var cel := MeshLib.cel_material(false, col.srgb_to_linear())
+		cel.set_meta("linear", true)
+		mi.set_surface_override_material(i, cel)
 	parent.add_child(mi)
 	return mi
 
@@ -454,7 +458,8 @@ func animate(cadence_rpm: float, speed_mps: float, delta: float) -> void:
 
 ## Turn the wheels for `metres` ridden: forward is +Z, so the tops go that way.
 func _roll_wheels(metres: float) -> void:
-	_front_wheel.rotate_x(metres / _wheel_r)
+	if not front_still:
+		_front_wheel.rotate_x(metres / _wheel_r)
 	_rear_wheel.rotate_x(metres / _wheel_r)
 
 
