@@ -10,7 +10,12 @@ Heights: USGS 3DEP (lidar, public domain). Aerial: USGS/USDA NAIP, four bands
   near.air, far.air   the ground's colour from above (JPEG)
   near.nrm            the near ground's normals (JPEG): cliffs seen from afar
   plants.dem          how green each 2 m square is (0..255), from red and infrared
-  route.gpx           there and back, turning in a small loop at each end
+  route.gpx           there and back, turning in a small loop at each end; or, from a
+                      GPX with three segments, up the first, along the second, back along
+                      it to where the third leaves it, and home along the third
+An info.json already in the folder may ask for: "far_air" (pictures finer than the far
+heights by this much) and "horizon" (metres: horizon.dem, the mountains beyond, dropped
+by the earth's curve). For an "alpine" biome plants.dem also holds trees (G) and snow (B).
 Water comes from OpenStreetMap: import the GPX in Groove once and copy its .cover here.
 Needs only the standard library, curl and macOS sips.
 """
@@ -19,10 +24,10 @@ import array, concurrent.futures, json, math, os, re, struct, subprocess, sys, z
 UA = "GrooveRouteBuilder/0.1"
 DEM = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
 NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage"
-STEP = 0.04            # metres per height unit
+STEP = 0.04            # metres per height unit (more where the land is taller than 2,600 m)
 NEAR = (1250.0, 2.0)   # reach beyond the route, metres a pixel
 FAR = (8800.0, 20.0)
-FAR_AIR = 10.0
+HORIZON = 160.0        # metres a pixel
 
 
 def fetch(url, box, w, h, kind, out):
@@ -113,8 +118,14 @@ def png(path, w, h, ch, data, up=True):
 def heights(src, out, name, box):
     w, h, bpp, px = tiff(src)
     v = array.array("f", bytes(px))
-    good = [x for x in v if -500 < x < 9000]
+    if name == "horizon":
+        kx, ky = 111320.0 * math.cos(math.radians((box[1] + box[3]) / 2)) * (box[2] - box[0]) / w, 110540.0 * (box[3] - box[1]) / h
+        for y in range(h):
+            for x in range(w):
+                v[y * w + x] = max(v[y * w + x], 0.0) - (((x - w / 2) * kx) ** 2 + ((y - h / 2) * ky) ** 2) / 14.8e6   # (light bends a little round it)
+    good = [x for x in v if -900 < x < 9000]
     base = math.floor(min(good))
+    STEP = max(0.04, math.ceil((max(good) - base) / 650.0) / 100.0)
     rgb = bytearray(w * h * 3)
     for i, x in enumerate(v):
         k = min(max(int((x - base) / STEP + 0.5), 0), 65535)
@@ -202,6 +213,25 @@ def onto_ledge(pts, ground, kx, ky):
     return [(la0 + q[1] / ky, lo0 + q[0] / kx, sum(hs[max(i - 4, 0):i + 5]) / len(hs[max(i - 4, 0):i + 5])) for i, q in enumerate(out)]
 
 
+def woods_and_snow(r, g, b, green, w, h):
+    """From the picture: conifers are the dark green, snow the white (each softened over 3 x 3)."""
+    woods, snow = bytearray(w * h), bytearray(w * h)
+    for i in range(w * h):
+        if green[i] > 34 and r[i] + g[i] + b[i] < 250:
+            woods[i] = 255
+        else:
+            low = min(r[i], g[i], b[i])
+            if low > 178:
+                snow[i] = min((low - 178) * 7, 255)
+    def soft(m):
+        for step in (1, w):
+            a = bytes(step) + m[:-step]
+            c = m[step:] + bytes(step)
+            m = bytearray((x + 2 * y + z) >> 2 for x, y, z in zip(a, m, c))
+        return m
+    return soft(woods), soft(snow)
+
+
 def there_and_back(gpx, src, box, out, name):
     """The route out, a drop-shaped loop to turn, the same way back and a loop at the start."""
     text = open(gpx).read()
@@ -213,7 +243,9 @@ def there_and_back(gpx, src, box, out, name):
         x = min(max(int((lo - box[0]) / (box[2] - box[0]) * w), 0), w - 1)
         y = min(max(int((box[3] - la) / (box[3] - box[1]) * h), 0), h - 1)
         return v[y * w + x]
-    pts = onto_ledge(pts, ground, kx, ky)
+    legs = [[(float(a), float(o), 0.0) for a, o in re.findall(r'<trkpt lat="([-\d.]+)" lon="([-\d.]+)"', seg)] for seg in text.split("<trkseg>")[1:]]
+    if len(legs) == 1:
+        pts = onto_ledge(pts, ground, kx, ky)
     def loop(at, before):
         head = math.atan2((at[0] - before[0]) * ky, (at[1] - before[1]) * kx)
         best = None
@@ -229,7 +261,26 @@ def there_and_back(gpx, src, box, out, name):
                 best = (rough, ring, turn, L)
         print("turning loop: ground within %.1f m, turned %d, %.0f m long" % (best[0], best[2], best[3]))
         return best[1]
-    all_ = pts + loop(pts[-1], pts[-4]) + pts[::-1] + loop(pts[0], pts[3]) + [pts[0]]
+    if len(legs) == 1:
+        all_ = pts + loop(pts[-1], pts[-4]) + pts[::-1] + loop(pts[0], pts[3]) + [pts[0]]
+    else:
+        up, spur, home = [onto_ledge(q, ground, kx, ky) for q in legs]
+        far = lambda p, q: math.hypot((p[0] - q[0]) * ky, (p[1] - q[1]) * kx)
+        def meet(leg, at, end):      # ease a leg's end over 40 m onto the point it starts from or leads to
+            i0 = 0 if end == 0 else len(leg) - 1
+            da, do = at[0] - leg[i0][0], at[1] - leg[i0][1]
+            for i in range(len(leg)):
+                k = max(1.0 - abs(i - i0) / 20.0, 0.0)
+                k = k * k * (3.0 - 2.0 * k)
+                if k > 0.0:
+                    la, lo = leg[i][0] + da * k, leg[i][1] + do * k
+                    leg[i] = (la, lo, ground(la, lo))
+        meet(spur, up[-1], 0)
+        j = min(range(len(spur)), key=lambda i: far(spur[i], home[0]))
+        meet(home, spur[j], 0)
+        meet(home, up[0], -1)
+        print("legs %s m, home leaves the spur %d m up it" % ([len(q) * 2 for q in (up, spur, home)], j * 2))
+        all_ = up + spur[1:] + loop(spur[-1], spur[-4]) + spur[:j - 1:-1] + home[1:]
     rows = "\n".join('<trkpt lat="%.7f" lon="%.7f"><ele>%.1f</ele></trkpt>' % q for q in all_)
     open(f"{out}/route.gpx", "w").write(f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- Path (c) OpenStreetMap contributors, ODbL. Heights: USGS 3DEP. -->
@@ -262,18 +313,29 @@ def main():
         return b, round((b[2] - b[0]) * kx / res), round((b[3] - b[1]) * 110540.0 / res)
     nb, nw, nh = frame(*NEAR)
     fb, fw, fh = frame(*FAR)
-    k = int(FAR[1] / FAR_AIR)
+    path = f"{out}/info.json"
+    info = json.load(open(path)) if os.path.exists(path) else {}
+    k = int(info.get("far_air", 2))
+    wide = [frame(float(info["horizon"]), HORIZON)] if "horizon" in info else []
     with concurrent.futures.ThreadPoolExecutor() as pool:
-        list(pool.map(lambda j: fetch(*j), [
+        list(pool.map(lambda j: fetch(*j), [(DEM, b, bw, bh, "F32", f"{tmp}/horizon_dem.tif") for b, bw, bh in wide] + [
             (DEM, nb, nw, nh, "F32", f"{tmp}/near_dem.tif"), (DEM, fb, fw, fh, "F32", f"{tmp}/far_dem.tif"),
             (NAIP, nb, nw, nh, "U8", f"{tmp}/near_air.tif"), (NAIP, fb, fw * k, fh * k, "U8", f"{tmp}/far_air.tif")]))
     heights(f"{tmp}/near_dem.tif", out, "near", nb)
     heights(f"{tmp}/far_dem.tif", out, "far", fb)
+    for b, _, _ in wide:
+        heights(f"{tmp}/horizon_dem.tif", out, "horizon", b)
     colour(f"{tmp}/far_air.tif", out, "far", tmp)
     w, h, bpp, px = colour(f"{tmp}/near_air.tif", out, "near", tmp)
     r, ir = px[0::bpp], px[3::bpp]
     green = bytearray(min(max(int(255 * (b - a) / max(a + b, 1) * 1.6), 0), 255) for a, b in zip(r, ir))
-    png(f"{out}/plants.dem", w, h, 1, green)
+    if info.get("biome") == "alpine":
+        rgb = bytearray(w * h * 3)
+        rgb[0::3] = green
+        rgb[1::3], rgb[2::3] = woods_and_snow(px[0::bpp], px[1::bpp], px[2::bpp], green, w, h)
+        jpeg(rgb, w, h, out, "plants", "dem", f"{tmp}/plants")
+    else:
+        png(f"{out}/plants.dem", w, h, 1, green)
     there_and_back(gpx, f"{tmp}/near_dem.tif", nb, out, name.replace("-", " ").title())
 
 

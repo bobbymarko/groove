@@ -4,7 +4,7 @@ extends RefCounted
 ## (assets/routes/<name>, made by tools/build_showcase.py): nothing to look up.
 
 const DIR := "res://assets/routes"
-const NAMES: Array[String] = ["angels-landing"]
+const NAMES: Array[String] = ["angels-landing", "mount-rainier"]
 
 static var _infos := {}
 

@@ -25,6 +25,7 @@ const PLACES := {
 	"dunes": {"preset": "dunes", "hour": 16.8, "animal": "", "back": 12.0, "at": 600.0},
 	"tropical": {"preset": "tropical", "hour": 9.5, "animal": "", "back": 12.0, "at": 600.0},
 	"canyon": {"preset": "canyon", "hour": 16.6, "animal": "", "back": 12.0, "at": 650.0, "route": "res://assets/routes/angels-landing/route.gpx"},
+	"alpine": {"preset": "alpine", "hour": 15.3, "animal": "", "back": 12.0, "at": 700.0, "route": "res://assets/routes/mount-rainier/route.gpx"},
 	"apocalypse": {"preset": "apocalypse", "hour": 16.0, "animal": "", "back": 12.0, "at": 600.0},
 }
 const WASH := 0.5

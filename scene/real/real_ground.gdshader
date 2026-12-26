@@ -378,7 +378,19 @@ void fragment() {
 	float rock = smoothstep(0.38, 0.55, slope + (n2 - 0.5) * 0.25);
 	vec3 stone_tint = rock_tint;
 	vec3 stone_bump = vec3(0.0);
-	if (canyon) {
+	vec3 air = vec3(0.0);        // alpine: the picture's colour here
+	float white = 0.0;           // its snow
+	float moraine = 0.0;         // and its bare stony ground
+	if (alpine) {
+		stone_tint = canyon_stone(wpos, wn, dist, stone_bump);
+		air = alpine_picture(wpos);
+		white = alpine_snow(wpos, air) * smoothstep(0.52, 0.36, slope);
+		// The trail itself is trodden snow only up on the snowfield.
+		white *= 1.0 - trail * (1.0 - smoothstep(2150.0, 2230.0, wpos.y));
+		rock = smoothstep(0.2, 0.34, slope + (n2 - 0.5) * 0.2 + (n3 - 0.5) * 0.08) * (1.0 - white);
+		float grown = texture(plants_near, (p - air_near_box.xy) * air_near_box.zw).r;
+		moraine = smoothstep(0.2, 0.08, grown + (n2 - 0.5) * 0.12 + (n3 - 0.5) * 0.1) * (1.0 - white);
+	} else if (canyon) {
 		// Slickrock lies bare on far gentler slopes than a wood's banks.
 		stone_tint = canyon_stone(wpos, wn, dist, stone_bump);
 		rock = smoothstep(0.13, 0.24, slope + (n2 - 0.5) * 0.16 + (n3 - 0.5) * 0.06);
@@ -392,15 +404,21 @@ void fragment() {
 		// Patchy, not a straight line: noise pushes the edge about.
 		k_b = smoothstep(0.0, 1.0, clamp(b_share + (n2 - 0.5) * 0.6 + (n3 - 0.5) * 0.15, 0.0, 1.0));
 	}
+	if (alpine) {
+		k_b = white;             // (ground_b is snow)
+	}
 	float snowy = mix(ground_a == 0 ? 1.0 : 0.0, ground_b == 0 ? 1.0 : 0.0, k_b);
 	float sandy = mix(ground_a == 2 ? 1.0 : 0.0, ground_b == 2 ? 1.0 : 0.0, k_b);
 	int g_main = k_b > 0.5 ? ground_b : ground_a;
-	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.8 * verge), meadow_end, meadow_thin);
+	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.8 * verge) * (1.0 - moraine), meadow_end, meadow_thin);
 	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
 	// The meadow's colour on the ground, which is all there is of it past the
 	// blades: a fine grain of blade and shadow (it averages away in the
 	// distance, as the blades would), and the same gusts that run over the
 	// blades (real_grass), paler where one bends the grass, out to the horizon.
+	if (alpine) {
+		blades = mix(blades, alpine_land(air, wpos.y) * 1.15, 0.6);     // red where the huckleberry turns, gold where the sedge does
+	}
 	vec3 meadow_col = meadow_tone(blades, n3) * meadow_deep(dist);
 	float hill = 0.0;
 	vec2 hill_tilt = vec2(0.0);
@@ -439,7 +457,12 @@ void fragment() {
 		}
 		far_col = mix(far_col, meadow_col, meadow);
 		far_col = mix(far_col, rock_tint * (0.55 + 0.6 * n3) * (0.8 + 0.3 * n2), rock * (1.0 - trail));
-		if (canyon) {
+		if (alpine) {
+			vec3 rub = alpine_rubble(p, dist);
+			vec3 bare = mix(alpine_land(air, wpos.y) * mix(1.0, rub.z, moraine), stone_tint, rock * 0.75);
+			far_col = mix(mix(bare, alpine_white(wpos, air), white), mix(slot_mean[S_GRAVEL], slot_mean[S_SNOWTRAIL], white) * trail_tint[ground_a], trail);
+			nrm = normalize(wn + stone_bump * rock - vec3(rub.x, 0.0, rub.y) * moraine * (1.0 - trail));
+		} else if (canyon) {
 			far_col = mix(mix(canyon_air(wpos, stone_tint), stone_tint, smoothstep(0.86, 0.62, wn.y)), look_far(ground_a, 1.0, n1, n2), trail);
 			nrm = normalize(wn + stone_bump * rock);
 		}
@@ -469,6 +492,26 @@ void fragment() {
 				s = mix_surf(s, sb, k_b);
 				r_a = mix(r_a, r_b, k_b);
 			}
+			if (moraine * (1.0 - trail) > 0.01) {
+				// Stones of every size over grit, in the colour the picture has here.
+				Surf g = layer(S_GRAVEL, p * 0.85, warp, dpx * 0.85, dpy * 0.85, k2, 2.2);
+				Surf big = layer(S_GRAVEL, p * 0.42, warp, dpx * 0.42, dpy * 0.42, 0.0, 0.7);
+				g = mix_surf(g, big, height_blend(g.h, big.h, smoothstep(0.35, 0.7, n2 * 0.6 + n3 * 0.4), 0.2));
+				g.col = g.col / max(slot_mean[S_GRAVEL], vec3(0.02)) * mix(alpine_land(air, wpos.y), vec3(0.17, 0.16, 0.15), 0.3);
+				g.tilt *= 1.4;
+				float k = height_blend(s.h, g.h, moraine * (1.0 - trail), 0.2);
+				s = mix_surf(s, g, k);
+			}
+			if (white * (1.0 - trail) > 0.01) {
+				// Late summer's snow is dished all over by the sun: cups a pace across with sharp rims.
+				float amp = white * (1.0 - trail) * smoothstep(55.0, 25.0, dist);
+				vec2 q = p * 0.034;
+				const float CUP = 0.0035;
+				float c0 = abs(n(q) - 0.5);
+				vec2 cup = vec2(abs(n(q + vec2(CUP, 0.0)) - 0.5), abs(n(q + vec2(0.0, CUP)) - 0.5)) - c0;
+				s.tilt += cup * 7.0 * amp;
+				s.col *= mix(1.0, 0.9 + 0.8 * c0, amp);
+			}
 			// Colour follows height a little: hollows darker, tops lighter.
 			s.col *= 0.82 + 0.36 * s.h;
 			s.col = mix(s.col, meadow_col * mix(1.0, 0.45 + 1.1 * s.h, near_k * 0.8), meadow);
@@ -494,7 +537,7 @@ void fragment() {
 				vec3 rn;
 				float rr;
 				float rh;
-				rock_surface(wpos, dwx, dwy, normalize(wn + stone_bump), dist, canyon ? mix(vec3(dot(stone_tint, vec3(0.3333))), stone_tint, 0.86) * 1.25 : stone_tint, vec3(0.0, 1.0, 0.0), rock_moss, rock_snow * snowy, 1000.0, canyon ? 0.62 : 10.0, ra, rn, rr, rh);
+				rock_surface(wpos, dwx, dwy, normalize(wn + stone_bump * 0.25), dist, canyon ? mix(vec3(dot(stone_tint, vec3(0.3333))), stone_tint, 0.86) * 1.25 : stone_tint, vec3(0.0, 1.0, 0.0), rock_moss, rock_snow * snowy, 1000.0, canyon && !alpine ? 0.62 : 10.0, ra, rn, rr, rh);
 				float k = height_blend(s.h, rh, rock * (1.0 - trail), canyon ? 0.5 : 0.15);
 				s.col = mix(s.col, ra, k);
 				n_near = normalize(mix(n_near, rn, k));

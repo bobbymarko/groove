@@ -30,13 +30,14 @@ static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 	var dem := RouteDem.new()
 	dem.geo = g
 	if Showcase.is_showcase(gpx_path):
-		for n in ["near.dem", "far.dem"]:
+		for n in ["near.dem", "far.dem", "horizon.dem"]:
 			var s := GroundSheet.load_from(gpx_path.get_base_dir().path_join(n), g)
 			if s != null:
 				dem.sheets.append(s)
 		var img := Image.new()
-		if img.load_png_from_buffer(FileAccess.get_file_as_bytes(gpx_path.get_base_dir().path_join("plants.dem"))) == OK:
-			img.convert(Image.FORMAT_L8)
+		var b := FileAccess.get_file_as_bytes(gpx_path.get_base_dir().path_join("plants.dem"))
+		if not b.is_empty() and (img.load_jpg_from_buffer(b) if b[0] == 0xff else img.load_png_from_buffer(b)) == OK:
+			img.convert(Image.FORMAT_RGB8)
 			dem.plants = img
 		return dem
 	var dir := RouteElevation.dem_dir(gpx_path)
@@ -70,7 +71,10 @@ func height(x: float, z: float) -> float:
 		var k := sheets[0].share(x, z)
 		if k >= 1.0 or sheets.size() == 1:
 			return sheets[0].height(x, z)
-		var far := sheets[1].height(x, z)
+		var k1 := sheets[1].share(x, z) if sheets.size() > 2 else 1.0
+		var far := sheets[1].height(x, z) if k1 > 0.0 else 0.0
+		if k1 < 1.0:
+			far = lerpf(sheets[2].height(x, z), far, k1)
 		return far if k <= 0.0 else lerpf(far, sheets[0].height(x, z), k)
 	var ll := geo.to_latlon(Vector2(x, z))
 	var h: Variant = _sample(ll, NEAR_ZOOM)
@@ -108,14 +112,19 @@ func _px(zoom: int, gx: int, gy: int) -> Variant:
 
 ## How green the ground is at (x, z), 0 bare .. 1 a full crown (showcases only).
 func green(x: float, z: float) -> float:
+	return growth(x, z).r
+
+
+## The same square's r green, and in an alpine showcase g woods and b snow.
+func growth(x: float, z: float) -> Color:
 	if plants == null:
-		return 0.0
+		return Color.BLACK
 	var b := sheets[0].box
 	var ix := int((x - b.position.x) / b.size.x * plants.get_width())
 	var iz := int((z - b.position.y) / b.size.y * plants.get_height())
 	if ix < 0 or iz < 0 or ix >= plants.get_width() or iz >= plants.get_height():
-		return 0.0
-	return plants.get_pixel(ix, iz).r
+		return Color.BLACK
+	return plants.get_pixel(ix, iz)
 
 
 ## Rise over run.

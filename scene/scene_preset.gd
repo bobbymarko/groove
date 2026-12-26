@@ -109,6 +109,23 @@ const PRESETS := {
 		"cover": ["un/Plant_1.obj", "un/Plant_2.obj", "un/Plant_3.obj", "un/Grass.obj"],
 		"snow": false, "prop_snow": false, "sun_lift": 40.0, "dead_share": 0.0, "rain_chance": 0.0, "tree_density": 0.28,
 	},
+	"alpine": {
+		"name": "Alpine", "description": "Flower meadows, moraine and glaciers",
+		"colors": {
+			"SKY_TOP": "4f8fd9", "SKY_MID": "8fb8e6", "SKY_LOW": "c9def0", "SKY_HORIZON": "e6eef5", "FOG": "d3e0ea",
+			"SNOW": "7fb04f", "SNOW_MID": "6e9f43", "SNOW_SHADE": "5c8b3a", "SNOW_SHADOW": "56765e", "SNOW_BRIGHT": "9cc466",
+			"TRAIL": "a08256", "TRAIL_DARK": "7f6443", "ROCK": "8b8f97", "ROCK_DARK": "5d6168",
+			"MOUNTAIN_FAR": "c5d3df", "MOUNTAIN_FAR2": "aebfd0", "MOUNTAIN_MID": "8fa6ba", "MOUNTAIN_MID2": "7590a5", "MOUNTAIN_NEAR": "5b7a86",
+			"MOUNTAIN_SNOW": "eef2f6",
+			"PINE": "4d8f3c", "PINE_LIGHT": "9ccd5a", "PINE_DARK": "2c5a25", "TRUNK": "5a4634", "BRANCH": "6f5741", "BERRY": "d04a4a",
+			"FLOWER": "e8e070", "FLOWER_DARK": "b08a30",
+		},
+		"trees": ["CommonTree_1", "CommonTree_2", "CommonTree_3", "CommonTree_4", "CommonTree_5", "Pine_2", "Pine_4"],
+		"dead": [],
+		"rocks": ["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3"],
+		"cover": ["Grass_Common_Tall", "Grass_Wispy_Tall", "Bush_Common", "Bush_Common_Flowers"],
+		"snow": false, "prop_snow": false, "sun_lift": 28.0, "dead_share": 0.0, "rain_chance": 0.1,
+	},
 	"birchwood": {
 		"name": "Birchwood", "description": "White birches and willows over soft green",
 		"colors": {

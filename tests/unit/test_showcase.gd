@@ -57,3 +57,59 @@ func test_height_never_jumps_under_the_wheel() -> void:
 			assert_true(v < 4.0)
 	assert_true(fastest > 9.0)
 	terrain.free()
+
+
+## Mount Rainier: Paradise to Camp Muir, then round the rest of the Skyline loop.
+func test_rainier_climbs_to_camp_muir_and_closes_its_loop() -> void:
+	var path := "res://assets/routes/mount-rainier/route.gpx"
+	assert_eq(RouteLibrary.all()[1], path)
+	var r := RouteLibrary.load_route(path)
+	assert_eq(r.main_biome(), "alpine")
+	assert_true(ScenePreset.PRESETS.has("alpine"))
+	assert_true(r.length > 15500.0 and r.length < 16800.0)
+	var g := Geo.for_route(r)
+	var dem := RouteDem.load_for(path, g)
+	assert_eq(dem.sheets.size(), 3)                      # and the ranges to the horizon
+	var t := RouteTrail.new(r, g, dem)
+	assert_true(t.is_loop)
+	assert_near(t.h_at(t.start), 1655.0, 15.0)           # Paradise: 5,400 ft
+	var terrain := MapTerrain.new(t, dem)
+	terrain.alpine = true
+	terrain.bed_in = 1.7
+	terrain.blend_out = 7.0
+	var top := 0.0
+	var worst := 0.0
+	var off := 0.0
+	for i in 1600:
+		var p := t.position_at(t.start + i * 10.0)
+		top = maxf(top, p.y)
+		worst = maxf(worst, absf(t.h_at(t.start + i * 10.0 + 1.0) - p.y))
+		off = maxf(off, absf(terrain.surface(p.x, p.z) - p.y))
+	assert_near(top, 3072.0, 25.0)                       # Camp Muir: 10,080 ft
+	assert_true(worst < 0.9)
+	assert_true(off < 0.35)
+	var ll := g.to_local(Vector2(46.8800, -121.7269))    # north of the summit, off the fine sheet
+	assert_true(dem.height(ll.x, ll.y) > 1000.0)
+	var white := g.to_local(Vector2(46.8300, -121.7285)) # the Muir Snowfield
+	assert_true(dem.growth(white.x, white.y).b > 0.5)
+	terrain.free()
+
+
+## No building of a showcase stands in its trail.
+func test_landmarks_keep_off_the_trail() -> void:
+	for path in Showcase.list():
+		var list: Array = Showcase.info(path).get("landmarks", [])
+		if list.is_empty():
+			continue
+		var r := RouteLibrary.load_route(path)
+		var g := Geo.for_route(r)
+		var t := RouteTrail.new(r, g, RouteDem.load_for(path, g))
+		for l: Dictionary in list:
+			var half := Vector2(l.size[0], l.size[1]) * 0.5
+			var turn := deg_to_rad(float(l.turn))
+			var p := Landmarks._off_trail(g.to_local(Vector2(l.at[0], l.at[1])), half, turn, t)
+			for i in range(-10, 11):
+				for j in range(-4, 5):
+					var q := p + Vector2(half.x * i / 10.0, half.y * j / 4.0).rotated(-turn)
+					var n := t.nearest(q.x, q.y, 6.0)
+					assert_true(n.z == 0.0 or absf(n.y) > 1.8)

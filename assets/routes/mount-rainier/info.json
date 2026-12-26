@@ -1,0 +1,15 @@
+{"name": "Mount Rainier", "place": "Paradise to Camp Muir, Washington", "biome": "alpine", "virtual": true, "far_air": 3, "horizon": 88000, "landmarks": [
+{"at": [46.786891, -121.733933], "size": [82, 19], "turn": 54, "eave": 6.5, "ridge": 17.5, "look": "lodge", "dormers": 11},
+{"at": [46.786729, -121.733737], "size": [38, 15], "turn": -32, "eave": 6, "ridge": 14.5, "look": "lodge", "dormers": 5},
+{"at": [46.786362, -121.733637], "size": [43, 16], "turn": 52, "eave": 9, "ridge": 17, "look": "lodge", "dormers": 7},
+{"at": [46.785888, -121.73673], "size": [54, 19], "turn": 14, "eave": 4, "ridge": 16, "look": "lodge"},
+{"at": [46.786498, -121.735435], "size": [25, 11], "turn": 8, "eave": 5, "ridge": 10.5, "look": "lodge", "dormers": 3},
+{"at": [46.786179, -121.735375], "size": [9, 6], "turn": 70, "eave": 3, "ridge": 6, "look": "lodge"},
+{"at": [46.835547, -121.731928], "size": [9, 4.5], "turn": 5, "eave": 2.3, "ridge": 3.3, "look": "hut"},
+{"at": [46.835402, -121.732855], "size": [12.5, 4], "turn": 5, "eave": 2.3, "ridge": 3.3, "look": "hut"},
+{"at": [46.835518, -121.732901], "size": [6.5, 4], "turn": 5, "eave": 2.3, "ridge": 3.3, "look": "hut"},
+{"at": [46.835424, -121.733055], "size": [4, 3], "turn": 5, "eave": 2.3, "ridge": 3.3, "look": "hut"},
+{"at": [46.83551, -121.733154], "size": [3, 2.6], "turn": 5, "eave": 2.0, "ridge": 2.7, "look": "hut"},
+{"at": [46.835491, -121.732088], "size": [2.6, 2], "turn": 5, "eave": 2.0, "ridge": 2.7, "look": "hut"},
+{"at": [46.835499, -121.732171], "size": [2.6, 2], "turn": 5, "eave": 2.0, "ridge": 2.7, "look": "hut"}
+]}

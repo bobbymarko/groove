@@ -27,6 +27,7 @@ global uniform vec4 shade_far_at;
 global uniform vec4 shade_cloud_at;  // xy corner, z 1 / size, w the height of the plane it lies on
 global uniform sampler2D shade_hills : filter_linear, repeat_disable;   // r how high the land's own shadow reaches (over w), g sky seen from the ground
 global uniform vec4 shade_hills_at;  // xy corner, z 1 / size (0: no such map), w the height r is measured from
+global uniform vec4 shade_hills_tint;
 global uniform vec4 shade_amount;    // x canopy (0 off), y cloud shadow strength, z leaf green, w the sun's shadow reach
 global uniform vec4 shade_trees;     // xy the eye's x and z, z where trees are gone (metres from it), w the same along the trail (strip rides)
 global uniform vec3 sun_dir;         // toward the sun or moon
@@ -101,8 +102,8 @@ Shade shade_from(vec2 c, vec3 wp, float dist, float open, float own) {
 	vec2 land = shade_land(wp);
 	if (shade_hills_at.z > 0.0) {
 		// Deep in a canyon less sky, and light thrown back by red walls.
-		s.amb *= mix(vec3(0.62, 0.42, 0.3), vec3(1.0, 0.97, 0.93), land.y);
-		s.amb *= mix(vec3(1.25, 0.98, 0.78), vec3(1.0), land.x);
+		s.amb *= mix(shade_hills_tint.rgb, mix(vec3(1.0), vec3(1.0, 0.97, 0.93), shade_hills_tint.a), land.y);
+		s.amb *= mix(mix(vec3(1.0), vec3(1.25, 0.98, 0.78), shade_hills_tint.a), vec3(1.0), land.x);
 	}
 	s.sun = shade_cloud_sun(wp) * land.x;
 	// Within the shadow maps' reach the trees' real shadows already fall;

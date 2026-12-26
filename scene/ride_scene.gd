@@ -201,7 +201,15 @@ func _ready() -> void:
 		terrain.use_real_ground(real.ground_type(), real.flora)
 	_world.add_child(terrain)
 	if real and dem != null and not dem.sheets.is_empty():
-		hill_shade = HillShade.new(dem.sheets)
+		var high := str(real.flora.biome_id) == "alpine"
+		hill_shade = HillShade.new(dem.sheets, high)
+		if high:
+			real.haze = 0.055
+		var stands: Array = Showcase.info(route.source).get("landmarks", [])
+		if not stands.is_empty() and terrain is MapTerrain:
+			var marks_on := Landmarks.new()
+			marks_on.build(stands, (terrain as MapTerrain).rt.geo, terrain as MapTerrain)
+			_world.add_child(marks_on)
 		_world.add_child(hill_shade)
 	backdrop = Backdrop.new()
 	_world.add_child(backdrop)
@@ -258,7 +266,7 @@ func _ready() -> void:
 		# far plane is flat, so at 3 km it cut the horizon deepest straight ahead
 		# and less toward the screen's sides: the peaks swelled and shrank as the
 		# view turned, and gaps opened dead ahead.
-		camera.far = FarRange.REACH
+		camera.far = 130000.0 if dem != null and dem.sheets.size() > 2 else FarRange.REACH
 	if real:
 		real.attach_camera(camera)
 	snow = Snow.new()

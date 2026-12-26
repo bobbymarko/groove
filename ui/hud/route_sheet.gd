@@ -176,6 +176,8 @@ static func _describe(b: Dictionary) -> String:
 		return "desert"
 	if id == "canyon":
 		return "red rock canyon"
+	if id == "alpine":
+		return "meadows, glaciers and snow"
 	var season: String = {"summer": "summer", "spring": "spring", "autumn": "autumn", "birchwood": "birch"}.get(id, id)
 	if trees > 1.0:
 		return "%s woods" % season

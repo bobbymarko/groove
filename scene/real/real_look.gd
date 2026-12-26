@@ -39,6 +39,7 @@ const EXPOSE_TIME := 4.0          ## seconds (time constant)
 const WIND_KMPS := 0.008          ## cloud drift, km per second
 const RAIN_FOG := 0.0032           ## fog density rain adds (per metre, at full rain); FarRange takes the same
 
+var haze := 1.0                ## the air's own haze: far less of it where the land is drawn to a real horizon
 var env: Environment
 var sun: DirectionalLight3D
 var sky_mat: ShaderMaterial
@@ -337,7 +338,7 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 	# to black: none of it in the dark, where that is the whole land.
 	env.adjustment_contrast = lerpf(1.0, 1.08, clampf(float(st.daylight), 0.0, 1.0))
 	mist = maxf(morning, dusk) * (1.0 - rain)
-	env.fog_density = 0.00035 + 0.0004 * mist + RAIN_FOG * rain
+	env.fog_density = (0.00035 + 0.0004 * mist) * haze + RAIN_FOG * rain
 	env.fog_height_density = 0.045 * mist
 	env.volumetric_fog_density = 0.0016 + 0.0028 * mist + 0.005 * rain
 	shade.set_light(rain, leaf_green(), sun.directional_shadow_max_distance)
