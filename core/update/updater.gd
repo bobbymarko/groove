@@ -36,6 +36,7 @@ var _download: HTTPRequest
 var _checking := false
 var _installing := false
 var _check_try := 0
+var _asked := 0                ## requests sent so far: a retry that waited knows if another came after it
 var _try := 0
 var _got_bytes := 0              ## downloaded so far this try, and how long since that last grew
 var _quiet_for := 0.0
@@ -147,6 +148,7 @@ func check(force := false) -> void:
 
 func _ask() -> void:
 	_check_try += 1
+	_asked += 1
 	var headers := PackedStringArray(["Accept: application/vnd.github+json", "User-Agent: Groove/" + current_version])
 	var err := _http.request((BETA_API_URL if beta else API_URL) % REPO, headers)
 	if err != OK:
@@ -158,9 +160,9 @@ func _ask() -> void:
 func _on_check_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if worth_retrying(result, code) and _check_try < CHECK_TRIES:
 		print("[updates] check failed (%d, HTTP %d), trying again" % [result, code])
-		var asked := beta
+		var asked := _asked
 		await get_tree().create_timer(float(_check_try)).timeout
-		if asked == beta:            # else switching channel has already asked anew
+		if asked == _asked:          # else switching channel has asked anew meanwhile
 			_ask()
 		return
 	_checking = false
@@ -188,16 +190,20 @@ func _status_text() -> String:
 	return ("Groove %s is available" % latest.version) if update_available() else "Up to date"
 
 
-## The newest release for `platform` in GitHub's list, betas and all: {} when there is none.
+## The newest release with a download for `platform` in GitHub's list, betas and all.
+## With none for it, the newest there is: its page can still be opened. {} for an empty list.
 static func newest_release(list: Array, platform: String) -> Dictionary:
 	var best := {}
+	var best_fits := false
 	for r in list:
 		if not (r is Dictionary) or r.get("draft", false) or not is_version(str(r.get("tag_name", ""))):
 			continue
-		if parse_release(r, platform).asset_url == "":       # a beta may be for some systems only
+		var fits: bool = parse_release(r, platform).asset_url != ""       # a beta may be for some systems only
+		if best_fits and not fits:
 			continue
-		if best.is_empty() or compare_versions(str(r.tag_name), str(best.tag_name)) > 0:
+		if best.is_empty() or (fits and not best_fits) or compare_versions(str(r.tag_name), str(best.tag_name)) > 0:
 			best = r
+			best_fits = fits
 	return best
 
 

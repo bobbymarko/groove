@@ -27,6 +27,7 @@ func test_beta_channel_takes_the_newest_of_all() -> void:
 	list.append_array([rel.call("v0.0.21"), rel.call("v0.0.22-beta.1", true, true), rel.call("v0.0.22-beta.2", false), rel.call("nightly"), "junk"])
 	assert_eq(Updater.newest_release(list, "macOS").tag_name, "v0.0.21", "its release follows a beta; drafts, other systems and odd tags don't count")
 	assert_eq(Updater.newest_release(list, "Windows").tag_name, "v0.0.22-beta.2")
+	assert_eq(Updater.newest_release(list, "Linux").tag_name, "v0.0.22-beta.2", "no download for this system: the newest, for its page")
 	assert_true(Updater.newest_release([], "macOS").is_empty())
 
 
