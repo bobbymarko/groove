@@ -277,6 +277,8 @@ func _build_view(v: String) -> void:
 		_rider.name = "OnTheBike"
 		_rider.look = look
 		_pivot.add_child(_rider)
+		OtherRiders.light_bike(_rider)
+		BikeTrainer.fit(_rider)
 	_measure_in = 4
 
 
