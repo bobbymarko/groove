@@ -11,6 +11,8 @@ const FAR_ZOOM := 10
 var geo: Geo
 var sheets: Array[GroundSheet] = []   ## a showcase's own ground, finest first (its tiles stay empty)
 var plants: Image = null        ## and how green each square of the finest is (one byte)
+var streams: Array[PackedVector4Array] = []   ## its creeks, downstream: x, water level, z, half width
+var crossings: Array = []       ## where the trail meets them: {at: Vector2, half: the bridge's, level, rails}
 var _tiles: Dictionary = {}     ## Vector3i(zoom, x, y) -> PackedByteArray (256 * 256 RGB), decoded per sample
 
 
@@ -30,14 +32,16 @@ static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 	var dem := RouteDem.new()
 	dem.geo = g
 	if Showcase.is_showcase(gpx_path):
-		for n in ["near.dem", "far.dem"]:
+		for n in ["near.dem", "far.dem", "horizon.dem"]:
 			var s := GroundSheet.load_from(gpx_path.get_base_dir().path_join(n), g)
 			if s != null:
 				dem.sheets.append(s)
 		var img := Image.new()
-		if img.load_png_from_buffer(FileAccess.get_file_as_bytes(gpx_path.get_base_dir().path_join("plants.dem"))) == OK:
-			img.convert(Image.FORMAT_L8)
+		var b := FileAccess.get_file_as_bytes(gpx_path.get_base_dir().path_join("plants.dem"))
+		if not b.is_empty() and (img.load_jpg_from_buffer(b) if b[0] == 0xff else img.load_png_from_buffer(b)) == OK:
+			img.convert(Image.FORMAT_RGB8)
 			dem.plants = img
+		dem._load_streams(gpx_path.get_base_dir().path_join("streams.json"))
 		return dem
 	var dir := RouteElevation.dem_dir(gpx_path)
 	var d := DirAccess.open(dir)
@@ -56,6 +60,20 @@ static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 	return dem
 
 
+func _load_streams(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for s: Dictionary in d.streams:
+		var line := PackedVector4Array()
+		for i in range(0, s.p.size(), 4):
+			var p := geo.to_local(Vector2(s.p[i], s.p[i + 1]))
+			line.append(Vector4(p.x, s.p[i + 2], p.y, s.p[i + 3]))
+		streams.append(line)
+	for c: Dictionary in d.crossings:
+		crossings.append({"at": geo.to_local(Vector2(c.at[0], c.at[1])), "half": float(c.half), "level": float(c.level), "rails": bool(c.rails)})
+
+
 func has_data() -> bool:
 	return not _tiles.is_empty() or not sheets.is_empty()
 
@@ -70,7 +88,10 @@ func height(x: float, z: float) -> float:
 		var k := sheets[0].share(x, z)
 		if k >= 1.0 or sheets.size() == 1:
 			return sheets[0].height(x, z)
-		var far := sheets[1].height(x, z)
+		var k1 := sheets[1].share(x, z) if sheets.size() > 2 else 1.0
+		var far := sheets[1].height(x, z) if k1 > 0.0 else 0.0
+		if k1 < 1.0:
+			far = lerpf(sheets[2].height(x, z), far, k1)
 		return far if k <= 0.0 else lerpf(far, sheets[0].height(x, z), k)
 	var ll := geo.to_latlon(Vector2(x, z))
 	var h: Variant = _sample(ll, NEAR_ZOOM)
@@ -108,14 +129,19 @@ func _px(zoom: int, gx: int, gy: int) -> Variant:
 
 ## How green the ground is at (x, z), 0 bare .. 1 a full crown (showcases only).
 func green(x: float, z: float) -> float:
+	return growth(x, z).r
+
+
+## The same square's r green, and in an alpine showcase g woods and b snow.
+func growth(x: float, z: float) -> Color:
 	if plants == null:
-		return 0.0
+		return Color.BLACK
 	var b := sheets[0].box
 	var ix := int((x - b.position.x) / b.size.x * plants.get_width())
 	var iz := int((z - b.position.y) / b.size.y * plants.get_height())
 	if ix < 0 or iz < 0 or ix >= plants.get_width() or iz >= plants.get_height():
-		return 0.0
-	return plants.get_pixel(ix, iz).r
+		return Color.BLACK
+	return plants.get_pixel(ix, iz)
 
 
 ## Rise over run.

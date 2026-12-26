@@ -15,7 +15,7 @@ var done_fill := Color(1.0, 0.72, 0.3, 0.7)
 const BIOME_COLORS := {
 	"summer": Color(0.32, 0.6, 0.26), "spring": Color(0.5, 0.75, 0.35), "autumn": Color(0.85, 0.5, 0.18),
 	"winter": Color(0.9, 0.94, 1.0), "desert": Color(0.82, 0.62, 0.4), "birchwood": Color(0.7, 0.8, 0.45),
-	"canyon": Color(0.74, 0.38, 0.24), "apocalypse": Color(0.45, 0.42, 0.38),
+	"canyon": Color(0.74, 0.38, 0.24), "alpine": Color(0.5, 0.66, 0.82), "apocalypse": Color(0.45, 0.42, 0.38),
 }
 
 

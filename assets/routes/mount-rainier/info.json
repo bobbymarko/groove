@@ -1,0 +1,16 @@
+{"name": "Mount Rainier", "place": "Paradise to Camp Muir, Washington", "biome": "alpine", "virtual": true, "far_air": 3, "horizon": 88000, "streams": true, "landmarks": [
+{"at": [46.786884, -121.733922], "turn": 54, "look": "inn", "parts": [{"u": [-41, 1], "v": [-10, 12.9], "eave": 3.6, "ridge": 17.5, "dormers": 5, "porch": 1}, {"u": [1, 42.8], "v": [-11.6, 7.5], "eave": 5, "ridge": 14, "dormers": 6}, {"u": [-14, 1.8], "v": [-40.5, -8], "eave": 6.2, "ridge": 14.5, "across": true, "dormers": 4}], "chimneys": [[0.6, 1.5, 20.5], [27, -2, 16.6], [-6, -24, 17]]},
+{"at": [46.786361, -121.733629], "turn": 52, "look": "house", "parts": [{"u": [-22, 20.5], "v": [-8.6, 8.6], "eave": 9.2, "ridge": 17, "dormers": 6}, {"u": [-6, 6], "v": [-13, -6], "eave": 9.2, "ridge": 14.4, "across": true}], "chimneys": [[9, 1, 19]]},
+{"at": [46.786568, -121.733515], "turn": -32, "look": "house", "parts": [{"u": [-5.2, 5.2], "v": [-2.6, 2.6], "eave": 5.6, "ridge": 8.2}]},
+{"at": [46.785873, -121.736757], "turn": 14, "look": "hall", "parts": [{"u": [-26.4, 26.4], "v": [-9.6, 9.6], "eave": 3.8, "ridge": 16.5, "glazed": true}, {"u": [-7, 7], "v": [-13.5, 13], "eave": 4.4, "ridge": 13.2, "across": true, "glazed": true, "entry": true}]},
+{"at": [46.7865, -121.735432], "turn": 8, "look": "house", "parts": [{"u": [-12.2, 12.2], "v": [-5.3, 5.3], "eave": 6.4, "ridge": 12.2, "dormers": 4}], "chimneys": [[5, 0.8, 14]]},
+{"at": [46.786351, -121.735561], "turn": 8, "look": "house", "parts": [{"u": [-4.7, 4.7], "v": [-6, 6], "eave": 3.4, "ridge": 7.6, "across": true}]},
+{"at": [46.786184, -121.73538], "turn": 69, "look": "house", "parts": [{"u": [-4.7, 4.7], "v": [-3.2, 3.2], "eave": 3.2, "ridge": 6.4}]},
+{"at": [46.835547, -121.731928], "turn": 5, "look": "hut", "parts": [{"u": [-4.5, 4.5], "v": [-2.25, 2.25], "eave": 2.3, "ridge": 3.3}]},
+{"at": [46.835402, -121.732855], "turn": 5, "look": "hut", "parts": [{"u": [-6.25, 6.25], "v": [-2.0, 2.0], "eave": 2.3, "ridge": 3.3}]},
+{"at": [46.835518, -121.732901], "turn": 5, "look": "hut", "parts": [{"u": [-3.25, 3.25], "v": [-2.0, 2.0], "eave": 2.3, "ridge": 3.3}]},
+{"at": [46.835424, -121.733055], "turn": 5, "look": "hut", "parts": [{"u": [-2.0, 2.0], "v": [-1.5, 1.5], "eave": 2.3, "ridge": 3.3}]},
+{"at": [46.83551, -121.733154], "turn": 5, "look": "hut", "parts": [{"u": [-1.5, 1.5], "v": [-1.3, 1.3], "eave": 2, "ridge": 2.7}]},
+{"at": [46.835491, -121.732088], "turn": 5, "look": "hut", "parts": [{"u": [-1.3, 1.3], "v": [-1.0, 1.0], "eave": 2, "ridge": 2.7}]},
+{"at": [46.835499, -121.732171], "turn": 5, "look": "hut", "parts": [{"u": [-1.3, 1.3], "v": [-1.0, 1.0], "eave": 2, "ridge": 2.7}]}
+]}

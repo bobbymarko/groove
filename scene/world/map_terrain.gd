@@ -15,7 +15,8 @@ const FLORA_REACH := 448.0    ## tiles with plants (trees, as flat pictures, dit
 var bed_in := 4.0              ## within this of the path the ground is the trail's bed
 var blend_out := 16.0       ## ...blending back to the real ground by here
 const DETAIL_RANGE := 60.0    ## real trees within this, flat pictures beyond (a full circle of them, not a strip)
-const DECK_IN := 3.0          ## the trail's bed and ribbon run this far under each end of a bridge deck
+var _creek_spots: Dictionary = {}   ## tile -> its creek points (x, water level, z, half width), for the stones along them
+var deck_in := 3.0          ## the trail's bed and ribbon run this far under each end of a bridge deck
 const FAR_EVERY := 150.0      ## the far ring is rebuilt round the rider every this many metres...
 const FAR_IN := 500.0         ## ...from here out, so it always meets the tiles (REACH) with room to spare
 const FAR_OUT := 7000.0
@@ -24,6 +25,8 @@ var rt: RouteTrail
 var dem: RouteDem
 var sheets: Array[GroundSheet] = []   ## a showcase route: its own fine ground, drawn to the horizon as one still mesh
 var _still: ShaderMaterial
+var alpine := false               ## a snow-capped showcase: green, wood and snow come from its picture
+var _barren: RealFlora            ## and what lies on its stony ground
 var grid: CoverGrid               ## null: plants by the route's biomes alone
 var _bridges: Dictionary = {}     ## index in rt.bridges -> MeshInstance3D
 var _tiles: Dictionary = {}       ## Vector2i -> {node, lod, flora}
@@ -55,10 +58,25 @@ func _init(t: RouteTrail, d: RouteDem, g: CoverGrid = null) -> void:
 func use_real_ground(kind: String, plants: RealFlora) -> void:
 	super(kind, plants)
 	if not sheets.is_empty():
+		alpine = plants.biome_id == "alpine"
+		if alpine:
+			deck_in = 1.0              # (short footbridges: open right up to their ends)
+			bed_in = 1.7               # (open slopes here, no cliffs under the wheels)
+			blend_out = 7.0
+			_barren = RealFlora.for_biome("alpine_rock")
+			floras["alpine_rock"] = _barren
+			for s in dem.streams:
+				for q in s:
+					var key := Vector2i(floori(q.x / TILE), floori(q.z / TILE))
+					var spots: PackedVector4Array = _creek_spots.get(key, PackedVector4Array())
+					spots.append(q)
+					_creek_spots[key] = spots
+			plants.tree_size = func(x: float, z: float) -> float:
+				return lerpf(1.0, 0.34, smoothstep(1650.0, 2130.0, dem.height(x, z)))
 		_canyon_material(_material as ShaderMaterial)
 	# Trees are gone before the tile that would bring them in can appear (a tile's corner is 45 m nearer than its middle).
 	RealFlora.set_ranges(DETAIL_RANGE * float(RealQuality.get_value("range_mult")), FLORA_REACH - 48.0)
-	if grid != null and grid.has_water() and _water_material == null:
+	if _water_material == null and ((grid != null and grid.has_water()) or not rt.bridges.is_empty()):
 		_make_water_materials("river")
 
 
@@ -73,10 +91,10 @@ func _height_near(x: float, z: float, n: Vector3) -> float:
 		h = _wet(h, x, z)
 	if n.z == 0.0 or absf(n.y) >= blend_out:
 		return h
-	if not sheets.is_empty() and rt.bridges.is_empty():
+	if not sheets.is_empty():
 		return _between_legs(h, x, z)
 	# On a bridge the ground below is the river's; the deck carries the trail.
-	var keep := 1.0 - smoothstep(DECK_IN, DECK_IN + 3.0, rt.bridge_depth(n.x))
+	var keep := 1.0 - smoothstep(deck_in, deck_in * 2.0, rt.bridge_depth(n.x))
 	if keep <= 0.0:
 		return h
 	var a := absf(n.y)
@@ -99,10 +117,14 @@ func _between_legs(h: float, x: float, z: float) -> float:
 	for n in rt.all_near(x, z, blend_out):
 		var a := absf(n.y)
 		var w := 1.0 - smoothstep(bed_in, blend_out, a)
+		if not rt.bridges.is_empty():
+			w *= 1.0 - smoothstep(deck_in, deck_in * 2.0, rt.bridge_depth(n.x))    # (under a deck: the water's own ground)
+		if w <= 0.0:
+			continue
 		most = maxf(most, w)
 		w = w / pow(a * a + 0.05, 2.0) + 1e-6          # (a leg owns its own tread, however close the next)
 		sum += w
-		beds += w * (rt.h_at(n.x) + _groove(a))
+		beds += w * (rt.h_at(n.x) + _groove(a) * rt.off_deck(n.x))
 	return lerpf(h, beds / sum, most) if sum > 0.0 else h
 
 
@@ -171,7 +193,10 @@ func grass_at(x: float, z: float) -> Vector4:
 		sg = biome_map.owner(x, n.x if n.z > 0.0 else _rider_s)
 	var id: String = sg.id
 	var thick := float(RealFlora.BIOMES[id].grass_density)
-	if dem.plants != null:
+	if alpine:
+		var g := dem.growth(x, z)
+		thick *= smoothstep(0.08, 0.2, g.r) * (1.0 - g.b) * (1.0 - smoothstep(0.5, 0.9, dem.steepness(x, z)))
+	elif dem.plants != null:
 		thick *= smoothstep(0.05, 0.3, dem.green(x, z)) * (1.0 - smoothstep(0.35, 0.7, dem.steepness(x, z)))
 	if grid != null:
 		thick *= 1.0 - smoothstep(0.05, 0.2, grid.water_at(x, z))
@@ -505,7 +530,7 @@ func _under_ribbon(x: float, z: float) -> float:
 	if n.z == 0.0 or rt.bridge_depth(n.x) > 0.0:
 		return 0.0
 	if not sheets.is_empty():
-		var sink := 0.3 * (1.0 - smoothstep(1.0, 1.55, absf(n.y)))
+		var sink := 0.3 * (1.0 - smoothstep(1.0, 1.3 if alpine else 1.55, absf(n.y)))
 		if sink > 0.0:
 			# Midway between two legs neither ribbon covers it: stay up there.
 			for m in rt.all_near(x, z, 3.0):
@@ -518,6 +543,8 @@ func _under_ribbon(x: float, z: float) -> float:
 ## Plants for one tile from the biomes around its nearest trail point.
 func _scatter_tile(x0: float, z0: float, s: float) -> Dictionary:
 	var out := {}
+	if alpine:
+		return _scatter_alpine(x0, z0)
 	var ids: Array[String] = []
 	for zz in [s - BiomeMap.BLEND, s, s + BiomeMap.BLEND]:
 		var w := biome_map.at(zz)
@@ -553,6 +580,38 @@ func _scatter_tile(x0: float, z0: float, s: float) -> Dictionary:
 			var nn := trail_ref.nearest(x, z, 80.0)
 			return absf(nn.y) if nn.z > 0.0 else 999.0
 		out[id] = (floras[id] as RealFlora).scatter_area(x0, z0, TILE, near, height.bind(null), own, TRAIL_HALF_WIDTH + BANK_WIDTH)
+	return out
+
+
+func _scatter_alpine(x0: float, z0: float) -> Dictionary:
+	var out := {}
+	var trail_ref := rt
+	var d := dem
+	var near := func(x: float, z: float) -> float:
+		var nn := trail_ref.nearest(x, z, 80.0)
+		return absf(nn.y) if nn.z > 0.0 else 999.0
+	var meadow := func(x: float, z: float) -> Vector3:
+		var g := d.growth(x, z)
+		if g.r < 0.14 or g.b > 0.3 or d.steepness(x, z) > 1.3:
+			return Vector3.ZERO
+		return Vector3(1.0, 2.3 * smoothstep(0.25, 0.7, g.g), 1.0)
+	var stony := func(x: float, z: float) -> Vector3:
+		var g := d.growth(x, z)
+		return Vector3.ZERO if g.r >= 0.14 or g.b > 0.12 or d.steepness(x, z) > 1.0 else Vector3(1.0, 0.0, 1.0)
+	out["alpine"] = flora.scatter_area(x0, z0, TILE, near, height.bind(null), meadow, TRAIL_HALF_WIDTH + BANK_WIDTH)
+	out["alpine_rock"] = _barren.scatter_area(x0, z0, TILE, near, height.bind(null), stony, TRAIL_HALF_WIDTH + BANK_WIDTH)
+	# Boulders and cobbles in the creeks and along their banks.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(int(x0) + 3, int(z0) + 11))
+	for q: Vector4 in _creek_spots.get(Vector2i(floori(x0 / TILE), floori(z0 / TILE)), PackedVector4Array()):
+		if rng.randf() > 0.6:
+			continue
+		var reach := (q.w + 1.6) * sqrt(rng.randf())
+		var p := Vector2(q.x, q.z) + Vector2.from_angle(rng.randf() * TAU) * reach
+		var ad := float(near.call(p.x, p.y))
+		if ad < TRAIL_HALF_WIDTH + BANK_WIDTH + 1.2 or ad > 140.0 or d.steepness(p.x, p.y) > 0.8:
+			continue
+		_barren._boulder(out["alpine_rock"], rng, p.x, p.y, ad - 1.5, height.bind(null))
 	return out
 
 
@@ -654,22 +713,23 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
-	var across := 18
+	var flat := PackedVector3Array()          # the ground itself, before the edges tuck in: for the light
+	var across := 24 if alpine else 18
 	var narrow := not sheets.is_empty()
-	var half := 1.6 if narrow else 2.2
+	var half := 3.0 if alpine else (1.6 if narrow else 2.2)
 	var n := rt.sample_count()
 	var r2 := (RIBBON_R + 300.0) * (RIBBON_R + 300.0)
 	var i := 0
 	while i < n:
 		# One run of consecutive samples near the rider (road a later pass
 		# repeats is drawn by the first pass only, or the two flicker).
-		if rt.sample_xz(i).distance_squared_to(c) > r2 or rt.is_repeat(i) or rt.bridge_depth(rt.sample_z(i)) > DECK_IN:
+		if rt.sample_xz(i).distance_squared_to(c) > r2 or rt.is_repeat(i) or rt.bridge_depth(rt.sample_z(i)) > deck_in:
 			i += 1
 			continue
 		var rows := 0
 		var base := verts.size()
 		var z := rt.sample_z(i)
-		while i < n and rt.sample_xz(i).distance_squared_to(c) <= r2 and not rt.is_repeat(i) and rt.bridge_depth(rt.sample_z(i)) <= DECK_IN:
+		while i < n and rt.sample_xz(i).distance_squared_to(c) <= r2 and not rt.is_repeat(i) and rt.bridge_depth(rt.sample_z(i)) <= deck_in:
 			var near_rider := rt.sample_xz(i).distance_to(c) < 160.0
 			var sub := 4 if near_rider else 1          # 0.5 m rows close by, 2 m beyond
 			for k in sub:
@@ -685,11 +745,12 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 					if narrow:
 						# Its edges tuck into the ground, and it goes under where another
 						# leg of a switchback is nearer: two surfaces at one height shimmer.
-						lift = lerpf(0.07, -0.2, smoothstep(1.3, 1.6, absf(o)))
+						lift = lerpf(0.04 if alpine else 0.07, -0.2, smoothstep(half - 0.3, half, absf(o)))
 						var own := rt.nearest(q.x, q.z, 3.0)
 						if own.z > 0.0 and absf(own.x - zz) > 7.0 and not rt.is_loop_end(own.x, zz):
 							lift = -0.45
 					verts.append(Vector3(q.x, height(q.x, q.z) + lift, q.z))
+					flat.append(verts[-1] - Vector3(0.0, lift, 0.0))
 					norms.append(Vector3.UP)
 					uvs.append(Vector2(o, _ground_b_share(zz, pair)))
 				rows += 1
@@ -705,10 +766,10 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 		var w := across + 1
 		for v in verts.size():
 			var a := v % w
-			var l := verts[v - 1 if a > 0 else v]
-			var rr := verts[v + 1 if a < across else v]
-			var b := verts[v - w] if v >= w and verts[v - w].distance_squared_to(verts[v]) < 9.0 else verts[v]
-			var f := verts[v + w] if v + w < verts.size() and verts[v + w].distance_squared_to(verts[v]) < 9.0 else verts[v]
+			var l := flat[v - 1 if a > 0 else v]
+			var rr := flat[v + 1 if a < across else v]
+			var b := flat[v - w] if v >= w and flat[v - w].distance_squared_to(flat[v]) < 9.0 else flat[v]
+			var f := flat[v + w] if v + w < flat.size() and flat[v + w].distance_squared_to(flat[v]) < 9.0 else flat[v]
 			var up := (rr - l).cross(f - b)
 			if up.length_squared() > 1e-9:
 				norms[v] = (up if up.y > 0.0 else -up).normalized()
@@ -750,7 +811,7 @@ func _update_bridges() -> void:
 			var half := (float(b.to) - float(b.from)) * 0.5
 			var ground := func(x: float, z: float, _t: Trail) -> float: return height(x, z)
 			var mi := MeshInstance3D.new()
-			mi.mesh = BridgeGen.mesh(BridgeGen.build(zc, half, 0.0, maxf(half - RouteTrail.BANK * RouteTrail.STEP_R, 1.0), rt, ground))
+			mi.mesh = BridgeGen.mesh(BridgeGen.build(zc, half, 0.0, maxf(half - (3.0 if b.get("short", false) else RouteTrail.BANK * RouteTrail.STEP_R), 0.8), rt, ground, b.get("rails", true)))
 			mi.material_override = _wood_material
 			add_child(mi)
 			_bridges[k] = mi
@@ -787,10 +848,13 @@ func _build_still() -> void:
 	_still.set_shader_parameter("rough_nrm", _picture("near.nrm"))
 	var near: Rect2 = sheets[0].box
 	var cells: Array = []
-	for pass_i in 2:
-		var size := 640.0 if pass_i == 0 else 1920.0
-		var step := 10.0 if pass_i == 0 else 60.0
-		var box := near if pass_i == 0 else sheets[1].box
+	var held := sheets[1].box
+	held.position = (held.position / 1920.0).ceil() * 1920.0
+	held.end = (sheets[1].box.end / 1920.0).floor() * 1920.0
+	for pass_i in sheets.size():
+		var size: float = [640.0, 1920.0, 7680.0][pass_i]
+		var step: float = [10.0, 60.0, 240.0][pass_i]
+		var box := sheets[pass_i].box
 		var from := (near.position / 1920.0).floor() * 1920.0
 		var to := (near.end / 1920.0).ceil() * 1920.0
 		if pass_i == 0:
@@ -800,14 +864,15 @@ func _build_still() -> void:
 		while x + size <= box.end.x + 0.5:
 			var z := c.y
 			while z + size <= box.end.y + 0.5:
-				if pass_i == 0 or not (x >= from.x and z >= from.y and x + size <= to.x and z + size <= to.y):
-					cells.append([x, z, size, step])
+				var inner := Rect2(from, to - from) if pass_i == 1 else held
+				if pass_i == 0 or not inner.encloses(Rect2(x, z, size, size)):
+					cells.append([x, z, size, step, held if pass_i == 2 else Rect2()])
 				z += size
 			x += size
 	var meshes := []
 	meshes.resize(cells.size())
 	var job := WorkerThreadPool.add_group_task(func(i: int) -> void:
-		meshes[i] = _still_cell(cells[i][0], cells[i][1], cells[i][2], cells[i][3]), cells.size())
+		meshes[i] = _still_cell(cells[i][0], cells[i][1], cells[i][2], cells[i][3], cells[i][4]), cells.size())
 	WorkerThreadPool.wait_for_group_task_completion(job)
 	for a: Array in meshes:
 		var m := ArrayMesh.new()
@@ -835,15 +900,19 @@ func _build_still() -> void:
 			add_child(wmi)
 
 
-## Worker: one square of the still mesh.
-func _still_cell(x0: float, z0: float, size: float, step: float) -> Array:
+## Worker: one square of the still mesh. It dives out of the way inside `under`,
+## where a finer one lies.
+func _still_cell(x0: float, z0: float, size: float, step: float, under := Rect2()) -> Array:
 	var n := int(size / step)
 	var w := n + 3                # one more all round: the outer row folds down as the skirt
 	var hs := PackedFloat32Array()
 	hs.resize(w * w)
 	for j in w:
 		for i in w:
-			hs[j * w + i] = dem.height(x0 + (i - 1) * step, z0 + (j - 1) * step)
+			var at := Vector2(x0 + (i - 1) * step, z0 + (j - 1) * step)
+			hs[j * w + i] = dem.height(at.x, at.y)
+			if under.has_area() and under.grow(-step * 1.5).has_point(at):
+				hs[j * w + i] -= 400.0
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var idx := PackedInt32Array()
@@ -888,7 +957,10 @@ func _canyon_material(m: ShaderMaterial) -> void:
 	if _pictures.is_empty():
 		_pictures = {"air_near": _picture("near.air"), "air_far": _picture("far.air"), "plants_near": _picture("plants.dem")}
 	m.set_shader_parameter("canyon", true)
-	m.set_shader_parameter("rock_lichen", 0.12)
+	m.set_shader_parameter("rock_lichen", 0.3 if alpine else 0.12)
+	if alpine:
+		m.set_shader_parameter("alpine", true)
+		m.set_shader_parameter("ground_b", 0)          # snow, laid by the picture
 	for k: String in _pictures:
 		m.set_shader_parameter(k, _pictures[k])
 	m.set_shader_parameter("air_near_box", _inverse_box(sheets[0].box))

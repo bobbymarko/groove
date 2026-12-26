@@ -50,6 +50,20 @@ const BIOMES := {
 		"bush": 1.3, "rock": Color(0.52, 0.3, 0.2), "rocks": 1.3, "clouds": 0.3, "noon": 62.0,
 		"soil": Vector3(0.44, 0.23, 0.13), "path": Vector3(0.52, 0.32, 0.21),
 		"under": {"seed": 0.4, "seed_col": Color(0.4, 0.37, 0.27), "dry": 1.0, "dry_col": Color(0.44, 0.4, 0.28), "log": 0.3, "stick": 0.7, "stones": 1.6}},
+	# Mount Rainier's (Showcase): subalpine fir in tight clumps, meadows in flower and turning, and above them stone.
+	"alpine": {"range": 1500.0, "ground": "grass", "slim": 0.6,      # firs up here are spires
+		 "snow": 0.0, "spruce": 1.0, "broad": 0.0, "bare": 0.0, "trees": 0.55,
+		"needle": Color(0.062, 0.135, 0.078), "bark": Color(0.3, 0.28, 0.26), "leaves": [Color(0.12, 0.2, 0.05), Color(0.26, 0.09, 0.035)],
+		"grass": Color(0.17, 0.22, 0.065), "grass_h": 0.3, "grass_blades": 15, "grass_density": 1.0,
+		"flowers": [Color(0.3, 0.27, 0.8), Color(0.85, 0.12, 0.1), Color(0.93, 0.93, 0.88), Color(0.3, 0.27, 0.8)], "flower_share": 0.16,
+		"bush": 0.7, "bush_leaves": Color(0.24, 0.085, 0.035), "rock": Color(0.44, 0.42, 0.4), "rocks": 0.9, "clouds": 0.35, "noon": 62.0,
+		"path": Vector3(0.27, 0.24, 0.205),
+		"under": {"herb": 1.0, "herb_col": Color(0.16, 0.29, 0.08), "umbel": 0.9, "fireweed": 0.35, "seed": 0.7, "seed_col": Color(0.5, 0.46, 0.34),
+			"young": 0.5, "shrub": 0.9, "shrub_col": Color(0.13, 0.17, 0.05), "log": 0.1, "stones": 0.9}},
+	"alpine_rock": {"range": 1500.0, "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 0.0, "bare": 0.0, "trees": 0.0,
+		"grass": Color(0.17, 0.22, 0.065), "grass_h": 0.2, "grass_blades": 9, "grass_density": 0.0,
+		"bush": 0.0, "rock": Color(0.41, 0.39, 0.37), "rocks": 4.0,
+		"under": {"stones": 3.5}},
 	"birchwood": {"range": 700.0, "range_scrub": Color(0.18, 0.24, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 1.0, "bare": 0.0, "trees": 0.55, "birch": true,
 		"bark": Color(0.8, 0.78, 0.74), "leaves": [Color(0.3, 0.42, 0.08), Color(0.24, 0.38, 0.07)],
 		"grass": Color(0.16, 0.28, 0.07), "grass_h": 0.5, "grass_blades": 15, "grass_density": 1.0,
@@ -154,6 +168,7 @@ static func under_far() -> float:
 static func under_low_far() -> float:
 	return under_far() * 0.68
 
+var tree_size := Callable()     ## func(x, z) -> how tall trees grow there (a map ride's treeline); invalid: full height
 var biome: Dictionary = {}
 var meshes: Array[Mesh] = []         ## each plant's closest (or only) version
 var kinds: Array[String] = []        ## per mesh, how it meets the ground: "tree", "bush", "rock", or "flat" (casts nothing, shades nothing)
@@ -813,6 +828,7 @@ func scatter_area(x0: float, z0: float, size: float, near: Callable, height: Cal
 	var area := size * size
 	var tree_share := float(biome.trees)
 	var near_trees := []
+	var slim := float(biome.get("slim", 1.0))
 	# Trees: clumped by noise, thinner far from the trail (as the strip's far woods).
 	if not _trees.is_empty():
 		for i in int(area * 0.036):
@@ -832,8 +848,10 @@ func scatter_area(x0: float, z0: float, size: float, near: Callable, height: Cal
 			if rng.randf() > p:
 				continue
 			var s := rng.randf_range(0.7, 1.25)
+			if tree_size.is_valid():
+				s *= float(tree_size.call(x, z))
 			var mi := _pick_tree(rng, int(o.z))
-			_put(out, mi, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(x, float(height.call(x, z)) - 0.1, z)), _tint(rng, 0.12))
+			_put(out, mi, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(slim, 1.0, slim) * s), Vector3(x, float(height.call(x, z)) - 0.1, z)), _tint(rng, 0.12))
 			if ad < UNDER_REACH - 4.0:
 				near_trees.append([x, z, s, mi])
 	# Bushes and rocks, mostly near the trail.

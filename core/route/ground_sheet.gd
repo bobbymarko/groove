@@ -18,6 +18,8 @@ var _kz := 1.0
 
 
 static func load_from(path: String, geo: Geo) -> GroundSheet:
+	if not FileAccess.file_exists(path):
+		return null
 	var info: Variant = JSON.parse_string(FileAccess.get_file_as_string(path.get_basename() + ".json"))
 	var img := Image.new()
 	if not info is Dictionary or img.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) != OK:

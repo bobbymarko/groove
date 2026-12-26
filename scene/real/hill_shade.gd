@@ -15,10 +15,15 @@ var _sun := Vector3.ZERO
 var _at := Vector4.ZERO
 
 
-func _init(sheets: Array[GroundSheet]) -> void:
+var _tint := Vector4(0.62, 0.42, 0.3, 1.0)     ## the light left in deep shade, and how much of it red walls throw back
+
+
+func _init(sheets: Array[GroundSheet], alpine := false) -> void:
 	name = "HillShade"
 	var near := sheets[0]
-	var far := sheets[-1]
+	var far := sheets[1]
+	if alpine:
+		_tint = Vector4(0.6, 0.68, 0.82, 0.0)
 	var size := maxf(near.box.size.x, near.box.size.y) * 1.5
 	var corner := near.box.get_center() - Vector2.ONE * size * 0.5
 	_at = Vector4(corner.x, corner.y, 1.0 / size, far.base)
@@ -46,6 +51,7 @@ func _init(sheets: Array[GroundSheet]) -> void:
 func _enter_tree() -> void:
 	RenderingServer.global_shader_parameter_set("shade_hills", _vp.get_texture())
 	RenderingServer.global_shader_parameter_set("shade_hills_at", _at)
+	RenderingServer.global_shader_parameter_set("shade_hills_tint", _tint)
 
 
 func _exit_tree() -> void:
