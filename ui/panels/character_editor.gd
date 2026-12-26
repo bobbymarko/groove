@@ -306,6 +306,13 @@ func _place_camera(delta: float) -> void:
 	var dist := _fit_distance(_full)
 	# Stand low in the picture, not in its middle, when there is height to spare (a bike).
 	target.y = maxf(target.y, _full.position.y + dist * tan(deg_to_rad(_cam.fov * 0.5)) * 0.74)
+	if _zoom < 1.0 and _skeleton() and _skeleton().find_bone("spine_03") >= 0:
+		# Zooming in goes to the chest, not the middle of you.
+		var sk0 := _skeleton()
+		var chest := sk0.global_transform * sk0.get_bone_global_pose(sk0.find_bone("spine_03")).origin
+		if CharacterLook.person_to_build(look).is_empty():
+			chest = bone_at(sk0, "spine_03", str(look.body))
+		target = target.lerp(chest + Vector3.UP * 0.17, smoothstep(1.0, 0.55, _zoom))
 	var pitch := HERO_PITCH
 	var f: Dictionary = FOCUS.get(_focus, {})
 	var sk := _skeleton()

@@ -20,6 +20,7 @@ uniform float detail_strength = 3.0;
 uniform float cavity = 0.35;     // pores and fine creases a little darker
 uniform sampler2D orm : filter_linear_mipmap_anisotropic;
 uniform bool has_orm = false;
+uniform vec3 tone = vec3(1.0);   // for a skin whose picture is paler than its name
 uniform int worn = 0;            // bits of the parts worn now (CharacterLook part "bit")
 uniform float tuck = 0.004;      // metres; little, so skin and cloth meet at a collar or cuff (the cloth is drawn in front)
 uniform int deep = 0;            // bits of the bottoms: skin under them tucks in further,
@@ -74,6 +75,17 @@ void fragment() {
 		}
 	}
 	vec3 c = texture(skin_tex, UV).rgb;
+	// Deep skin is rich and warm, and smoother in its shine: its pictures come out
+	// ashy under this light, and pores that read on fair skin look like pits on it.
+	float rich = 1.0 - smoothstep(0.1, 0.24, dot(c, vec3(0.3, 0.59, 0.11)));
+	if (rich > 0.0) {
+		vec3 warm = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.06), 0.0) * vec3(1.42, 1.24, 1.12);
+		vec2 lip = (UV - vec2(0.908, 0.515)) / vec2(0.017, 0.03);
+		warm *= mix(vec3(1.0), vec3(1.12, 0.88, 0.9), 1.0 - smoothstep(0.5, 1.1, length(lip)));
+		c = mix(c, warm, rich);
+	}
+	// And the palest parts of the fair pictures are chalk white: some colour back in them.
+	c *= mix(vec3(1.0), vec3(0.94, 0.79, 0.71), smoothstep(0.38, 0.72, dot(c, vec3(0.3, 0.59, 0.11)))) * tone;
 	ALBEDO = c;
 	vec2 crease = (texture(skin_normal, UV).xy * 2.0 - 1.0) * crease_strength;
 	// Tiled pores on every skin, two sizes of them so no tiling shows.
@@ -82,10 +94,13 @@ void fragment() {
 	if (has_detail) {
 		pore += (texture(detail, UV).xy * 2.0 - 1.0) * detail_strength;
 	}
+	// The body's part of the picture is stretched over more skin: its pores would come out as spots.
+	float body = 1.0 - smoothstep(0.6, 0.66, UV.x);
+	pore *= (1.0 - 0.6 * rich) * (1.0 - 0.5 * body);
 	NORMAL_MAP = blend_normals(crease, pore) * 0.5 + 0.5;
 	// Where the surface dips (pores, creases), less light gets in and it is rougher.
 	float dip = smoothstep(0.04, 0.35, length(pore) + length(crease) * 0.5);
-	ALBEDO *= 1.0 - cavity * dip;
+	ALBEDO *= 1.0 - cavity * dip * (1.0 - 0.7 * rich);
 	// Never one even colour: blood nearer the surface here, sallow there, a few freckles.
 	float close = 1.0 - smoothstep(3.0, 9.0, length(VERTEX));
 	float uneven = 0.5;
@@ -93,10 +108,11 @@ void fragment() {
 		float big = blotch(UV * 34.0) * 0.6 + blotch(UV * 81.0 + 7.0) * 0.4;
 		float small = blotch(UV * 230.0 + 3.0) * 0.35 + blotch(UV * 520.0) * 0.65;
 		uneven = mix(0.5, small, close);
-		ALBEDO *= mix(vec3(1.0), mix(vec3(1.05, 1.03, 0.97), vec3(1.0, 0.86, 0.84), smoothstep(0.25, 0.75, big)), close * 0.8);
+		ALBEDO *= mix(vec3(1.0), mix(mix(vec3(1.05, 1.03, 0.97), vec3(1.0, 0.86, 0.84), smoothstep(0.25, 0.75, big)),
+				mix(vec3(1.06, 1.05, 1.03), vec3(0.98, 0.93, 0.9), smoothstep(0.25, 0.75, big)), rich), close * 0.8);
 		ALBEDO *= 1.0 + (small - 0.5) * 0.09 * close;
 		float speck = smoothstep(0.8, 0.9, blotch(UV * 300.0 + 41.0)) * smoothstep(0.45, 0.75, blotch(UV * 21.0 + 5.0));
-		ALBEDO *= 1.0 - vec3(0.05, 0.1, 0.13) * speck * close;
+		ALBEDO *= 1.0 - vec3(0.05, 0.1, 0.13) * speck * close * (1.0 - rich) * (1.0 - 0.6 * body);
 	}
 	NORMAL_MAP_DEPTH = 1.0;
 	// Darker spots (pores, creases, stubble) are a little rougher than the skin around them.
@@ -109,7 +125,7 @@ void fragment() {
 		AO_LIGHT_AFFECT = 0.3;
 	}
 	// Skin's shine is broken up and faint; an even one is what makes it look like plastic.
-	ROUGHNESS = clamp(ROUGHNESS + 0.08 + dip * 0.2 + (uneven - 0.5) * 0.3, 0.0, 1.0);
+	ROUGHNESS = clamp(ROUGHNESS + 0.08 + dip * 0.2 + (uneven - 0.5) * mix(0.3, 0.12, rich), 0.0, 1.0);
 	SPECULAR = 0.36 * (1.0 - 0.6 * dip);
 	SSS_STRENGTH = 0.28;
 }
