@@ -197,6 +197,8 @@ var _lod_mats: Array = []            # [material, role]: every material with a r
 var _roles: Dictionary = {}          # "<base material id>:<role>" -> its copy
 var _bake_list: Array = []           # trees waiting for their pictures: {mesh, color}
 var _picture_mat: ShaderMaterial
+var _pictures := true
+static var _scenes: Dictionary = {}     # biome id -> RealFlora, as for_scene makes it
 
 
 static func for_biome(id: String) -> RealFlora:
@@ -212,6 +214,22 @@ static func for_biome(id: String) -> RealFlora:
 		f._build(id)
 		_cache[id] = f
 	return _cache[id]
+
+
+## A biome's plants for a small scene (Campsite): no far pictures of its trees,
+## which take longest to make, so their middle versions carry on into the distance.
+static func for_scene(id: String) -> RealFlora:
+	if not _scenes.has(id):
+		var f := RealFlora.new()
+		f.biome_id = id
+		f._pictures = false
+		f._build(id)
+		for m: Array in f._lod_mats:
+			if m[1] in ["mid", "mid_only"]:
+				(m[0] as ShaderMaterial).set_shader_parameter("lod_out", 100000.0)
+				(m[0] as ShaderMaterial).set_shader_parameter("far_end", 100000.0)
+		_scenes[id] = f
+	return _scenes[id]
 
 
 func ground_type() -> String:
@@ -523,6 +541,8 @@ static func set_ranges(detail: float, far: float, far_z := 100000.0) -> void:
 
 ## Draw this biome's trees into its picture atlas and make the card they are shown on.
 func _bake_pictures(snow: float) -> void:
+	if not _pictures:
+		return
 	if _bake_list.is_empty():
 		return
 	for v: Dictionary in _bake_list:

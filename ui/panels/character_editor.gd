@@ -3,6 +3,8 @@ extends Control
 ## The Character screen, full screen, as Where to ride is (ScenePicker): you,
 ## big and live on the left, and the choices in a sidebar on the right.
 ##
+## You are at your campsite (Campsite), seen from low down.
+##
 ## Two views: hanging out (standing about, IdlePose) and on the bike
 ## (pedalling). Drag turns you round, the wheel zooms, Full body and Face
 ## frame you again; and the camera moves to whatever you are changing (hair,
@@ -18,6 +20,8 @@ extends Control
 signal closed
 
 const SIDEBAR := 470.0
+const HERO_PITCH := -0.1         ## the whole of you is seen from a little below: you stand tall
+const LOWEST := 0.16             ## m: the camera stays this far off the ground
 const THUMBS := "res://assets/character/mh/thumbs/"
 const THUMB := 92.0              ## px: one picture in a grid
 const HAIR_COLORS := ["#16130f", "#3a2a1e", "#5e3c22", "#8a5a2a", "#b07a3e", "#d8b06a", "#a2482a", "#8e8e8e", "#e8e4dc", "#2f6fd0", "#d23c8a"]
@@ -39,11 +43,11 @@ const PERSON_CATEGORIES := ["body", "bike"]
 ## Where the camera looks for each framing: the bones it centres on, how far
 ## above them, how far away (m) and from how high (radians).
 const FOCUS := {
-	"face": {"bones": ["head"], "up": -0.035, "dist": 1.05, "pitch": 0.04, "yaw": 0.35},
-	"chest": {"bones": ["spine_03", "neck_01"], "up": 0.0, "dist": 1.75, "pitch": 0.08},
-	"legs": {"bones": ["thigh_l", "thigh_r", "calf_l", "calf_r"], "up": 0.0, "dist": 1.9, "pitch": 0.18},
-	"feet": {"bones": ["foot_l", "foot_r"], "up": 0.0, "dist": 1.5, "pitch": 0.45, "yaw": 0.7},
-	"hands": {"bones": ["hand_l", "hand_r"], "up": 0.0, "dist": 1.35, "pitch": 0.2, "yaw": 0.9},
+	"face": {"bones": ["head"], "up": -0.035, "dist": 1.05, "pitch": -0.07, "yaw": 0.35},
+	"chest": {"bones": ["spine_03", "neck_01"], "up": 0.0, "dist": 1.75, "pitch": -0.09},
+	"legs": {"bones": ["thigh_l", "thigh_r", "calf_l", "calf_r"], "up": 0.0, "dist": 1.9, "pitch": 0.02},
+	"feet": {"bones": ["foot_l", "foot_r"], "up": 0.0, "dist": 1.5, "pitch": 0.25, "yaw": 0.7},
+	"hands": {"bones": ["hand_l", "hand_r"], "up": 0.0, "dist": 1.35, "pitch": 0.02, "yaw": 0.9},
 }
 ## Starting looks. Each keeps the bike you have.
 const PRESETS := [
@@ -82,9 +86,12 @@ var _view_port: SubViewport
 var _stage: Control
 var _pivot: Node3D                ## turns with the drag; the rider stands on it
 var _cam: Camera3D
+var _camp: Campsite
+var _sun: DirectionalLight3D
 var _cam_target := Vector3(0.0, 0.9, 0.0)
 var _cam_dist := 3.5
 var _cam_pitch := 0.1
+var _lens := CameraAttributesPractical.new()   ## the camp behind you a little soft, softer the closer the camera
 var _snap_cam := true             ## jump there (the first frame), else glide
 var _stander: Node3D             ## MhCharacter, or a mod's ModPerson
 var _idle: IdlePose
@@ -146,55 +153,61 @@ func _build_stage() -> void:
 	_stage.add_child(box)
 	_view_port = SubViewport.new()
 	_view_port.own_world_3d = true
-	_view_port.transparent_bg = true
-	_view_port.msaa_3d = Viewport.MSAA_4X
+	_view_port.msaa_3d = Viewport.MSAA_4X if RealQuality.tier != "low" else Viewport.MSAA_2X
 	box.add_child(_view_port)
 	var world := Node3D.new()
 	_view_port.add_child(world)
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_CLEAR_COLOR
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.62, 0.66, 0.74)
-	env.environment.ambient_light_energy = 0.9
+	env.environment.ambient_light_color = Color(0.5, 0.56, 0.72)
+	env.environment.ambient_light_energy = 0.75
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	world.add_child(env)
-	var sun := DirectionalLight3D.new()       # key light from the front left, high
-	sun.rotation_degrees = Vector3(-38, 35, 0)
-	sun.light_energy = 1.15
-	sun.shadow_enabled = true
-	# One small scene seen close up: all of the shadow map on it, and a fine filter (a coarse
+	_camp = Campsite.new()
+	world.add_child(_camp)
+	_camp.dress(env.environment)
+	var key := DirectionalLight3D.new()       # on you alone, from the front left: colours read true
+	key.rotation_degrees = Vector3(-34, 35, 0)
+	key.light_color = Color(1.0, 0.95, 0.88)
+	key.light_energy = 0.95
+	key.light_cull_mask = ~Campsite.LAYER
+	key.shadow_enabled = true
+	world.add_child(key)
+	_sun = DirectionalLight3D.new()           # the last of the sun, low through the trees behind
+	_sun.rotation_degrees = Vector3(-24, -148, 0)
+	_sun.light_color = Color(1.0, 0.72, 0.5)
+	_sun.light_energy = 0.8
+	_sun.shadow_enabled = true
+	world.add_child(_sun)
+	# One small scene seen close up: all of the shadow maps on it, and a fine filter (a coarse
 	# one leaves a mesh pattern on the neck). The filter is the whole game's: put back on closing.
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 12.0
+	for l: DirectionalLight3D in [key, _sun]:
+		l.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		l.directional_shadow_max_distance = 12.0
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 	tree_exiting.connect(func() -> void:
 		RenderingServer.directional_soft_shadow_filter_set_quality(int(ProjectSettings.get_setting(
 			"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", RenderingServer.SHADOW_QUALITY_SOFT_LOW))))
-	world.add_child(sun)
-	var fill := DirectionalLight3D.new()      # and a cool rim from behind
-	fill.rotation_degrees = Vector3(-15, -150, 0)
-	fill.light_energy = 0.45
-	world.add_child(fill)
-	var floor_disc := MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = 1.5
-	disc.bottom_radius = 1.5
-	disc.height = 0.02
-	floor_disc.mesh = disc
-	floor_disc.position.y = -0.011
-	var fm := StandardMaterial3D.new()
-	fm.albedo_color = Color(1, 1, 1, 0.1)
-	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	floor_disc.material_override = fm
-	world.add_child(floor_disc)
 	_pivot = Node3D.new()
 	world.add_child(_pivot)
 	_cam = Camera3D.new()
 	_cam.fov = 30.0
 	_cam.near = 0.05
+	_cam.far = 140.0
+	_lens.dof_blur_far_enabled = RealQuality.tier != "low"
+	_lens.dof_blur_amount = 0.028
+	_cam.attributes = _lens
 	world.add_child(_cam)
 	_show_view(_view)
+	var cover := ColorRect.new()              # it comes up out of the dark
+	cover.color = HudStyle.SCRIM
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.add_child(cover)
+	var up := cover.create_tween()
+	up.tween_property(cover, "modulate:a", 0.0, 0.5).set_delay(0.1)
+	up.tween_callback(cover.queue_free)
 
 
 func _stage_input(e: InputEvent) -> void:
@@ -284,7 +297,9 @@ func _process(delta: float) -> void:
 func _place_camera(delta: float) -> void:
 	var target := _full.get_center()
 	var dist := _fit_distance(_full)
-	var pitch := 0.12
+	# Stand low in the picture, not in its middle, when there is height to spare (a bike).
+	target.y = maxf(target.y, _full.position.y + dist * tan(deg_to_rad(_cam.fov * 0.5)) * 0.74)
+	var pitch := HERO_PITCH
 	var f: Dictionary = FOCUS.get(_focus, {})
 	var sk := _skeleton()
 	if not f.is_empty() and sk:
@@ -304,6 +319,7 @@ func _place_camera(delta: float) -> void:
 		dist *= 1.15
 	dist *= _zoom
 	pitch = clampf(pitch + _pitch_add, -0.4, 1.1)
+	pitch = maxf(pitch, asin(clampf((LOWEST - target.y) / dist, -1.0, 1.0)))
 	var k := 1.0 if _snap_cam else clampf(delta * 6.0, 0.0, 1.0)
 	_snap_cam = false
 	_cam_target = _cam_target.lerp(target, k)
@@ -311,6 +327,10 @@ func _place_camera(delta: float) -> void:
 	_cam_pitch = lerpf(_cam_pitch, pitch, k)
 	var at := _cam_target + Vector3(0.0, sin(_cam_pitch), cos(_cam_pitch)) * _cam_dist
 	_cam.look_at_from_position(at, _cam_target)
+	_lens.dof_blur_far_distance = _cam_dist + 1.2
+	_lens.dof_blur_far_transition = _cam_dist * 1.6
+	_camp.share(at, _sun.global_basis.z)
+	_camp.ground_rider(_pivot.rotation.y, _view == "bike")
 
 
 ## How far back the whole of `box` fits in the view.
@@ -377,7 +397,9 @@ func _measure() -> void:
 	box.size.y += 0.14              # and the head above its last bone
 	if bones.size() > 1:
 		box.size.y += 0.2           # high up on a mod's horse, nearer the camera
-	box.position.y = minf(box.position.y, 0.0)
+	var top := box.end.y            # from the ground up: a rig's root can lie below it
+	box.position.y = 0.0
+	box.size.y = maxf(top, 0.5)
 	_full = box
 
 
