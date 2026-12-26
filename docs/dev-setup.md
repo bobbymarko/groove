@@ -186,15 +186,20 @@ tools/fetch-quaternius-un.sh Cactus_1 PalmTree_2
 
 New work goes to `main`. A beta is `main` as it stands; when it has been ridden and holds up,
 the same work goes out again as the release. If a release needs a fix while `main` has
-unfinished work, branch from the release's tag, fix, release, and merge the fix back.
+unfinished work, branch from the release's tag, fix it there, and merge that branch into `main`
+before publishing: `publish.sh` only takes a release that is part of `main`.
 
 ```bash
-tools/set-version.sh 0.0.21-beta.1        # then commit and push
+git switch -c version-0.0.21-beta.1 origin/main
+tools/set-version.sh 0.0.21-beta.1        # commit, push, open a pull request, merge it once reviewed
+git fetch && git switch --detach origin/main
 tools/release.sh 0.0.21-beta.1            # builds, notarizes and checks
 tools/publish.sh draft 0.0.21-beta.1 notes.md
 gh workflow run ride-check.yml -f version=0.0.21-beta.1
 tools/publish.sh live 0.0.21-beta.1
 ```
+
+`main` only takes reviewed pull requests, also for the version. Release tags are not affected.
 
 `publish.sh` marks anything with `-beta` as a GitHub pre-release, which only people who chose
 Betas too in Settings are offered, and checks afterwards what everyone else is offered. The
