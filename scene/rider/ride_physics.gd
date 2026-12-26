@@ -10,6 +10,7 @@ const RHO := 1.2
 const G := 9.81
 const MIN_SPEED := 0.0      # no pedalling, no rolling: the rider stands still until power arrives
 const MAX_SPEED := 18.0
+const STOPPING := 2.0       # m/s²: how a paused ride rolls to a stop, a few bike lengths on
 ## How much of the (exaggerated, visual) grade acts on speed. 0 keeps speed a
 ## function of power alone, so the terrain generator can predict where the
 ## rider will be and hills line up with intervals. The trainer supplies the
@@ -37,6 +38,12 @@ func step(power_w: float, grade_percent: float, delta: float, riding := true) ->
 	speed = clampf(speed + accel * delta, MIN_SPEED if riding else 0.0, MAX_SPEED)
 	if power_w < 1.0 and speed < 0.3:
 		speed = 0.0   # rolling resistance stops a coasting bike; do not creep
+	return speed
+
+
+## Paused: roll on a little and stop, whatever the last watts were.
+func roll_out(delta: float) -> float:
+	speed = maxf(speed - STOPPING * delta, 0.0)
 	return speed
 
 
