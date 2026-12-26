@@ -2,10 +2,10 @@ class_name BikeTrainer
 extends Node3D
 ## A wheel-on trainer for a bike that stays put (the Character screen's
 ## campsite): a folding steel frame holds the back axle, the back tyre turns on
-## a roller, and the front wheel rests still on a block. Fitted to whichever
-## bike the rider has, in the rider's own frame.
+## a roller, and the front wheel rests still on the ground, so the bike leans a
+## touch forward. Fitted to whichever bike the rider has.
 
-const LIFT := 0.05            ## how far the bike is raised, so the back tyre clears the ground
+const LIFT := 0.035           ## how far the back axle is raised, so its tyre clears the ground
 const ROLLER_R := 0.03
 const ROLLER_BACK := 0.6      ## radians behind straight down where the roller meets the tyre
 const STEEL := Color(0.035, 0.037, 0.042)
@@ -25,22 +25,27 @@ static func fit(rider: Rider) -> BikeTrainer:
 		return null
 	var t := BikeTrainer.new()
 	t.name = "Trainer"
-	t.position.y = -LIFT
-	rider.position.y = LIFT
 	rider.front_still = true
-	t._build(_hub(rider, rider._rear_wheel), _radius(rider._rear_wheel), _hub(rider, rider._front_wheel), _radius(rider._front_wheel))
+	var rear := _hub(rider, rider._rear_wheel)
+	var front := _hub(rider, rider._front_wheel)
+	var rear_r := _radius(rider._rear_wheel)
+	# Up at the back, the front tyre on the ground.
+	var tip := Basis(Vector3.RIGHT, (LIFT + rear_r - _radius(rider._front_wheel) - rear.y + front.y) / (front.z - rear.z))
+	rider.transform = Transform3D(tip, Vector3.UP * (_radius(rider._front_wheel) - (tip * front).y))
+	t.transform = rider.transform.affine_inverse()       # the trainer itself stands level
+	t._build(rider.transform * rear, rear_r)
 	rider.add_child(t)
 	return t
 
 
-## A wheel's hub in the rider's frame, from the ground up.
+## A wheel's hub in the rider's frame.
 static func _hub(rider: Rider, wheel: Node3D) -> Vector3:
 	var at := Transform3D()
 	var n: Node3D = wheel
 	while n != rider:
 		at = n.transform * at
 		n = n.get_parent() as Node3D
-	return at.origin + Vector3.UP * LIFT
+	return at.origin
 
 
 ## The tyre's radius, knobs and all: the furthest any of the wheel is from its hub.
@@ -57,7 +62,7 @@ static func _radius(wheel: MeshInstance3D) -> float:
 	return r
 
 
-func _build(rear: Vector3, rear_r: float, front: Vector3, front_r: float) -> void:
+func _build(rear: Vector3, rear_r: float) -> void:
 	axle = rear
 	tyre_r = rear_r
 	roller = rear + Vector3(0.0, -cos(ROLLER_BACK), -sin(ROLLER_BACK)) * (rear_r + ROLLER_R - 0.003)
@@ -103,14 +108,6 @@ func _build(rear: Vector3, rear_r: float, front: Vector3, front_r: float) -> voi
 		m.turned(Vector3.ZERO, PackedVector2Array([Vector2(0.0, z), Vector2(fly * 0.86, z), Vector2(fly * 0.86, z + 0.006), Vector2(0.0, z + 0.006)]), 32)
 	m.turned(Vector3.ZERO, PackedVector2Array([Vector2(0.0, 0.09), Vector2(fly * 0.6, 0.09), Vector2(fly * 0.6, 0.18), Vector2(fly * 0.45, 0.19), Vector2(0.0, 0.19)]), 32)
 	m.xf = Transform3D()
-	# The block under the front tyre: a dish between two raised ends.
-	var low := maxf(front.y - front_r, 0.012)
-	m.color = RUBBER
-	m.box(Vector3(0.0, low * 0.5, front.z), Vector3(0.085, low * 0.5, 0.2), 0.008)
-	for s: float in [-1.0, 1.0]:
-		var rise := 0.045
-		m.box(Vector3(0.0, (low + rise) * 0.5, front.z + s * 0.178), Vector3(0.085, (low + rise) * 0.5, 0.026), 0.01)
-		m.box(Vector3(s * 0.076, (low + 0.02) * 0.5, front.z), Vector3(0.009, (low + 0.02) * 0.5, 0.2), 0.006)
 	var mi := MeshInstance3D.new()
 	mi.mesh = m.mesh(PropMaker.material(0.42))
 	add_child(mi)

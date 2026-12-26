@@ -6,7 +6,7 @@ extends Control
 ## You are at your campsite (Campsite), seen from low down.
 ##
 ## Two views: hanging out (standing about, IdlePose) and on the bike
-## (pedalling). Drag turns you round, the wheel zooms, Full body and Face
+## (pedalling). Drag takes the camera round you, the wheel zooms, Full body and Face
 ## frame you again; and the camera moves to whatever you are changing (hair,
 ## face and glasses to the face, shoes to the feet).
 ##
@@ -38,6 +38,7 @@ const CATEGORIES := [
 	{"id": "gloves", "title": "Gloves", "slots": ["gloves"], "focus": "hands"},
 	{"id": "bike", "title": "Bike", "focus": "full"},
 ]
+const FACING := 0.45               ## which way you stand at the campsite (radians from +z)
 ## What there is to choose for a mod's person.
 const PERSON_CATEGORIES := ["body", "bike"]
 ## Where the camera looks for each framing: the bones it centres on, how far
@@ -78,13 +79,15 @@ var _view := "stand"              ## "stand" (hanging out) or "bike"
 var _category := "body"
 var _focus := "full"
 var _zoom := 1.0                  ## the wheel's zoom on top of the framing (smaller is nearer)
-var _yaw := 0.45                  ## how far you are turned (drag)
+var _yaw := FACING                ## how far round you the camera has gone (drag); 0 is straight on
 var _pitch_add := 0.0             ## and the camera raised or lowered (drag up and down)
 var _dragging := false
 
 var _view_port: SubViewport
 var _stage: Control
-var _pivot: Node3D                ## turns with the drag; the rider stands on it
+var _pivot: Node3D                ## where the rider stands, turned a little from the van
+var _cam_yaw := FACING
+var _key: DirectionalLight3D
 var _cam: Camera3D
 var _camp: Campsite
 var _sun: DirectionalLight3D
@@ -142,7 +145,7 @@ func _build_stage() -> void:
 	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stage.offset_right = -SIDEBAR
 	_stage.clip_contents = true
-	_stage.mouse_filter = Control.MOUSE_FILTER_STOP     # drag to turn, wheel to zoom
+	_stage.mouse_filter = Control.MOUSE_FILTER_STOP     # drag to go round, wheel to zoom
 	_stage.mouse_default_cursor_shape = Control.CURSOR_DRAG
 	_stage.gui_input.connect(_stage_input)
 	add_child(_stage)
@@ -167,13 +170,14 @@ func _build_stage() -> void:
 	_camp = Campsite.new()
 	world.add_child(_camp)
 	_camp.dress(env.environment)
-	var key := DirectionalLight3D.new()       # on you alone, from the front left: colours read true
+	var key := DirectionalLight3D.new()       # on you alone, from over the camera's left shoulder: colours read true
 	key.rotation_degrees = Vector3(-34, 35, 0)
 	key.light_color = Color(1.0, 0.95, 0.88)
 	key.light_energy = 0.95
 	key.light_cull_mask = ~Campsite.LAYER
 	key.shadow_enabled = true
 	world.add_child(key)
+	_key = key
 	_sun = DirectionalLight3D.new()           # the last of the sun, low through the trees behind
 	_sun.rotation_degrees = Vector3(-24, -148, 0)
 	_sun.light_color = Color(1.0, 0.72, 0.5)
@@ -190,6 +194,7 @@ func _build_stage() -> void:
 		RenderingServer.directional_soft_shadow_filter_set_quality(int(ProjectSettings.get_setting(
 			"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", RenderingServer.SHADOW_QUALITY_SOFT_LOW))))
 	_pivot = Node3D.new()
+	_pivot.rotation.y = FACING
 	world.add_child(_pivot)
 	_cam = Camera3D.new()
 	_cam.fov = 30.0
@@ -287,7 +292,7 @@ func _process(delta: float) -> void:
 		_idle.apply(delta)
 	elif _view == "bike" and is_instance_valid(_rider):
 		_rider.animate(70.0, 4.0, delta)
-	_pivot.rotation.y = lerp_angle(_pivot.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0)) if not _snap_cam else _yaw
+	_cam_yaw = lerp_angle(_cam_yaw, _yaw, clampf(delta * 12.0, 0.0, 1.0)) if not _snap_cam else _yaw
 	if _measure_in > 0:
 		_measure_in -= 1
 		if _measure_in == 0:
@@ -320,6 +325,12 @@ func _place_camera(delta: float) -> void:
 		pitch += 0.12            # leaning over the bars: see the face, not the crown
 		dist *= 1.15
 	dist *= _zoom
+	var round := FACING - _cam_yaw       # 0: the van behind you; PI: from the van's side
+	if dist > 2.5:
+		# Over the chairs and the fire from back there, and never into the van or a tree.
+		var back := smoothstep(0.1, 0.9, -cos(round))
+		pitch += 0.3 * back
+		dist = minf(dist, lerpf(Campsite.ROOM, Campsite.ROOM_BACK, back))
 	pitch = clampf(pitch + _pitch_add, -0.4, 1.1)
 	pitch = maxf(pitch, asin(clampf((LOWEST - target.y) / dist, -1.0, 1.0)))
 	var k := 1.0 if _snap_cam else clampf(delta * 6.0, 0.0, 1.0)
@@ -327,12 +338,13 @@ func _place_camera(delta: float) -> void:
 	_cam_target = _cam_target.lerp(target, k)
 	_cam_dist = lerpf(_cam_dist, dist, k)
 	_cam_pitch = lerpf(_cam_pitch, pitch, k)
-	var at := _cam_target + Vector3(0.0, sin(_cam_pitch), cos(_cam_pitch)) * _cam_dist
+	var at := _cam_target + Vector3(0.0, sin(_cam_pitch), cos(_cam_pitch)).rotated(Vector3.UP, round) * _cam_dist
+	_key.rotation.y = deg_to_rad(35.0) + round
 	_cam.look_at_from_position(at, _cam_target)
 	_lens.dof_blur_far_distance = _cam_dist + 1.2
 	_lens.dof_blur_far_transition = _cam_dist * 1.6
 	_camp.share(at, _sun.global_basis.z)
-	_camp.ground_rider(_pivot.rotation.y, _view == "bike")
+	_camp.ground_rider(FACING, _view == "bike")
 
 
 ## How far back the whole of `box` fits in the view.
@@ -448,7 +460,7 @@ func frame(f: String) -> void:
 	_zoom = 1.0
 	_pitch_add = 0.0
 	# Face on again (a little round), the way round the framing is best seen.
-	var want := float(FOCUS.get(f, {}).get("yaw", 0.45))
+	var want := float(FOCUS.get(f, {}).get("yaw", FACING))
 	_yaw = want + roundf((_yaw - want) / TAU) * TAU      # the short way round
 	_refresh_buttons()
 

@@ -3,7 +3,7 @@ extends Node3D
 ## Where the Character screen's rider hangs out: a clearing in the woods at
 ## dusk, their camper van parked behind with its door open, a fire going, two
 ## camp chairs beside it and lights strung from the van to a tree. The rider stands
-## at the origin and the camera looks from +z, low, so the trees tower.
+## at the origin; the camera starts at +z, low, so the trees tower, and can go all the way round.
 ##
 ## The trees and undergrowth are the realistic look's own (RealFlora); the van is
 ## CamperVan. Everything is on LAYER, which the screen's own key light skips: the dusk,
@@ -16,6 +16,9 @@ const FIRE_AT := Vector3(1.22, 0.0, -2.6)
 const CHAIRS := [[Vector3(-1.45, 0.0, -2.9), 0.62], [Vector3(2.3, 0.0, -4.1), 2.3]]     ## where, and which way it faces (from +x)
 const TABLE_AT := Vector3(-2.15, 0.0, -3.3)
 const TREES := 74
+const ROOM := 6.2             ## how far from the rider the camera may go,
+const ROOM_BACK := 4.9        ## and towards the van
+const WOODPILE_AT := Vector3(4.6, 0.0, 6.3)
 const CANVAS := Color(0.62, 0.5, 0.33)
 const BEECH := Color(0.45, 0.28, 0.14)
 
@@ -46,6 +49,7 @@ func _ready() -> void:
 	_table()
 	_fire()
 	_string_lights(van)
+	_woodpile()
 	for n in find_children("*", "VisualInstance3D", true, false):
 		if not n is Light3D:
 			(n as VisualInstance3D).layers = LAYER
@@ -121,19 +125,20 @@ func _ground(van: Node3D) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var n := 60
+	var rows := 84
 	for i in n + 1:
-		for j in n + 1:
+		for j in rows + 1:
 			var x := (i - n * 0.5) * 1.5
-			var z := 12.0 - j * 1.4
+			var z := 44.0 - j * 1.4
 			var e := 0.2
 			st.set_normal(Vector3(height(x - e, z) - height(x + e, z), 2.0 * e, height(x, z - e) - height(x, z + e)).normalized())
 			st.set_tangent(Plane(1, 0, 0, 1))
 			st.set_uv(Vector2(x, z))
 			st.add_vertex(Vector3(x, height(x, z), z))
 	for i in n:
-		for j in n:
-			var a := i * (n + 1) + j
-			for k: int in [a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1]:
+		for j in rows:
+			var a := i * (rows + 1) + j
+			for k: int in [a, a + 1, a + rows + 1, a + 1, a + rows + 2, a + rows + 1]:
 				st.add_index(k)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scene/real/camp_ground.gdshader")
@@ -152,7 +157,7 @@ func _ground(van: Node3D) -> void:
 	_show(st.commit(), Transform3D(), false, m)
 
 
-## Clear of the van, the clearing and the view of them.
+## Clear of the van, the clearing and the view of them (the woods on the first view's side).
 static func _open(x: float, z: float) -> bool:
 	if z > -4.0 and absf(x) < 3.4 + maxf(z + 4.0, 0.0) * 0.25:
 		return true
@@ -184,22 +189,43 @@ func _woods() -> void:
 		if close:
 			continue
 		stood.append(p)
-		var pool := f._spruce if rng.randf() < 0.72 and not f._spruce.is_empty() else f._broad
-		if pool.is_empty():
-			pool = f._trees
-		var mi: int = pool[rng.randi() % pool.size()]
-		var at := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.85, 1.35)), Vector3(x, height(x, z) - 0.05, z))
-		var far := Vector2(x, z - 5.0).length()
-		if far < near + 12.0:
-			_show(f.meshes[mi], at, false)
-		if far > near - 14.0 and f.mid_meshes[mi] != null:
-			_show(f.mid_meshes[mi], at, false)
+		_tree(f, rng, x, z, Vector2(x, z - 5.0).length(), near, z < -6.0 or p.length() > ROOM + 2.6)     # room for the camera to go round
 	_undergrowth(f, rng)
+	# Behind the first view: seen once the camera goes round.
+	rng.seed = 97
+	tries = 0
+	var more := stood.size() + trees
+	while stood.size() < more and tries < 3000:
+		tries += 1
+		var a := rng.randf_range(-0.45, PI + 0.45)
+		var p := Vector2(cos(a), sin(a)) * (ROOM + 3.0 + 27.0 * pow(rng.randf(), 0.9))
+		if Vector2(p.x - WOODPILE_AT.x, p.y - WOODPILE_AT.z).length() < 1.8 or stood.any(func(q: Vector2) -> bool: return q.distance_to(p) < 2.5):
+			continue
+		stood.append(p)
+		_tree(f, rng, p.x, p.y, p.length(), near)
+	_undergrowth_behind(f, rng)
+
+
+## One tree, `far` from where it is seen.
+func _tree(f: RealFlora, rng: RandomNumberGenerator, x: float, z: float, far: float, near: float, there := true) -> void:
+	var pool := f._spruce if rng.randf() < 0.72 and not f._spruce.is_empty() else f._broad
+	if pool.is_empty():
+		pool = f._trees
+	var mi: int = pool[rng.randi() % pool.size()]
+	var at := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.85, 1.35)), Vector3(x, height(x, z) - 0.05, z))
+	if there and far < near + 12.0:
+		_show(f.meshes[mi], at, false)
+	if there and far > near - 14.0 and f.mid_meshes[mi] != null:
+		_show(f.mid_meshes[mi], at, false)
+
+
+## What grows and lies about: name, how many, sizes.
+const UNDER := [["fern", 46, 0.8, 1.3], ["bracken", 16, 0.7, 1.1], ["bush", 14, 0.7, 1.2], ["herb", 40, 0.6, 1.1], ["shrub", 10, 0.7, 1.1],
+			["young", 9, 0.7, 1.4], ["rock", 5, 0.5, 0.9], ["stone", 40, 0.035, 0.1], ["log", 2, 0.9, 1.1], ["stick", 14, 0.6, 1.0], ["litter", 40, 0.8, 1.2]]
 
 
 func _undergrowth(f: RealFlora, rng: RandomNumberGenerator) -> void:
-	for want: Array in [["fern", 46, 0.8, 1.3], ["bracken", 16, 0.7, 1.1], ["bush", 14, 0.7, 1.2], ["herb", 40, 0.6, 1.1], ["shrub", 10, 0.7, 1.1],
-			["young", 9, 0.7, 1.4], ["rock", 5, 0.5, 0.9], ["stone", 40, 0.035, 0.1], ["log", 2, 0.9, 1.1], ["stick", 14, 0.6, 1.0], ["litter", 40, 0.8, 1.2]]:
+	for want: Array in UNDER:
 		var pool: Array = f._pools.get(want[0], [])
 		if pool.is_empty():
 			continue
@@ -216,8 +242,51 @@ func _undergrowth(f: RealFlora, rng: RandomNumberGenerator) -> void:
 					or (want[0] != "litter" and Vector2(x, z).length() < 1.5):
 				continue
 			put += 1
+			var m: Mesh = f.meshes[pool[rng.randi() % pool.size()]]
+			var turn := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(want[2], want[3]))
+			if not low and z > -5.5 and Vector2(x, z).length() < ROOM + 0.9:      # the camera's way round
+				continue
+			_show(m, Transform3D(turn, Vector3(x, height(x, z) - 0.02, z)), false)
+
+
+## And on the other side, round the edge of the clearing.
+func _undergrowth_behind(f: RealFlora, rng: RandomNumberGenerator) -> void:
+	for want: Array in UNDER:
+		var pool: Array = f._pools.get(want[0], [])
+		if pool.is_empty():
+			continue
+		var low: bool = want[0] in ["stone", "stick", "litter"]
+		var put := 0
+		while put < int(want[1]) * 4 / 5:
+			put += 1
+			var a := rng.randf_range(-0.25, PI + 0.25)
+			var r := rng.randf_range(2.0, 9.5) if low else rng.randf_range(ROOM + 0.9, ROOM + 8.0)
+			var p := Vector3(cos(a) * r, 0.0, sin(a) * r)
+			if p.distance_to(WOODPILE_AT) < 1.4:
+				continue
 			_show(f.meshes[pool[rng.randi() % pool.size()]], Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(want[2], want[3])),
-					Vector3(x, height(x, z) - 0.02, z)), false)
+					Vector3(p.x, height(p.x, p.z) - 0.02, p.z)), false)
+
+
+## Split logs stacked between two stakes, at the edge of the clearing.
+func _woodpile() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12
+	var m := PropMaker.new()
+	for row in 6:
+		for i in 11 - row % 2:
+			var x := (i - 5.0 + 0.5 * (row % 2)) * 0.135
+			var r := rng.randf_range(0.055, 0.068)
+			var k := rng.randf_range(0.7, 1.15)
+			var at := Vector3(x, 0.07 + row * 0.117, rng.randf_range(-0.03, 0.03))
+			m.color = Color(0.13, 0.09, 0.055) * k
+			m.rod(at - Vector3(0, 0, 0.2), at + Vector3(0, 0, 0.2), r, 9)
+			m.color = Color(0.5, 0.34, 0.18) * k                  # sawn ends
+			m.rod(at - Vector3(0, 0, 0.204), at + Vector3(0, 0, 0.204), r * 0.86, 9)
+	m.color = Color(0.12, 0.085, 0.055)
+	for s: float in [-0.8, 0.8]:
+		m.rod(Vector3(s, 0.0, 0.0), Vector3(s * 1.04, 0.95, 0.0), 0.032, 9)
+	_show(m.mesh(PropMaker.material(0.9)), Transform3D(Basis(Vector3.UP, -2.5), WOODPILE_AT))
 
 
 ## A low folding chair: two crossed beech frames with armrests, a canvas sling between them.

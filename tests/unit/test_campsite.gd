@@ -23,3 +23,14 @@ func test_clearing_is_clear_and_level() -> void:
 	for p: Vector3 in [Vector3.ZERO, Campsite.VAN_AT, Campsite.FIRE_AT, Campsite.CHAIRS[0][0], Campsite.CHAIRS[1][0], Campsite.TABLE_AT]:
 		assert_true(Campsite._open(p.x, p.z), "open at %s" % p)
 		assert_near(Campsite.height(p.x, p.z), 0.0, 0.06, "level at %s" % p)
+
+
+func test_camera_can_go_all_the_way_round() -> void:
+	var van := Transform3D(Basis(Vector3.UP, Campsite.VAN_TURN), Campsite.VAN_AT).affine_inverse()
+	for i in 72:
+		var round := TAU * i / 72.0
+		var room := lerpf(Campsite.ROOM, Campsite.ROOM_BACK, smoothstep(0.1, 0.9, -cos(round)))
+		var p := Vector3(sin(round), 0.0, cos(round)) * room
+		var v := van * p
+		assert_true(absf(v.x) > 3.2 or absf(v.z) > 1.3, "clear of the van at %.2f" % round)
+		assert_true(p.distance_to(Campsite.WOODPILE_AT) > 1.0, "clear of the woodpile at %.2f" % round)
