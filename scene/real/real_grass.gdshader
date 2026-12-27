@@ -221,7 +221,7 @@ void vertex() {
 		vec2 cover = shade_cover(root);
 		float density = f.b * off_trail * steep * (0.7 + 0.3 * exp(-cover.x)) * (1.0 - 0.3 * min(cover.y, 1.0));
 		float litter = woodland_floor(cover, n2, n3) * on_grass[biome];
-		density *= 1.0 - 0.89 * litter;
+		density *= 1.0 - 0.45 * litter;
 		float grow = clamp((density - r3 * 0.92) / 0.08, 0.0, 1.0);     // (where it is, not how far off: never `stand`)
 		// Behind the verge and under dense cover every vertex in the
 		// tuft agrees. Collapse it before the wind and lighting work.
@@ -240,7 +240,7 @@ void vertex() {
 				flower_keep = 1.0 - s1;        // a ring with no flowers: heads dissolve as they pass to it
 			}
 			float tuft_radius = ring_radius[reach];
-			float patchy = 0.49 + 0.96 * n_at(root * 0.13 + 3.0);          // taller and shorter stretches
+			float patchy = 0.75 + 0.5 * n_at(root * 0.13 + 3.0);          // taller and shorter stretches
 			float verge = smoothstep(0.0, 0.85, margin);
 			float size = grow * mix(0.7, 1.25, r5) * patchy * (1.0 - 0.42 * litter) * mix(0.32, 1.0, verge);
 			// The same rooted patch lies over across all three rings.
@@ -260,7 +260,7 @@ void vertex() {
 			float bend = COLOR.r * mix(0.68, 1.85, r6 * r6) * mix(0.58, 1.0, verge);     // some clumps stand upright, a few flop open
 			// Wind: gusts travelling across the field, a little flutter in each tuft.
 			float gust = wind_gust(root, TIME) * (1.0 - 0.46 * litter);
-			vec2 push = WIND_DIR * (0.035 + 0.47 * laid + 0.28 * gust) + lean * 0.032 * sin(TIME * (2.0 + 3.0 * r1) + r2 * TAU) * (0.4 + gust);
+			vec2 push = WIND_DIR * (0.06 + 0.3 * laid + 0.42 * gust) + lean * 0.032 * sin(TIME * (2.0 + 3.0 * r1) + r2 * TAU) * (0.4 + gust);
 			// (out of snow or sand it stands deeper: a cut foot shows there)
 			vec3 p = vec3(root.x + base.x, f.r + groove(lat) - mix(0.1, 0.03, on_grass[biome]), root.y + base.y);
 			bool flower = COLOR.b > 0.75 && !card;

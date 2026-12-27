@@ -142,3 +142,22 @@ func test_ribbon_normals_and_field_follow_the_trail() -> void:
 			break
 	assert_true(tilted, "the banks have sloping normals")
 	terrain.free()
+
+
+func test_a_rebuild_from_before_a_jump_is_dropped() -> void:
+	var geo := Geo.for_route(route)
+	var dem := RouteDem.new()
+	dem.geo = geo
+	var t := RouteTrail.new(route, geo)
+	var terrain := MapTerrain.new(t, dem)
+	terrain.biome_map = BiomeMap.single("summer")
+	var a := t.position_at(t.start + 200.0)
+	var b := t.position_at(t.start + 1800.0)
+	var old := terrain._build_ribbon(Vector2(a.x, a.z))         # on its way when Skip is pressed
+	terrain._ribbon_at = Vector2(b.x, b.z)
+	terrain._apply_job(terrain._build_ribbon(terrain._ribbon_at))
+	var here: Mesh = terrain._ribbon.mesh
+	assert_true(here != null)
+	terrain._apply_job(old)
+	assert_eq(terrain._ribbon.mesh, here)
+	terrain.free()

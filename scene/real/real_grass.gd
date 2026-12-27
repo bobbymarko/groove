@@ -2,7 +2,7 @@ class_name RealGrass
 extends Node3D
 ## The realistic look's meadow. Instead of baking grass into every terrain
 ## chunk, three rings of tufts follow the eye: fine blades within a few metres,
-## coarser ones to ~20 m, the coarsest to ~56 m. Each ring is a square block of
+## coarser ones to ~24 m, the coarsest to ~56 m. Each ring is a square block of
 ## small tiles that all share one MultiMesh (a grid of tuft slots) and step
 ## along with the eye a tile at a time; only the tiles its ring actually
 ## reaches are shown. The shader makes every tuft from its slot's place in the
@@ -28,7 +28,7 @@ const BLADES := 5                  ## blades every ring's tuft has
 ## Nearer rings add more (RealQuality's `blades`): the ones past BLADES narrow away
 ## before the ring that draws them ends (VERTEX.y says which), so the near meadow
 ## is thick with fine blades and nothing is swapped on the way.
-## The far ring (20-56 m) draws each tuft as an upright card showing a stretch
+## The far ring (24-56 m) draws each tuft as an upright card showing a stretch
 ## of many fine blades (assets/textures/grass_card.png, tools/bake_grass_card.gd):
 ## past about 30 m a blade is under a pixel, so a few broad blades a tuft read
 ## as separate spiky clumps where the near meadow is a continuous field; the
@@ -39,8 +39,8 @@ const CARD_WIDTH := 1.5            ## metres (the far ring's tufts are a metre a
 const CARD_BAND := 3.0
 const CARD_TEX := "res://assets/textures/grass_card.png"
 const RINGS := [
-	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 2, "width": 0.0076, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
-	{"tile": 8.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.019, "radius": 0.42, "out": 20.0, "fade": 9.0, "flower": 1.3},
+	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 2, "width": 0.0068, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
+	{"tile": 10.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.0155, "radius": 0.42, "out": 24.0, "fade": 13.0, "flower": 1.3},
 	{"tile": 20.0, "side": 8, "pitch": 1.0, "rows": 1, "width": 0.06, "radius": 0.6, "out": 56.0, "fade": 8.0, "flower": 0.0},
 ]
 
@@ -225,14 +225,14 @@ static func _tuft(ring: Dictionary, mat: Material, fine: bool, blades := BLADES,
 		# A short or straight blade needs no intermediate bend. The seed is
 		# shared across rings, so its silhouette survives the handover.
 		var rows := int(ring.rows)
-		if tall * c.r < 0.39 and rows > 1:
+		if tall * c.r < 0.2 and rows > 1:
 			rows = 1
 			c.g = minf(c.g * 1.22, 1.45)
 		var first := verts.size()
 		for r in rows:
 			# Keep the bend high on the stalk so tall tips can arch
 			# back down. The same curve is used on both blade rings.
-			var k := float(r) / float(rows) * 1.12
+			var k := float(r) / float(rows) * 1.05
 			for s: float in [-1.0, 1.0]:
 				verts.append(foot)
 				uvs.append(Vector2(s, k))

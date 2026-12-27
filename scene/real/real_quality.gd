@@ -50,7 +50,7 @@ const TABLE := {
 	"high": {
 		"scale_max": 0.77, "scale_max_pc": 1.0, "range_mult": 1.0, "forest_density": 1.0, "forest_reach": 1.0,
 		"grass_pitch": 1.0, "grass_reach": 1.0, "grass_rings": 3,
-		"blades": [10, 6, 5], "blade_width": 1.15,
+		"blades": [15, 11, 5], "blade_width": 1.0,
 		"under_density": 1.0, "under_reach": 1.0,
 		"shadow_splits": 4, "shadow_dist": 120.0, "shadow_atlas": 4096,
 		"split_1": 0.07, "split_2": 0.21, "split_3": 0.525,

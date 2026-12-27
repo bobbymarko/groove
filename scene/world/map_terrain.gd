@@ -349,10 +349,13 @@ func _apply_job(res: Dictionary) -> void:
 		"tile":
 			_building.erase(res.key)
 			_finish_tile(res)
+		# One begun before a jump (Skip) can land after the new place has its own: drop it.
 		"ribbon":
-			_finish_ribbon(res)
+			if res.at == _ribbon_at:
+				_finish_ribbon(res)
 		"far":
-			_finish_far(res)
+			if res.at == _ring_at:
+				_finish_far(res)
 
 
 func _process(_delta: float) -> void:
@@ -783,7 +786,7 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 				var v := base + row * (across + 1) + a
 				var w := v + across + 1
 				idx.append_array([v, w + 1, v + 1, v, w, w + 1])   # facing up
-	return {"kind": "ribbon", "wear": wear, "verts": verts, "norms": norms, "uvs": uvs, "idx": idx,
+	return {"kind": "ribbon", "at": c, "wear": wear, "verts": verts, "norms": norms, "uvs": uvs, "idx": idx,
 		"pair": _ground_pair(rt.nearest_far(c.x, c.y).x)}
 
 
@@ -1008,7 +1011,7 @@ func _build_far(c: Vector2, segs := 360) -> Dictionary:
 	for i in idx:
 		st.add_index(i)
 	st.generate_normals()
-	var out := {"kind": "far", "mesh_arrays": st.commit_to_arrays()}
+	var out := {"kind": "far", "at": c, "mesh_arrays": st.commit_to_arrays()}
 	if grid != null and grid.has_water():
 		out["water"] = _far_water(c)
 	return out
