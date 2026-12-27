@@ -1,25 +1,32 @@
 class_name IdlePose
 extends RefCounted
 ## Standing about, off the bike: a relaxed idle for a MakeHuman rider
-## (MhCharacter), driven from outside its Skeleton3D every frame. Arms hang
-## by the sides with the elbows a little soft, the weight drifts slowly from
-## foot to foot with the feet planted, the chest breathes and the head looks
-## around a bit. The rig's rest is an A-pose; everything here is absolute, from
-## that rest, so nothing builds up from frame to frame.
+## (MhCharacter), driven from outside its Skeleton3D every frame. The weight
+## rests on one leg, that hip up and the shoulders tipped the other way, and now
+## and then moves over to the other; the feet stay planted. The arms hang, the
+## chest breathes, and the head glances about, often to the camera. The rig's
+## rest is an A-pose; everything here is absolute, from that rest, so nothing
+## builds up from frame to frame.
 ##
 ##   var idle := IdlePose.new(character.skeleton)
 ##   func _process(delta): idle.apply(delta)
 
 const BREATH := 0.23         ## Hz: one breath every four seconds or so
-const SHIFT := 0.07          ## Hz: weight from one foot to the other and back
-const LOOK := 0.045          ## Hz: the head's slow look around
+## Which leg the weight is on, -1 the right and +1 the left (+X), and for how many seconds.
+const WEIGHT := [[-1.0, 9.0], [-0.7, 6.0], [0.85, 8.0], [-0.9, 7.0], [-0.35, 5.0], [1.0, 9.0], [0.6, 5.0]]
+const WEIGHT_MOVE := 1.7     ## seconds to move it over
+## Where the head looks: turn (radians, + to the rider's left), nod (+ down), seconds.
+const GLANCE := [[-0.34, 0.02, 5.5], [-0.1, 0.05, 3.0], [0.3, -0.02, 3.5], [-0.3, 0.0, 6.0], [-0.42, 0.16, 2.5], [0.05, -0.05, 4.0]]
+const GLANCE_MOVE := 0.8
+const STANCE := 0.115        ## metres from the middle to each ankle
+const REACH := 0.996         ## of a leg's length: a standing knee is never quite locked
 
 var skeleton: Skeleton3D
 var time := 0.0
 var _b: Dictionary = {}          ## name -> bone index
 var _child_dir: Dictionary = {}  ## bone -> unit direction to its child, in the bone's rest space
 var _len: Dictionary = {}
-var _feet: Dictionary = {}       ## side -> {ankle, toe}: where the feet stand, skeleton space
+var _feet: Dictionary = {}       ## side -> Transform3D: how the feet stand, skeleton space
 var _fingers: Array[int] = []
 var _finger_sign: Array[float] = []   ## the right hand mirrors the left: it curls the other way
 
@@ -29,7 +36,7 @@ func _init(sk: Skeleton3D) -> void:
 	for n in ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head"]:
 		_b[n] = sk.find_bone(n)
 	for s in ["_l", "_r"]:
-		for n in ["upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball"]:
+		for n in ["clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball"]:
 			_b[n + s] = sk.find_bone(n + s)
 		for f in ["index", "middle", "ring", "pinky"]:
 			for j in range(1, 4):
@@ -37,7 +44,7 @@ func _init(sk: Skeleton3D) -> void:
 				if i >= 0:
 					_fingers.append(i)
 					_finger_sign.append(1.0 if s == "_l" else -1.0)
-	for pair in [["upperarm", "lowerarm"], ["lowerarm", "hand"], ["thigh", "calf"], ["calf", "foot"], ["foot", "ball"]]:
+	for pair in [["upperarm", "lowerarm"], ["lowerarm", "hand"], ["thigh", "calf"], ["calf", "foot"]]:
 		for s in ["_l", "_r"]:
 			var a: int = _b[pair[0] + s]
 			var c: int = _b[pair[1] + s]
@@ -48,13 +55,17 @@ func _init(sk: Skeleton3D) -> void:
 		_len["thigh"] = rest.call("thigh_l").distance_to(rest.call("calf_l"))
 		_len["shin"] = rest.call("calf_l").distance_to(rest.call("foot_l"))
 		for s in ["_l", "_r"]:
-			_feet[s] = {"ankle": rest.call("foot" + s), "toe": rest.call("ball" + s)}
+			# Closer than the A-pose, toes out; the left foot a little ahead.
+			var side := 1.0 if s == "_l" else -1.0
+			var foot := skeleton.get_bone_global_rest(_b["foot" + s])
+			var out := Basis(Vector3.UP, side * (0.2 if s == "_l" else 0.1))
+			_feet[s] = Transform3D(out * foot.basis, Vector3(side * STANCE, foot.origin.y, foot.origin.z + (0.045 if s == "_l" else -0.03)))
 
 
 ## True when the rig has the bones this needs.
 func ok() -> bool:
 	for k in _b:
-		if int(_b[k]) < 0 and k != "spine_02":
+		if int(_b[k]) < 0 and not k in ["spine_02", "clavicle_l", "clavicle_r"]:
 			return false
 	return skeleton != null
 
@@ -65,40 +76,49 @@ func apply(delta: float) -> void:
 		return
 	time += delta
 	var breath := sin(time * TAU * BREATH)
-	var shift := sin(time * TAU * SHIFT)                # -1 on the right foot, +1 on the left (+X)
+	var w := _held(WEIGHT, 0, WEIGHT_MOVE, time) + 0.05 * sin(time * 0.9) + 0.03 * sin(time * 2.1 + 1.0)
+	var late := _held(WEIGHT, 0, WEIGHT_MOVE, time - 0.25)       # what hangs follows a moment later
 	skeleton.reset_bone_poses()
-	# Hips: all but still; more than this reads as a wiggle.
+	# Hips: over the standing leg, that side up, as low as the legs need to reach the ground.
 	var hips := skeleton.get_bone_global_rest(_b.pelvis)
-	var hip_at := hips.origin + Vector3(0.005 * shift, -0.006, 0.0)
-	skeleton.set_bone_global_pose(_b.pelvis, Transform3D(Basis(Vector3.BACK, -0.006 * shift) * hips.basis, hip_at))
-	# The spine leans back over the hips so the shoulders stay level, and breathes.
-	_turn("spine_01", Basis(Vector3.BACK, 0.003 * shift))
-	_turn("spine_03", Basis(Vector3.BACK, 0.003 * shift) * Basis(Vector3.RIGHT, -0.018 * breath))
-	# The head looks about slowly, a little down and toward the camera side now and then.
-	var look := sin(time * TAU * LOOK) * 0.22 + sin(time * TAU * LOOK * 2.7 + 1.3) * 0.06
-	_turn("neck_01", Basis(Vector3.UP, look * 0.4))
-	_turn("head", Basis(Vector3.UP, look * 0.6) * Basis(Vector3.RIGHT, 0.04 + 0.015 * breath) * Basis(Vector3.BACK, -0.03 * shift))
-	# Legs: the feet stay where they stand; the knee of the free leg softens.
+	var tilt := Basis(Vector3.UP, -0.05 * w) * Basis(Vector3.BACK, 0.055 * w)
+	var hip_at := hips.origin + Vector3(0.042 * w, 0.0, 0.004 * sin(time * 0.7))
 	for s in ["_l", "_r"]:
-		var free := clampf(-shift if s == "_l" else shift, 0.0, 1.0)
-		var foot: Dictionary = _feet[s]
-		var ankle: Vector3 = foot.ankle + Vector3(0.0, 0.003 * free, 0.0)
-		_leg(s, ankle, foot.toe + Vector3(0.0, 0.001 * free, 0.0))
-	# Arms hang by the sides, elbows soft, swinging a hair with the breath.
+		var hip := hip_at + tilt * (skeleton.get_bone_global_rest(_b["thigh" + s]).origin - hips.origin)
+		var foot: Vector3 = _feet[s].origin
+		var reach: float = (_len.thigh + _len.shin) * REACH
+		var across := Vector2(hip.x - foot.x, hip.z - foot.z).length()
+		hip_at.y += minf(0.0, foot.y + sqrt(maxf(reach * reach - across * across, 0.0)) - hip.y)
+	skeleton.set_bone_global_pose(_b.pelvis, Transform3D(tilt * hips.basis, hip_at))
+	# The spine curves back over the feet, the shoulders tipped against the hips.
+	_turn("spine_01", Basis(Vector3.BACK, -0.045 * w))
+	_turn("spine_02", Basis(Vector3.BACK, -0.03 * w) * Basis(Vector3.RIGHT, 0.02))
+	var look := _held(GLANCE, 0, GLANCE_MOVE, time) + 0.02 * sin(time * 0.8)
+	var nod := _held(GLANCE, 1, GLANCE_MOVE, time)
+	_turn("spine_03", Basis(Vector3.UP, look * 0.12 + 0.05 * w) * Basis(Vector3.BACK, -0.015 * w) * Basis(Vector3.RIGHT, -0.018 * breath))
+	# The head stays level and turns to what it looks at.
+	_turn("neck_01", Basis(Vector3.UP, look * 0.35) * Basis(Vector3.BACK, 0.015 * w))
+	_turn("head", Basis(Vector3.UP, look * 0.53) * Basis(Vector3.RIGHT, 0.02 + nod + 0.01 * breath) * Basis(Vector3.BACK, 0.02 * w - 0.05 * look))
+	# Legs: the feet stay where they stand; the free knee bends by itself, as its hip is lower.
+	for s in ["_l", "_r"]:
+		_leg(s, _feet[s])
+	# Arms hang from loose shoulders, one elbow softer than the other.
 	for s in ["_l", "_r"]:
 		var side := 1.0 if s == "_l" else -1.0
+		var sway := 0.02 * sin(time * 1.1 + side) - 0.05 * (w - late)
+		_turn("clavicle" + s, Basis(Vector3.BACK, side * (-0.07 + 0.012 * breath)))
 		var shoulder := skeleton.get_bone_global_pose(_b["upperarm" + s]).origin
-		_aim(_b["upperarm" + s], shoulder, shoulder + Vector3(side * 0.4, -1.0, 0.03 + 0.01 * breath))
+		_aim(_b["upperarm" + s], shoulder, shoulder + Vector3(side * 0.2 + sway, -1.0, -0.06 + 0.01 * breath))
 		var elbow := skeleton.get_bone_global_pose(_b["lowerarm" + s]).origin
-		_aim(_b["lowerarm" + s], elbow, elbow + Vector3(side * 0.2, -1.0, 0.24))
+		_aim(_b["lowerarm" + s], elbow, elbow + Vector3(side * 0.05 + sway, -1.0, (0.34 if s == "_l" else 0.22) + 0.015 * breath))
 		var wrist := skeleton.get_bone_global_pose(_b["hand" + s]).origin
-		_aim_hand(_b["hand" + s], wrist, Vector3(side * 0.06, -1.0, 0.1))
+		_aim_hand(_b["hand" + s], wrist, Vector3(side * -0.02 + sway, -1.0, 0.2))
 	# Fingers curl a little, as hands at rest do.
 	var axes: Dictionary = skeleton.get_meta("curl_axis", {})      # a mod's person has its own
 	for i in _fingers.size():
 		var b := _fingers[i]
 		var rest_rot := skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
-		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(axes.get(skeleton.get_bone_name(b), Vector3.BACK * _finger_sign[i]), [0.25, 0.35, 0.25][i % 3]))
+		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(axes.get(skeleton.get_bone_name(b), Vector3.BACK * _finger_sign[i]), [0.4, 0.5, 0.35][i % 3]))
 
 
 ## Turn a bone by `by` (in skeleton space) about where it is.
@@ -110,12 +130,28 @@ func _turn(n: String, by: Basis) -> void:
 	skeleton.set_bone_global_pose(b, Transform3D(by * cur.basis, cur.origin))
 
 
-func _leg(s: String, ankle: Vector3, toe: Vector3) -> void:
+func _leg(s: String, foot: Transform3D) -> void:
 	var hip := skeleton.get_bone_global_pose(_b["thigh" + s]).origin
-	var knee := two_bone(hip, ankle, _len.thigh, _len.shin, Vector3(0.0, 0.0, 1.0))
+	var ahead := Vector3(0.25 if s == "_l" else -0.15, 0.0, 1.0)
+	var knee := two_bone(hip, foot.origin, _len.thigh, _len.shin, ahead)
 	_aim(_b["thigh" + s], hip, knee)
-	_aim(_b["calf" + s], skeleton.get_bone_global_pose(_b["calf" + s]).origin, ankle)
-	_aim(_b["foot" + s], skeleton.get_bone_global_pose(_b["foot" + s]).origin, toe)
+	_aim(_b["calf" + s], skeleton.get_bone_global_pose(_b["calf" + s]).origin, foot.origin)
+	skeleton.set_bone_global_pose(_b["foot" + s], foot)
+
+
+## Column `col` of a list whose rows end in how long they hold, at time `t`: easing
+## from one row to the next over `move` seconds, round and round.
+static func _held(rows: Array, col: int, move: float, t: float) -> float:
+	var whole := 0.0
+	for r: Array in rows:
+		whole += float(r[-1])
+	t = fposmod(t, whole)
+	for i in rows.size():
+		var hold := float(rows[i][-1])
+		if t < hold:
+			return lerpf(float(rows[i][col]), float(rows[(i + 1) % rows.size()][col]), smoothstep(hold - move, hold, t))
+		t -= hold
+	return float(rows[0][col])
 
 
 ## The hand follows its forearm, its palm toward the thigh: the shortest turn

@@ -1,6 +1,8 @@
 extends SceneTree
 ## Headless test runner:  godot --headless --path . -s tests/run_tests.gd
 ## Loads every tests/unit/test_*.gd, runs its test_* methods, exits 1 on failure.
+## Files with `const IN_TREE := true` run last, a frame in: only then is the scene
+## tree live, and a Skeleton3D outside it keeps its rest pose whatever it is told.
 
 func _initialize() -> void:
 	var total_passed := 0
@@ -13,9 +15,14 @@ func _initialize() -> void:
 		return
 	var files := Array(dir.get_files())
 	files.sort()
+	var later: Array = files.filter(func(f: String) -> bool:
+		return f.ends_with(".gd") and FileAccess.get_file_as_string("res://tests/unit/" + f).contains("\nconst IN_TREE := true"))
+	files = files.filter(func(f: String) -> bool: return not f in later) + later
 	for f in files:
 		if not (f.begins_with("test_") and f.ends_with(".gd")):
 			continue
+		if f in later and f == later[0]:
+			await process_frame
 		var script: GDScript = load("res://tests/unit/" + f)
 		if script == null or not script.can_instantiate():
 			# A file that will not parse must fail the run, never stall it.
