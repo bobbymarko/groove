@@ -15,6 +15,8 @@ const BIKE_KG := 14.0          # fat bike, added to the rider for the speed mode
 var real_quality := ""        # "low" | "medium" | "high": how much the realistic look draws (RealQuality); chosen from the GPU on first run
 var look_mode := "real"     # "real" (realistic, first person; the default) | "16bit" (pixel look) | "off" (smooth). Pixel and Smooth are on their way out (Bob, 2026-12-05). The 8-bit palette mode was removed 2026-09-03.
 var show_fps := true
+const RIDE_VIEWS := ["first", "second", "third"]
+var ride_view := "first"       # the realistic look's camera: "first" (the rider's eyes; the default) | "second" (from in front, looking back at the rider) | "third" (from behind). V on a ride.
 var hud_style := "groove"      # the ride HUD: "groove" (ours: numbers over gradients; the default) | "zwift" (the panels, Zwift-style)
 var coach_voice_on := true     # read the coach's notes aloud once the voice model is downloaded (Settings → Coach voice)
 var coach_voice := "Trevor"      # a Phonon voice by name
@@ -119,6 +121,9 @@ func _ready() -> void:
 			look_mode = "real"
 		real_quality = str(_cfg.get_value("scene", "real_quality", ""))
 		show_fps = bool(_cfg.get_value("scene", "show_fps", show_fps))
+		ride_view = str(_cfg.get_value("scene", "ride_view", ride_view))
+		if not RIDE_VIEWS.has(ride_view):
+			ride_view = "first"
 		hud_style = str(_cfg.get_value("scene", "hud_style", hud_style))
 		coach_voice_on = bool(_cfg.get_value("voice", "on", coach_voice_on))
 		coach_voice = str(_cfg.get_value("voice", "voice", coach_voice))
@@ -321,6 +326,7 @@ func save_settings() -> void:
 	_cfg.set_value("scene", "real_default", true)
 	_cfg.set_value("scene", "real_quality", real_quality)
 	_cfg.set_value("scene", "show_fps", show_fps)
+	_cfg.set_value("scene", "ride_view", ride_view)
 	_cfg.set_value("scene", "hud_style", hud_style)
 	_cfg.set_value("voice", "on", coach_voice_on)
 	_cfg.set_value("voice", "voice", coach_voice)

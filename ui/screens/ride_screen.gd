@@ -72,6 +72,7 @@ var _start_distance := -1.0
 var _elev_gain := 0.0
 var _last_h := NAN
 var _controls: HBoxContainer
+var _view_btn: Button                ## which camera, in the realistic look
 var _coach: CoachDialog
 var _voice: CoachVoice               ## reads the coach's notes aloud (spike: when the Phonon extension is installed)
 var _hud_root: MarginContainer
@@ -223,6 +224,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_E: _runner.set_erg(not _runner.erg_enabled)
 		KEY_ESCAPE: _runner.end_early()
 		KEY_H: toggle_hud()
+		KEY_V: next_view()
 		KEY_F:
 			_runner.time_scale = 1.0 if _runner.time_scale > 1.0 else 20.0  # dev: fast-forward
 			_scene.time_scale = _runner.time_scale
@@ -591,6 +593,20 @@ func _free_ride_tick(snap: Dictionary) -> void:
 		_runner.complete()
 
 
+## V: first person, second (from in front, looking back at you), third (from behind).
+func next_view() -> void:
+	if _scene.real == null:
+		return                       # the pixel looks have the one view
+	App.ride_view = App.RIDE_VIEWS[(App.RIDE_VIEWS.find(App.ride_view) + 1) % App.RIDE_VIEWS.size()]
+	App.save_settings()
+	_show_view(App.ride_view)
+
+
+func _show_view(id: String) -> void:
+	_scene.set_view(id)
+	_view_btn.text = {"first": "1st person", "second": "2nd person", "third": "3rd person"}[id]
+
+
 ## H: hide every bit of the HUD to just look at the world; H again brings it back.
 ## (The Devices sheet and keyboard shortcuts keep working while it is hidden.)
 func toggle_hud() -> void:
@@ -820,6 +836,9 @@ func _build_ui() -> void:
 	_fps_l.offset_top = 8.0
 	_fps_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fps_l.visible = App.show_fps
+	if _scene.real:
+		_view_btn = HudStyle.button(bar, "", 16, next_view)
+		_show_view(App.ride_view)
 	HudStyle.button(bar, "Devices", 16, open_devices)
 	HudStyle.button(bar, "End", 16, func(): _runner.end_early())
 	HudStyle.button(bar, "Home", 16, func(): App.go_to("res://ui/screens/home_screen.tscn"))
