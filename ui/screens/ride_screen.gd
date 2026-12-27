@@ -453,6 +453,7 @@ func _on_text(msg: String) -> void:
 
 
 func _on_state(s: WorkoutRunner.State) -> void:
+	_scene.paused = s == WorkoutRunner.State.PAUSED
 	_state_l.text = "" if s == WorkoutRunner.State.RUNNING else WorkoutRunner.State.keys()[s].capitalize()
 	if s == WorkoutRunner.State.PAUSED and _runner.auto_paused \
 			or s == WorkoutRunner.State.READY and _runner.auto_pause:   # it starts by itself (R38)

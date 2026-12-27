@@ -68,6 +68,7 @@ var map_mode := false         ## riding a route's real shape on its real ground 
 var power := 0.0
 var cadence := 0.0
 var riding := false
+var paused := false           ## the clock is stopped: the bike rolls to a stop, no more watts
 var time_scale := 1.0        ## dev fast-forward; keeps the world in step with the workout
 var avg_speed := 5.0         ## slow-moving average of speed, for predicting where the rider will be
 ## Called with a distance ahead (m) to fetch the target fraction of FTP there; set by the ride screen.
@@ -569,7 +570,7 @@ func current_grade() -> float:
 func _process(raw_delta: float) -> void:
 	var delta := raw_delta * time_scale
 	var grade := trail.grade_at(distance)
-	var speed := physics.step(power, grade, delta, riding)
+	var speed := physics.roll_out(delta) if paused else physics.step(power, grade, delta, riding)
 	if trail is RouteTrail and trail.fine:      # a real mountain trail: brake for its hairpins
 		var most: float = trail.brake_speed(distance)
 		if speed > most:
@@ -580,8 +581,8 @@ func _process(raw_delta: float) -> void:
 		avg_speed = lerpf(avg_speed, speed, clampf(delta / 15.0, 0.0, 1.0))
 	# Trainers without a cadence sensor report 0 rpm while power flows; keep the
 	# legs turning at a plausible rate so the rider never coasts under load.
-	var anim_cadence := cadence
-	if riding and cadence < 1.0 and power > 15.0:
+	var anim_cadence := 0.0 if paused else cadence
+	if riding and not paused and cadence < 1.0 and power > 15.0:
 		anim_cadence = clampf(60.0 + power * 0.12, 60.0, 95.0)
 	# Legs cannot spin faster than the wheels allow in the lowest gear, so the
 	# rider winds up with the bike instead of pedalling at 90 rpm while barely moving.

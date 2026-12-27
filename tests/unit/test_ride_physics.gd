@@ -24,6 +24,16 @@ func test_step_converges_and_coasts() -> void:
 	assert_eq(p.speed, RidePhysics.MIN_SPEED)
 
 
+func test_paused_rolls_to_a_stop() -> void:
+	var p := RidePhysics.new()
+	p.speed = 7.0
+	var went := 0.0
+	for i in 40:
+		went += p.roll_out(0.1) * 0.1
+	assert_eq(p.speed, 0.0)
+	assert_true(went > 5.0 and went < 15.0, "rolled %.1f m" % went)
+
+
 func test_not_riding_can_stop() -> void:
 	var p := RidePhysics.new()
 	for i in 200:
