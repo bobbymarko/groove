@@ -62,7 +62,28 @@ static func build(zc: float, half: float, deck_top: float, creek_half: float, t:
 	for side in [-1.0, 1.0]:
 		var f := _frame(zc + side * (half - 1.0), deck_top, t)
 		_box(b, f.p - f.up * 1.05, f.side * 1.7, f.up * 0.95, f.fwd * 1.0, STONE)
+	if not t is RouteTrail:
+		_approach(b, zc - half, t, ground)
 	return b
+
+
+## A short weathered fence leads into the downhill rail. Its posts follow
+## the bank and the rails share the deck's material and draw call.
+static func _approach(b: Dictionary, start: float, t: Trail, ground: Callable) -> void:
+	var prev := Vector3.ZERO
+	var wood := Color(0.33, 0.245, 0.17)
+	for i in 7:
+		var z := start - 0.55 - i * 2.35
+		var f := _frame(z, 0.0, t)
+		var base: Vector3 = f.p + f.side * (1.5 + 0.68 * smoothstep(0.0, 3.0, float(i)))
+		base.y = float(ground.call(base.x, base.z, t))
+		var top := base + Vector3.UP * (0.97 + 0.05 * sin(z * 1.8))
+		_box(b, top - Vector3.UP * 0.6, Vector3.UP * 0.6, f.fwd * 0.075, f.side * 0.075, wood)
+		if i > 0:
+			for drop: float in [0.16, 0.55]:
+				var centre: Vector3 = (top + prev) * 0.5 - Vector3.UP * drop - f.side * 0.084
+				_box(b, centre, (prev - top) * 0.51, Vector3.UP * 0.056, f.side * 0.035, WOOD)
+		prev = top
 
 
 ## Two posts down to the ground (or the river bed), a cap beam, one diagonal brace.

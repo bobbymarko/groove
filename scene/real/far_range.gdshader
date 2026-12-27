@@ -27,12 +27,14 @@ uniform vec3 woods_bare = vec3(0.25, 0.22, 0.2);
 varying vec3 wp;
 varying vec3 wn;
 varying float h;
+varying float hollow;
 varying vec2 lp;   // the range's own ground plan: its patterns travel with it, as it travels with the rider
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	h = VERTEX.y;
+	hollow = UV.x;
 	lp = VERTEX.xz;
 }
 
@@ -93,12 +95,19 @@ void fragment() {
 	float rough = mix(0.35, 1.0, smoothstep(0.12, 0.4, 1.0 - base_n.y));
 	vec3 nn = normalize(base_n - vec3(grad.x, 0.0, grad.y) / e * 85.0 * rough);
 	float steep = 1.0 - nn.y;
-	float strata = vnoise(vec2(h * 0.045 + n * 5.0, lp.x * 0.0012));
-	vec3 stone = rock * mix(0.72, 1.22, strata) * mix(0.7, 1.15, clamp(c0 * 0.75, 0.0, 1.0));
+	// Tilted beds continue across adjacent faces. Drop fine layers before
+	// a distant or grazing surface undersamples the bands.
+	float ravine = smoothstep(3.0, 74.0, hollow);
+	float spine = smoothstep(6.0, 88.0, -hollow);
+	float bed = h + dot(lp, vec2(0.164, -0.106)) + 38.0 * n + 14.0 * c0;
+	float strata = vnoise(vec2(bed * 0.012, lp.x * 0.00062));
+	float fine = (1.0 - smoothstep(4.0, 18.0, px)) * (vnoise(vec2(bed * 0.044, lp.y * 0.0013)) - 0.5);
+	vec3 stone = rock * mix(vec3(0.60, 0.61, 0.68), vec3(1.32, 1.20, 1.04), strata);
+	stone *= (0.76 + 0.46 * clamp(c0 * 0.78, 0.0, 1.0)) * (1.0 + 0.37 * fine + 0.13 * spine);
 	vec3 alb = mix(scrub * (0.8 + 0.4 * n), stone, smoothstep(0.2, 0.42, steep + (n - 0.5) * 0.25));
 	// Snow lies on what is not too steep, reaching lower down the gullies.
-	float snow = smoothstep(snow_line - 40.0, snow_line + 160.0, h + (n - 0.5) * 260.0 - (c0 - 0.7) * 90.0);
-	snow *= 1.0 - smoothstep(0.36, 0.52, steep + (n - 0.5) * 0.12);
+	float snow = smoothstep(snow_line - 40.0, snow_line + 160.0, h + (n - 0.5) * 260.0 - (c0 - 0.7) * 90.0 + 120.0 * ravine - 52.0 * spine);
+	snow *= 1.0 - smoothstep(0.32, 0.54, steep + (n - 0.5) * 0.12 - 0.1 * ravine);
 	alb = mix(alb, vec3(0.9, 0.92, 0.96), snow);
 	vec4 wd = woods(lp, steep, h, n);
 	alb = mix(alb, wd.rgb, wd.a);
@@ -106,11 +115,22 @@ void fragment() {
 	lit *= smoothstep(-0.12, 0.12, dot(base_n, sun_dir));   // the mountain's own shaded side stays shaded
 	lit *= 1.0 - 0.6 * wd.a;   // a canopy shades itself: lit crowns, dark gaps
 	float open_sky = mix(0.55, 1.0, clamp(c0 * 0.9, 0.0, 1.0)) * (0.6 + 0.4 * nn.y);
+	open_sky *= 1.0 - 0.32 * ravine;
+	lit *= 1.0 - 0.45 * ravine;
 	vec3 col = alb * (sun_light * lit * shade_cloud_sun(wp) + sky_light * open_sky * (1.0 - 0.3 * wd.a));
 	// Air: blue scatters in first, and more of it lies in the valleys.
-	vec3 air = vec3(0.75, 1.0, 1.3) * haze * d / 7000.0 * mix(1.35, 0.7, smoothstep(0.0, 700.0, h));
+	// Layer the lower slopes into the valley fog. Reuse the relief noise
+	// so hollows hold mist above the mean level without a hard contour.
+	float low = 1.0 - smoothstep(35.0, 640.0, h + (n - 0.5) * 180.0);
+	float facing = max(dot(normalize(wp - CAMERA_POSITION_WORLD), sun_dir), 0.0);
+	float glow = facing * facing;
+	glow *= glow;
+	vec3 air = vec3(0.78, 1.0, 1.24) * haze * d / 7000.0 * (0.74 + 0.92 * low);
 	col = mix(water_sky * 1.05, col, exp(-air));
-	vec3 veil = water_sky * 0.6 + sun_light * vec3(0.1);
-	col = mix(col, veil, mist * mix(0.92, 0.12, smoothstep(50.0, 750.0, h)));
+	vec3 veil = water_sky * vec3(0.72, 0.78, 0.88) + sun_light * (0.055 + 0.25 * glow);
+	veil += max(sun_light.r - sun_light.b, 0.0) * vec3(0.15, 0.07, 0.02) * glow;
+	float depth = smoothstep(2400.0, 7900.0, d);
+	float layer = (0.13 + 0.26 * depth + 0.62 * low + 0.19 * ravine) * mist + 0.13 * low * depth;
+	col = mix(col, veil, min(layer, 0.94));
 	ALBEDO = mix(col, water_sky, 1.0 - exp(-murk * d));
 }

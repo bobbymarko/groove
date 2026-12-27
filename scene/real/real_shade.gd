@@ -14,7 +14,7 @@ extends Node
 ##    chunk came or went; otherwise they cost nothing.
 ##  - cloud shadows: the sky's own clouds (cloud_shape.gdshaderinc, the very
 ##    shapes real_sky draws), how much sunlight gets through each column down to
-##    a plane at the eye's height, drawn every frame into a map kilometres
+##    a plane at the eye's height, drawn periodically into a map kilometres
 ##    across (clouds drift), so shadows sit under the clouds overhead and move
 ##    with them over the far hills.
 ## The maps' textures are SubViewports inside the 3D view's own viewport, so
@@ -30,7 +30,9 @@ const MAPS := {
 const NEAR_STEP := 24.0       ## the near map moves when the eye is this far from its middle (metres)
 const FAR_STEP := 160.0       ## the far map likewise
 const CLOUD_SHADOW := 0.85    ## how much of the sun a thick cloud takes away (the rest is light through and round it)
-const CLOUD_EVERY := 3        ## the cloud map is drawn every this many frames
+# At 60 Hz, 8 m/s wind moves the cloud layer 0.8 m per update.
+# The finest texel spans 96 m. Skip the map under complete overcast.
+const CLOUD_EVERY := 6
 const BLOB_FLOATS := 12       ## per blob in a MultiMesh buffer: a 2D transform (8) and custom data (x, z, radius, value)
 
 ## The one in the scene now (null outside the realistic look; Blobs then keep to themselves).
@@ -52,7 +54,7 @@ var _keys: Dictionary = {}               ## Blobs key -> instance id (a rebuilt 
 var _near_mid := Vector2(INF, INF)
 var _far_mid := Vector2(INF, INF)
 var _dirty := false
-var _cloud_tick := 0
+var _cloud_tick := CLOUD_EVERY - 1
 var _amount := Vector4.ZERO              ## shade_amount: canopy on, cloud strength, leaf green, real shadow reach
 var _debug_frames := 236 if OS.get_cmdline_user_args().has("shademaps") else 0
 ## Preview tool switches, for comparison: all of this off (`noshade`), the canopy off, the cloud shadows off.
@@ -104,7 +106,10 @@ static func blobs(placed_by_biome: Dictionary, floras: Dictionary, fallback: Rea
 				var s := maxf(xf.basis.x.length(), xf.basis.z.length())
 				var o := xf.origin
 				if pr.x > 0.0:
-					_put(out, o.x, o.z, pr.x * s, pr.y)
+					# The centre of a leaning crown moves out over the lane.
+					# Keep contact at the foot and match shade_from's 7 m ray.
+					var crown := o + xf.basis.y * 7.0
+					_put(out, crown.x, crown.z, pr.x * s, pr.y)
 				if pr.z > 0.0:
 					_put(out, o.x, o.z, pr.z * s, -pr.w)    # negative: contact, not canopy
 	return out
@@ -293,11 +298,10 @@ func update(eye: Vector3) -> void:
 		# Where each map gives way: inside what the map surely covers until it moves again.
 		RenderingServer.global_shader_parameter_set("shade_near_at", Vector4(near_corner.x, near_corner.y, 1.0 / near_size, near_size * 0.5 - NEAR_STEP - 4.0))
 		RenderingServer.global_shader_parameter_set("shade_far_at", Vector4(far_corner.x, far_corner.y, 1.0 / far_size, far_size * 0.5 - FAR_STEP - 8.0))
-	# The cloud map: on the eye, a texel at a time, at the eye's height; drawn
-	# every third frame (clouds drift a few decimetres in that time). Where it
-	# lies changes only on a frame it is drawn, so map and reader agree.
-	_cloud_tick = (_cloud_tick + 1) % CLOUD_EVERY
-	if _cloud_tick == 0 and _off.x < 0.5:
+	# Move the map and its lookup coordinates together. Refresh immediately
+	# on first use and when the light breaks through after overcast.
+	_cloud_tick = (_cloud_tick + 1) % CLOUD_EVERY if _amount.y > 0.0 else CLOUD_EVERY - 1
+	if _cloud_tick == 0:
 		var cloud_m := float(_maps.cloud_m)
 		var cloud_size := float(_maps.cloud) * cloud_m
 		var cc := (e / cloud_m).round() * cloud_m - Vector2.ONE * cloud_size * 0.5

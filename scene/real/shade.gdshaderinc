@@ -28,6 +28,7 @@ global uniform vec4 shade_cloud_at;  // xy corner, z 1 / size, w the height of t
 global uniform sampler2D shade_hills : filter_linear, repeat_disable;   // r how high the land's own shadow reaches (over w), g sky seen from the ground
 global uniform vec4 shade_hills_at;  // xy corner, z 1 / size (0: no such map), w the height r is measured from
 global uniform vec4 shade_hills_tint;
+global uniform vec4 shade_bounce;    // rgb light returned from the land, w clear daylight
 global uniform vec4 shade_amount;    // x canopy (0 off), y cloud shadow strength, z leaf green, w the sun's shadow reach
 global uniform vec4 shade_trees;     // xy the eye's x and z, z where trees are gone (metres from it), w the same along the trail (strip rides)
 global uniform vec3 sun_dir;         // toward the sun or moon
@@ -98,7 +99,7 @@ Shade shade_from(vec2 c, vec3 wp, float dist, float open, float own) {
 	s.cover = max(c.x * trees - own, 0.0) * (1.0 - open);
 	s.contact = min(c.y, 1.0);
 	float occ = 1.0 - exp(-s.cover);
-	s.amb = (1.0 - 0.7 * occ) * mix(vec3(1.0), vec3(0.84, 1.0, 0.78), occ * shade_amount.z);
+	s.amb = (1.0 - 0.7 * occ) * mix(vec3(1.0), vec3(0.76, 0.96, 1.05), occ * shade_amount.z);
 	vec2 land = shade_land(wp);
 	if (shade_hills_at.z > 0.0) {
 		// Deep in a canyon less sky, and light thrown back by red walls.
@@ -106,6 +107,11 @@ Shade shade_from(vec2 c, vec3 wp, float dist, float open, float own) {
 		s.amb *= mix(mix(vec3(1.0), vec3(1.25, 0.98, 0.78), shade_hills_tint.a), vec3(1.0), land.x);
 	}
 	s.sun = shade_cloud_sun(wp) * land.x;
+	// Cooler skylight in deep woods. Light reflected by sunlit clearings
+	// reaches the edges of the canopy and falls away inside a dense stand.
+	float rim = occ * (1.0 - occ);
+	s.amb *= vec3(1.0) - vec3(0.26, 0.21, 0.11) * occ * shade_bounce.w;
+	s.amb += shade_bounce.rgb * (1.6 * rim * s.sun * shade_amount.z);
 	// Within the shadow maps' reach the trees' real shadows already fall;
 	// beyond it the crowns' cover shades the sun too, looked up where the
 	// sun's ray passes through them (a crown's middle is ~7 m up).
@@ -125,8 +131,8 @@ Shade shade_at(vec3 wp, float dist, float open, float own) {
 // The ground (and grass, bridges): cover overhead and contact round what stands on it.
 Shade shade_ground_from(vec2 c, vec3 wp, float dist) {
 	Shade s = shade_from(c, wp, dist, 0.0, 0.0);
-	s.amb *= 1.0 - 0.35 * s.contact;
-	s.sun *= 1.0 - 0.1 * s.contact;
+	s.amb *= 1.0 - 0.46 * s.contact;
+	s.sun *= 1.0 - 0.18 * s.contact;
 	return s;
 }
 
@@ -168,7 +174,11 @@ void light() {
 	vec3 lc = LIGHT_COLOR * ATTENUATION;
 	DIFFUSE_LIGHT += lc * gain * diff;
 #ifdef SHADE_BACKLIGHT
-	DIFFUSE_LIGHT += lc * gain * (1.0 / PI - diff) * BACKLIGHT;
+	// Looking into the sun, thin leaves transmit a warmer rim of light.
+	float through = max(dot(-VIEW, LIGHT), 0.0);
+	through *= through;
+	DIFFUSE_LIGHT += lc * gain * (1.0 / PI - diff) * BACKLIGHT *
+			(vec3(1.0) + vec3(0.58, 0.37, 0.12) * through * through);
 #endif
 	// Schlick-GGX specular (a dielectric).
 	if (ROUGHNESS > 0.0) {

@@ -10,7 +10,7 @@ render_mode unshaded, blend_mix, depth_draw_always, cull_disabled;
 // green-blue where light passes through them.
 #include "res://scene/real/wind.gdshaderinc"
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D ripples : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sea_tex : filter_linear, repeat_disable;   // per trail metre: level, trail x, shore offset, beach
@@ -115,6 +115,10 @@ void fragment() {
 
 	// The bed through the shallows, bent by the surface.
 	vec2 ruv = SCREEN_UV + nv.xy * 0.03 * clamp(thick, 0.0, 1.0);
+	// At the screen boundary there is no refracted image beyond the
+	// frame. Fade the offset before it can pull in the opposite edge.
+	vec2 rim = min(SCREEN_UV, 1.0 - SCREEN_UV);
+	ruv = mix(SCREEN_UV, ruv, smoothstep(0.0, 0.055, min(rim.x, rim.y)));
 	if (scene_dist(ruv, INV_PROJECTION_MATRIX) < water_d) {
 		ruv = SCREEN_UV;
 	}

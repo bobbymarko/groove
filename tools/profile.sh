@@ -10,5 +10,5 @@ RUNNER="$ROOT/build/GrooveDev.app"
 LOG="$(mktemp "$ROOT/build/profile.XXXXXX")"
 open -W -n "$RUNNER" --args --path "$ROOT" --resolution 1280x800 --disable-vsync --log-file "$LOG" \
   -s tools/profile_real.gd -- "$@" no-radio
-grep -E "prof\]|ERROR|SCRIPT ERROR|at:" "$LOG" || true
+grep -E "prof\]|scale\]|ERROR|SCRIPT ERROR|at:" "$LOG" || true
 rm -f "$LOG"

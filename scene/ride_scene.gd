@@ -94,6 +94,7 @@ var _sun: DirectionalLight3D
 var _env: Environment
 var _world: Node3D
 var _screen: TextureRect
+var _present_scale := -1.0
 var _post: ShaderMaterial
 
 
@@ -363,6 +364,7 @@ func set_look_mode(mode: String) -> void:
 		var present := ShaderMaterial.new()
 		present.shader = load("res://scene/post/real_present.gdshader")
 		_screen.material = present
+		_present_scale = -1.0
 	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if pixel_filter else CanvasItem.TEXTURE_FILTER_LINEAR
 	_post.set_shader_parameter("mode", 1 if mode == "16bit" else 0)
 	RenderingServer.global_shader_parameter_set("cel_bands", float(_tuning.get("shade_bands", 6.0)))
@@ -655,6 +657,10 @@ func _process(raw_delta: float) -> void:
 		real.update(lod_eye, raw_delta, real_rain.wetness())
 		if hill_shade:
 			hill_shade.update(_sun.global_transform.basis.z.normalized())
+		var current_scale := real.render_scale()
+		if not is_equal_approx(_present_scale, current_scale):
+			_present_scale = current_scale
+			(_screen.material as ShaderMaterial).set_shader_parameter("render_scale", current_scale)
 	rain.follow(camera.global_position)
 	backdrop.follow(rider.global_position)
 	if far_range:

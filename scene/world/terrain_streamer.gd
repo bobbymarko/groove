@@ -274,23 +274,27 @@ func use_real_ground(kind: String, plants: RealFlora) -> void:
 
 
 ## For RealGrass: the ground at (x, z) as grass needs it. x: height with the
-## trail's groove left out (the grass shader puts it back, exactly), y: metres
+## trail's groove left out (the grass shader puts it back, exactly), y: signed metres
 ## from the trail's middle, z: how thick grass grows (0 none .. 1), w: which
 ## biome's grass (index into the ids RealGrass was given).
 func grass_at(x: float, z: float) -> Vector4:
-	var ad := absf(x - trail.x_at(z))
-	var h := height(x, z) - _groove(ad)
+	var offset := x - trail.x_at(z)
+	var h := height(x, z) - _groove(absf(offset))
 	var id := flora.biome_id
 	var index := 0
 	if biome_map.segments.size() > 1:
 		id = biome_map.owner(x, z).id
 		index = maxi(_grass_ids.find(id), 0)
 	var thick := float(RealFlora.BIOMES[id].grass_density)
+	# A metre-wide grass sample can straddle a narrow lip. Thin across
+	# the whole cut so no tufts float above the exposed rock.
+	if offset < -2.0 and offset > -12.0 and _has_cuts(trail):
+		thick *= 1.0 - _bare_ledge(offset, bluff(z))
 	if water or coast:
 		thick *= smoothstep(1.02, 1.3, water_depth_u(x, z))
 	if coast and float(shore.dune) > 0.0:
 		thick *= 1.0 - 0.9 * _coast_sand(x, z, h, trail)      # marram: thin on the bare sand
-	return Vector4(h, minf(ad, 60.0), thick, float(index))
+	return Vector4(h, clampf(offset, -60.0, 60.0), thick, float(index))
 
 
 ## For Wildlife (R44): what the land is like at (x, z), each 0..1: wood (how
@@ -448,6 +452,16 @@ func _creek_end(zc: float, t: Trail) -> float:
 	return r.x - r.y * 0.8
 
 
+## Short rock lips redistribute the descent. Each rise gives back the
+## same height over a wider reach, leaving the pool and spring untouched.
+static func _creek_steps(ad: float) -> float:
+	if ad < 2.0 or ad > 24.0:
+		return 0.0
+	var lip := 5.6 if ad < 9.0 else (12.6 if ad < 16.5 else 20.5)
+	var x := ad - lip
+	return 0.72 * (smoothstep(-0.42, 0.42, x) - smoothstep(-3.0, 3.0, x))
+
+
 ## A stream's surface at offset d: it comes down the hillside, passes under the
 ## trail CREEK_CLEAR below it and drops to the river, never above the land.
 func _creek_level(d: float, c: Vector2, t: Trail) -> float:
@@ -456,6 +470,7 @@ func _creek_level(d: float, c: Vector2, t: Trail) -> float:
 	if d <= 0.0:
 		var ad := maxf(-d - 6.0, 0.0)      # a calm pool under the bridge, then up the hill
 		var up := (ad - TRAIL_HALF_WIDTH) * 0.32 + pow(maxf(ad - 25.0, 0.0), 1.3) * 0.18
+		up += _creek_steps(ad)
 		if ad > 70.0:
 			up = minf(up, 70.0 + (ad - 70.0) * 0.25)
 		var hsc := hill_scale if biome_map == null or biome_map.segments.size() == 1 else biome_map.param(c.x, "hills", 1.0)
@@ -545,6 +560,23 @@ func _creek_u(x: float, z: float, t: Trail) -> float:
 	return absf(z - _creek_z(d, c)) / _creek_half(d)
 
 
+func _has_cuts(t: Trail) -> bool:
+	return real_ground and not coast and not t is RouteTrail and (biome_map == null or biome_map.segments.size() == 1)
+
+
+## Shared by the blade density field and the soil material (UV2.y).
+static func _bare_ledge(offset: float, exposure: float) -> float:
+	return smoothstep(0.08, 0.52, exposure) * smoothstep(2.0, 3.4, -offset) * smoothstep(0.0, 3.0, 12.0 + offset)
+
+
+## Along-trail envelope of a rock cut. Vary its length and spacing without
+## depending on chunk order. Keep the ends well inside each interval.
+static func bluff(z: float) -> float:
+	var block := roundf((z - 1070.0) / 820.0)
+	var centre := 1070.0 + block * 820.0 + sin(block * 7.7) * 203.0
+	return 1.0 - smoothstep(13.0, 58.0 + 17.0 * sin(block * 3.8), absf(z - centre))
+
+
 ## Land height before side streams: the trail's own height on the trail, rising
 ## into a hillside on the left and dropping away on the right, with noise.
 func _land(x: float, z: float, t: Trail = trail) -> float:
@@ -595,6 +627,15 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 		if ridged > 0.0:
 			fn = lerpf(fn, _far_ridged.get_noise_2d(x, z) * 0.5 + 0.5, ridged)
 		hillside += fn * relief * far
+	# Two lips of exposed bedrock. The heel runs out into the hillside.
+	# Use the same surface for the mesh, grass field and object placement.
+	if d < -2.4 and ad < 23.0 and _has_cuts(t):
+		var exposure := bluff(z)
+		if exposure > 0.0:
+			var seam := _crag_noise.get_noise_2d(x * 2.0, z * 2.0)
+			var face := ad + seam * 1.45
+			var ledges := 4.7 * smoothstep(3.0, 4.9, face) + 3.8 * smoothstep(5.9, 7.6, face)
+			hillside += exposure * ledges * (0.95 + seam * 0.48) * (1.0 - smoothstep(9.0, 23.0, ad))
 	var h := base + off * (rough + hillside)
 	if water and not coast and d > 20.0 and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
 		h = _carve_river(h, d, z, t)
@@ -781,12 +822,13 @@ func _build_chunk_arrays(index: int, t: Trail) -> Dictionary:
 		out["water"] = _water_arrays(z0, t)
 		var c := creek_near(z0 + CHUNK_LEN * 0.5)
 		if c.x >= z0 and c.x < z0 + CHUNK_LEN:
-			out["creek"] = _creek_arrays(c, t)
+			var boulders := PackedVector3Array()
 			if out.has("flora"):
 				var cid: String = biome_map.segment_at(c.x).id
 				if not out.flora.has(cid):
 					out.flora[cid] = {}
-				_creek_rocks(c, t, out.flora[cid], floras.get(cid, flora))
+				boulders = _creek_rocks(c, t, out.flora[cid], floras.get(cid, flora))
+			out["creek"] = _creek_arrays(c, t, boulders)
 			out["bridge"] = BridgeGen.build(c.x, BRIDGE_HALF, DECK_TOP, _creek_half(0.0), t, height)
 	else:
 		out["scatter"] = _scatter_transforms(z0, t)
@@ -801,7 +843,7 @@ func _build_chunk_arrays(index: int, t: Trail) -> Dictionary:
 func _scatter_biomes(z0: float, t: Trail) -> Dictionary:
 	var out := {}
 	if biome_map.segments.size() == 1:
-		out[biome_map.segments[0].id] = flora.scatter(z0, CHUNK_LEN, HALF_WIDTH, TRAIL_HALF_WIDTH + BANK_WIDTH, t, height, water_depth_u)
+		out[biome_map.segments[0].id] = flora.scatter(z0, CHUNK_LEN, HALF_WIDTH, TRAIL_HALF_WIDTH + BANK_WIDTH, t, height, water_depth_u, Callable(), creek_near(z0).x if water else INF)
 		return out
 	var ids: Array[String] = []
 	for zz in [z0, z0 + CHUNK_LEN * 0.5, z0 + CHUNK_LEN]:
@@ -904,31 +946,74 @@ static func _rapids(slope: float) -> float:
 	return smoothstep(0.07, 0.22, slope)
 
 
-## A side stream's surface: rows every 2 m from its spring down to the river,
-## each level across. UV in metres: x across, y downstream; COLOR.r = rapids.
-func _creek_arrays(c: Vector2, t: Trail) -> Dictionary:
+## Bake wakes once on the chunk worker. The two arms split upstream of
+## the stone and converge behind it. G holds foam, B the signed deflection
+## encoded as 0..1. No per-pixel search or additional material per rock.
+static func _wake(dx: float, across: float, radius: float) -> Vector2:
+	var x := dx / radius
+	var y := across / radius
+	var reach := smoothstep(-1.6, -0.45, x) * (1.0 - smoothstep(0.45, 4.3, x))
+	var arm := 0.87 - 0.55 * smoothstep(0.35, 3.2, x)
+	var curl := 1.0 - smoothstep(0.06, 0.65, absf(absf(y) - arm))
+	var turn := (1.0 - smoothstep(0.1, 1.65, absf(y))) * clampf(y * 2.0, -1.0, 1.0)
+	return Vector2(reach * curl, turn * reach * (1.0 - 1.6 * smoothstep(0.0, 1.8, x)))
+
+
+## The travelling texture uses distance across the channel and a running
+## integral of inverse speed downstream. This keeps patterns continuous
+## after hours of riding even though a cascade runs faster than a pool.
+func _creek_arrays(c: Vector2, t: Trail, boulders := PackedVector3Array()) -> Dictionary:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var cols_c := PackedColorArray()
 	var idx := PackedInt32Array()
-	var cols := 6
+	var cols := 24
 	var d_end := _creek_end(c.x, t) + 1.0
 	var rows := 0
 	var d := -50.0
+	var travel := 0.0
+	var previous := d
+	var active := PackedVector3Array()
+	var aeration := 0.0
 	while d <= d_end:
 		var half := _creek_half(d) * 1.15
 		var level := _creek_level(d, c, t)
-		var rap := _rapids(_creek_slope(d, c, t))
+		var centre := _creek_z(d, c)
+		var slope := maxf(0.0, (_creek_level(d - 0.25, c, t) - _creek_level(d + 0.25, c, t)) * 2.0)
+		var rap := smoothstep(0.055, 0.46, slope)
+		var plunge := smoothstep(0.38, 1.05, slope)
+		travel += (d - previous) / (1.0 + 3.0 * rap + 2.0 * plunge)
+		# Carry froth a short way into the slower pool below a lip.
+		aeration = maxf(plunge, aeration * exp(-(d - previous) / 1.35))
+		var normal := Vector3(slope, 1.0, 0.0).normalized()
+		active.clear()
+		for rock in boulders:
+			if d >= rock.x - 1.6 * rock.z - 0.54 and d <= rock.x + 4.3 * rock.z + 0.54:
+				active.append(rock)
 		for k in cols + 1:
 			var s := lerpf(-half, half, float(k) / cols)
-			var z := _creek_z(d, c) + s
-			verts.append(Vector3(t.x_at(z) + d, level, z))
-			norms.append(Vector3.UP)
-			uvs.append(Vector2(s, d))
-			cols_c.append(Color(rap, 0.0, 0.0, 1.0))
+			var z := centre + s
+			# Offset each crest along the current, tapering to zero at
+			# either bank so the surface still meets the carved bed.
+			var interior := 1.0 - smoothstep(0.52, 0.91, absf(s) / half)
+			var stagger := 0.39 * sin(1.58 * s + 0.38 * d) + 0.14 * sin(4.7 * s - 0.26 * d)
+			var shift := stagger * interior * smoothstep(6.0, 10.0, -d) * smoothstep(-34.0, -29.0, d)
+			var foam := 0.0
+			var turn := 0.0
+			for rock in active:
+				if absf(s - rock.y) < 1.65 * rock.z:
+					var wake := _wake(d + shift - rock.x, s - rock.y, rock.z)
+					foam = maxf(foam, wake.x)
+					turn += wake.y
+			verts.append(Vector3(t.x_at(z) + d + shift, level, z))
+			norms.append(normal)
+			uvs.append(Vector2(s, travel))
+			foam = maxf(foam, 0.85 * aeration * (1.0 - plunge))
+			cols_c.append(Color(rap, foam, clampf(0.5 + 0.5 * turn, 0.0, 1.0), plunge))
 		rows += 1
-		d += 2.0 if absf(d) > 12.0 else 1.0
+		previous = d
+		d += 0.25 if d >= -31.0 and d < 6.0 else (0.5 if d < 28.0 else 1.0)
 	for i in rows - 1:
 		for k in cols:
 			var a := i * (cols + 1) + k
@@ -937,11 +1022,61 @@ func _creek_arrays(c: Vector2, t: Trail) -> Dictionary:
 	return {"verts": verts, "norms": norms, "uvs": uvs, "colors": cols_c, "idx": idx}
 
 
-## Boulders in a stream's bed: thick where it runs steep (breaking the water
-## into rapids), the odd one in the pool; a few more along the banks.
-func _creek_rocks(c: Vector2, t: Trail, out: Dictionary, fl: RealFlora) -> void:
+## Boulders in a stream's bed and along its banks. Return the ones in
+## the channel so the surface flows around those exact placements.
+func _creek_rocks(c: Vector2, t: Trail, out: Dictionary, fl: RealFlora) -> PackedVector3Array:
+	# Stream-space position and radius of the rocks that break the flow.
+	var boulders := PackedVector3Array()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(c.x) * 7 + 3
+	# A few pockets of smaller, half-buried stones at the waterline.
+	# Keep the channel boulders on their original random sequence.
+	var bank := RandomNumberGenerator.new()
+	bank.seed = hash(int(c.x) * 67 + 19)
+	for i in 12:
+		var side := 1.0 if i % 2 else -1.0
+		var centre := bank.randf_range(-28.0, -4.0)
+		for j in bank.randi_range(2, 4):
+			var offset := centre + bank.randf_range(-1.25, 1.25)
+			var z := _creek_z(offset, c) + side * (_creek_half(offset) + bank.randf_range(-0.45, 0.82))
+			var x := t.x_at(z) + offset
+			var r := bank.randf_range(0.21, 0.68)
+			fl.add_rock(out, Vector3(x, height(x, z, t) - r * 0.24, z), r, bank)
+	# Plant in small groups rooted above the water, leaving breaks
+	# between clumps for exposed shingle. No new plant variants.
+	for i in 16:
+		var side := 1.0 if i % 2 else -1.0
+		var centre := bank.randf_range(-29.0, -3.0)
+		for j in bank.randi_range(2, 4):
+			var offset := centre + bank.randf_range(-1.3, 1.3)
+			var z := _creek_z(offset, c) + side * (_creek_half(offset) + bank.randf_range(0.7, 2.5))
+			var x := t.x_at(z) + offset
+			fl.add_riverside(out, Vector3(x, height(x, z, t) - 0.07, z), bank)
+	# Set the spring back between slabs. The first row of water would
+	# otherwise start with a straight lip across the foot of the hill.
+	for i in 7:
+		var offset := bank.randf_range(-49.5, -46.5)
+		var z := _creek_z(offset, c) + (i - 3) * 0.77
+		var x := t.x_at(z) + offset
+		var radius := bank.randf_range(0.93, 1.82)
+		var top := maxf(height(x, z, t), _creek_level(offset, c, t))
+		fl.add_rock(out, Vector3(x, top - 0.12 * radius, z), radius, bank)
+	# Stagger the crowns, leaving the middle of the falls visible. Small
+	# bars of rounded stones straddle the waterline further downstream.
+	for i in 6:
+		var side := 1.0 if i % 2 else -1.0
+		var offset := -10.0 - i * 4.7 + bank.randf_range(-1.5, 1.5)
+		var z := _creek_z(offset, c) + side * (_creek_half(offset) + bank.randf_range(1.6, 3.2))
+		var x := t.x_at(z) + offset
+		fl.add_bank_tree(out, Vector3(x, height(x, z, t) - 0.17, z), side, bank)
+	for i in 5:
+		var side := 1.0 if i % 2 else -1.0
+		var centre := -5.0 - i * 2.9
+		for j in 18:
+			var offset := centre + bank.randf_range(-1.8, 1.8)
+			var z := _creek_z(offset, c) + side * (_creek_half(offset) + bank.randf_range(-0.63, 0.36))
+			var x := t.x_at(z) + offset
+			fl.add_shingle(out, Vector3(x, height(x, z, t), z), bank)
 	var d := -46.0
 	var end := _creek_end(c.x, t)
 	while d < end:
@@ -957,6 +1092,7 @@ func _creek_rocks(c: Vector2, t: Trail, out: Dictionary, fl: RealFlora) -> void:
 			var u := rng.randf_range(-0.95, 0.95)
 			var z := _creek_z(d, c) + u * half
 			var size := rng.randf_range(0.45, 0.9) + rap * rng.randf_range(0.0, 0.7)
+			boulders.append(Vector3(d, u * half, size))
 			var bed := level - CREEK_DEPTH * (1.0 - u * u)
 			fl.add_rock(out, Vector3(t.x_at(z) + d, maxf(bed, level - size * 0.3), z), size, rng)
 		if rng.randf() < 0.18:
@@ -964,6 +1100,7 @@ func _creek_rocks(c: Vector2, t: Trail, out: Dictionary, fl: RealFlora) -> void:
 			var z := _creek_z(d, c) + side * half * rng.randf_range(1.0, 1.3)
 			var x := t.x_at(z) + d
 			fl.add_rock(out, Vector3(x, height(x, z, t) - 0.1, z), rng.randf_range(0.5, 1.2), rng)
+	return boulders
 
 
 ## Vertex/normal/colour arrays for a grid of columns (offsets from the trail centre) × rows.
@@ -1000,6 +1137,54 @@ func _grid_arrays(z0: float, cols: PackedFloat64Array, row: float, t: Trail, pai
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()       # x: offset from the trail centre (the realistic ground uses it)
 	var W := ncols + 2
+	# The realistic shader reads position, normal and trail coordinates. Share
+	# one vertex per grid sample instead of repeating them for every triangle.
+	if real_ground:
+		var wear := PackedVector2Array()
+		var indices := PackedInt32Array()
+		for iz in nz + 1:
+			var zz := z0 + iz * row
+			var centre := t.x_at(zz)
+			var cut := bluff(zz) if _has_cuts(t) else 0.0
+			var creek := creek_near(zz) if water else Vector2(INF, 0.0)
+			var creek_end := _creek_end(creek.x, t) if absf(zz - creek.x) < 80.0 else -INF
+			var bend := clampf(t.curvature_at(zz) * 35.0, -1.0, 1.0) if fine else 0.0
+			var blend := _ground_b_share(zz, pair) if pair.x != pair.y else 0.0
+			for ic in ncols:
+				var v := (iz + 1) * W + ic + 1
+				var p := Vector3(xs[v], hs[v], zz)
+				var lat := p.x - centre
+				if water and absf(lat) < 3.0 and p.y < t.h_at(zz) - 0.6:
+					lat = 40.0
+				var share := _coast_sand(p.x, zz, p.y, t) if coast and biome_map.segments.size() == 1 else blend
+				verts.append(p)
+				norms.append(_grid_normal(hs, xs, W, iz + 1, ic + 1, row))
+				uvs.append(Vector2(lat, share))
+				# UV2.y is positive on exposed ledges and negative on the
+				# creek bed. Use the true offset even under the bridge.
+				var d := p.x - centre
+				var surface_mask := _bare_ledge(d, cut) if cut > 0.0 else 0.0
+				if d >= -50.0 and d < creek_end:
+					var bank := absf(zz - _creek_z(d, creek)) - _creek_half(d)
+					var bed := 1.0 - smoothstep(-1.2, 2.1, bank)
+					if bed > 0.0:
+						surface_mask = -bed
+				wear.append(Vector2(bend, surface_mask))
+				if iz < nz and ic < ncols - 1:
+					var a := iz * ncols + ic
+					var b := a + ncols
+					indices.append_array([a, a + 1, b + 1, a, b + 1, b])
+		# Match the coarse edge's linear interpolation between its rows,
+		# just as the position samples above do. Otherwise the wet bank
+		# jumps at the boundary eight metres from the trail.
+		if fine:
+			var stride := roundi(RES / row)
+			for iz in range(0, nz - stride + 1, stride):
+				for edge: int in [0, ncols - 1]:
+					var start := iz * ncols + edge
+					for k in range(1, stride):
+						wear[start + k * ncols].y = lerpf(wear[start].y, wear[start + stride * ncols].y, float(k) / stride)
+		return {"verts": verts, "norms": norms, "uvs": uvs, "wear": wear, "indices": indices}
 	for iz in range(1, nz + 1):
 		for ic in range(1, ncols):
 			var p00 := Vector3(xs[iz * W + ic], hs[iz * W + ic], z0 + (iz - 1) * row)
@@ -1018,19 +1203,9 @@ func _grid_arrays(z0: float, cols: PackedFloat64Array, row: float, t: Trail, pai
 			var c11 := _color_for_slope(p11, n11, t)
 			# Clockwise front faces (see MeshLib.tri).
 			for tri in [[p00, n00, c00, p10, n10, c10, p11, n11, c11], [p00, n00, c00, p11, n11, c11, p01, n01, c01]]:
-				# The realistic ground culls back faces, so it needs Godot's own front-face winding.
-				var order := [0, 3, 6] if real_ground else [0, 6, 3]
-				for k in order:
+				for k in [0, 6, 3]:
 					verts.append(tri[k]); norms.append(tri[k + 1]); colors.append(tri[k + 2])
-					var lat: float = tri[k].x - t.x_at(tri[k].z)
-					if water and absf(lat) < 3.0 and tri[k].y < t.h_at(tri[k].z) - 0.6:
-						lat = 40.0      # a stream's gully under the trail is field, not path
-					var b_share := 0.0
-					if coast and biome_map.segments.size() == 1:
-						b_share = _coast_sand(tri[k].x, tri[k].z, tri[k].y, t)
-					elif pair.x != pair.y:
-						b_share = _ground_b_share(tri[k].z, pair)
-					uvs.append(Vector2(lat, b_share))
+					uvs.append(Vector2(tri[k].x - t.x_at(tri[k].z), 0.0))
 	return {"verts": verts, "norms": norms, "colors": colors, "uvs": uvs}
 
 
@@ -1127,7 +1302,11 @@ func _finish_chunk(r: Dictionary) -> void:
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = g.verts
 		arrays[Mesh.ARRAY_NORMAL] = g.norms
-		arrays[Mesh.ARRAY_COLOR] = g.colors
+		if g.has("indices"):
+			arrays[Mesh.ARRAY_INDEX] = g.indices
+			arrays[Mesh.ARRAY_TEX_UV2] = g.wear
+		else:
+			arrays[Mesh.ARRAY_COLOR] = g.colors
 		arrays[Mesh.ARRAY_TEX_UV] = g.uvs
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -1236,16 +1415,34 @@ func _add_flora(root: Node3D, placed: Dictionary, _z0: float, fl: RealFlora) -> 
 		_picture_band(root, pictures[k][0], pictures[k][1], fl, k == 0)
 
 
+## Visibility ranges apply to a whole MultiMesh, but wind.gdshaderinc
+## fades each plant by distance to its own foot. Allow for both the group
+## origin and the centre of its transformed bounds, plus a metre for motion.
+## Compute on setup so we never have to read the GPU's MultiMesh bounds.
+static func _plant_pad(mesh: Mesh, xfs: Array[Transform3D], idx: Array, mid: Vector3) -> float:
+	var local := mesh.get_aabb()
+	var box := xfs[idx[0]] * local
+	for k in range(1, idx.size()):
+		box = box.merge(xfs[idx[k]] * local)
+	var centre := box.get_center()
+	var radius_sq := 0.0
+	for i in idx:
+		var foot := xfs[i].origin
+		radius_sq = maxf(radius_sq, maxf(centre.distance_squared_to(foot), mid.distance_squared_to(foot)))
+	return sqrt(radius_sq) + 1.0
+
+
 ## One plant variant's instances around `mid`. close: they can come within
 ## reach of the rider (a tree's close-up version is only made then; small
 ## plants only cast shadows then).
 func _flora_band(root: Node3D, mi: int, xfs: Array[Transform3D], tints: Array[Color], idx: Array, mid: Vector3, fl: RealFlora, close: bool, shade_reach := true) -> void:
 	if fl.mid_meshes.has(mi):
 		var pictured := fl.picture_mesh != null
-		var hand := RealFlora.detail_range + RealFlora.TREE_FADE * 0.5 + BAND_PAD
+		var pad := _plant_pad(fl.mid_meshes[mi], xfs, idx, mid)
+		var hand := RealFlora.detail_range + RealFlora.TREE_FADE * 0.5 + pad
 		var middle := _band_instance(fl.mid_meshes[mi], xfs, tints, idx, mid)
-		middle.visibility_range_begin = maxf(RealFlora.near_range() - RealFlora.NEAR_FADE * 0.5 - BAND_PAD, 0.0)
-		middle.visibility_range_end = hand if pictured else RealFlora.TREE_FAR + BAND_PAD
+		middle.visibility_range_begin = maxf(RealFlora.near_range() - RealFlora.NEAR_FADE * 0.5 - pad, 0.0)
+		middle.visibility_range_end = hand if pictured else RealFlora.TREE_FAR + pad
 		middle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		middle.add_to_group("veg_mid")
 		root.add_child(middle)
@@ -1255,12 +1452,12 @@ func _flora_band(root: Node3D, mi: int, xfs: Array[Transform3D], tints: Array[Co
 		if shade_reach:
 			var shade := _band_instance(fl.shade_meshes[mi], xfs, tints, idx, mid)
 			shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-			shade.visibility_range_end = (RealFlora.SHADE_RANGE + RealFlora.SHADE_FADE * 0.5 if pictured else 140.0) + BAND_PAD
+			shade.visibility_range_end = (RealFlora.SHADE_RANGE + RealFlora.SHADE_FADE * 0.5 if pictured else 140.0) + _plant_pad(fl.shade_meshes[mi], xfs, idx, mid)
 			shade.add_to_group("veg_shade")
 			root.add_child(shade)
 		if close:
 			var near := _band_instance(fl.meshes[mi], xfs, tints, idx, mid)
-			near.visibility_range_end = RealFlora.near_range() + RealFlora.NEAR_FADE * 0.5 + BAND_PAD
+			near.visibility_range_end = RealFlora.near_range() + RealFlora.NEAR_FADE * 0.5 + _plant_pad(fl.meshes[mi], xfs, idx, mid)
 			near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			near.add_to_group("veg_near")
 			root.add_child(near)
@@ -1275,8 +1472,9 @@ func _flora_band(root: Node3D, mi: int, xfs: Array[Transform3D], tints: Array[Co
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = shared[mesh]
 		mmi.position = mid
-		mmi.visibility_range_begin = maxf(float(v.begin) - BAND_PAD, 0.0)
-		mmi.visibility_range_end = float(v.end) + BAND_PAD
+		var pad := _plant_pad(mesh, xfs, idx, mid)
+		mmi.visibility_range_begin = maxf(float(v.begin) - pad, 0.0)
+		mmi.visibility_range_end = float(v.end) + pad
 		mmi.cast_shadow = int(v.cast)
 		if v.material != null:
 			mmi.material_override = v.material

@@ -29,6 +29,7 @@ varying vec3 v_right;
 varying vec3 v_face;
 varying vec3 v_up;
 varying vec3 v_wp;
+varying flat vec3 crown_light;
 varying float above;    // metres above the root
 
 void vertex() {
@@ -42,15 +43,18 @@ void vertex() {
 	// Orthographic projection: this is one of the sun's shadow maps.
 	bool shadow_pass = PROJECTION_MATRIX[3][3] > 0.5;
 	vec3 f = shadow_pass ? INV_VIEW_MATRIX[2].xyz : eye_pos - origin;
-	f.y = 0.0;
-	f = dot(f, f) > 1e-6 ? normalize(f) : vec3(0.0, 0.0, 1.0);
-	vec3 right = vec3(f.z, 0.0, -f.x);
+	// Turn around the actual trunk, so a leaning crown stays in place
+	// through both the eye and the shadow handovers.
+	vec3 up = normalize(MODEL_MATRIX[1].xyz);
+	f -= up * dot(f, up);
+	f = dot(f, f) > 1e-6 ? normalize(f) : normalize(MODEL_MATRIX[2].xyz);
+	vec3 right = cross(up, f);
 	// Which side of the tree is toward the viewer, in the tree's own frame.
 	float phi = atan(dot(MODEL_MATRIX[0].xyz, f), dot(MODEL_MATRIX[2].xyz, f));
 	float ff = fract(phi / TAU + 1.0) * frames;
 	frame0 = floor(ff);
 	frame_t = ff - frame0;
-	vec3 wpos = origin + right * (UV.x - 0.5) * sz.x * s + vec3(0.0, (1.0 - UV.y) * sz.y + sz.z, 0.0) * s;
+	vec3 wpos = origin + right * (UV.x - 0.5) * sz.x * s + up * ((1.0 - UV.y) * sz.y + sz.z) * s;
 	if (shadow_pass) {
 		// The caster faces the sun and the picture faces the eye, so they cross at
 		// the trunk, and half of every distant tree stood in its own shadow behind
@@ -68,8 +72,15 @@ void vertex() {
 	v_wp = wpos;
 	above = wpos.y - origin.y;
 	v_right = (VIEW_MATRIX * vec4(right, 0.0)).xyz;
-	v_up = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+	v_up = (VIEW_MATRIX * vec4(up, 0.0)).xyz;
 	v_face = (VIEW_MATRIX * vec4(f, 0.0)).xyz;
+	// In small atlas mips the leaf normals average toward the camera.
+	// Recover the sunward side of the crown in the card's own axes.
+	// Start only after the last detailed branches have faded out.
+	float start = lod_in + 0.5 * lod_in_fade;
+	float distant = smoothstep(start, start + 62.0, plant_d);
+	float backlit = smoothstep(0.18, 0.78, dot(-f, sun_dir));
+	crown_light = vec3(dot(right, sun_dir), dot(up, sun_dir), backlit * distant * shade_bounce.w);
 }
 
 void fragment() {
@@ -100,7 +111,16 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.5;
 	ROUGHNESS = mix(0.72, 0.32, rain_wet);
 	SPECULAR = 0.35;
-	BACKLIGHT = alb / mix(0.3, 1.0, shade) * translucency * leafy * mix(0.4, 1.0, shade);
+	// The light pass already applies albedo. Ease the second tint on
+	// exposed foliage, retaining the baked shade inside each crown.
+	vec3 leaf = alb / mix(0.3, 1.0, shade);
+	float reach = 1.0 - smoothstep(0.02, 0.64, UV.y - 1.1 * (UV.x - 0.5) * crown_light.x);
+	float exposed = smoothstep(0.08, 0.73, shade + 0.20 * dot(crown_light.xy, t.xy));
+	float through = crown_light.z * (0.24 + 0.76 * exposed);
+	// Pale blossom already passes plenty of light.
+	through *= 1.0 - smoothstep(0.32, 0.82, max(leaf.r, leaf.g));
+	vec3 outer = vec3(1.51, 1.38, 0.72) * (0.22 + 1.55 * reach);
+	BACKLIGHT = mix(leaf, outer, through) * translucency * leafy * mix(0.4, 1.0, shade);
 	// As the live tree's leaves (real_leaf): the same cover, by the same height above the root.
 	// (its trunk and limbs as the live tree's bark: under its own crown, darker at the foot)
 	Shade sh = shade_plant(v_wp, length(VERTEX), above, mix(0.4, 0.9, leafy), mix(0.4, 0.3, leafy), mix(1.2, 0.5, leafy));

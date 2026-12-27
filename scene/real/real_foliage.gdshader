@@ -27,7 +27,7 @@ void vertex() {
 	if (lod_gone(plant_d, gone)) {
 		VERTEX = vec3(0.0);
 	} else {
-		VERTEX += wind_offset(origin, UV2.x, UV2.y, TIME) * sway * sway_at(plant_d);
+		VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * sway * sway_at(plant_d);
 	}
 	ao = COLOR.a;
 	tint = INSTANCE_CUSTOM.a > 0.0 ? INSTANCE_CUSTOM.rgb : vec3(1.0);

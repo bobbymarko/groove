@@ -268,6 +268,10 @@ void march_clouds(vec3 W0, vec3 rd, float jit, out vec3 col, out float T, out fl
 				vec3 amb = mix(amb_bot, amb_top, sat(hf)) * mix(1.0, in_scat, 0.6);
 				float under = low * pow(1.0 - sat(hf), 2.0) * 2.2 * ph1 * exp(-od * 0.1);
 				vec3 S = sun_l * (beer * powder * in_scat + deep * mix(1.0, in_scat, 0.45) + under) + amb;
+				// Cool the dense underside and let thin sunlit rims keep their
+				// colour. The optical depth is already available from light_od.
+				float core = (1.0 - exp(-od * 0.45)) * (1.0 - sat(hf * 1.65));
+				S *= mix(vec3(1.0), vec3(0.66, 0.74, 0.88), core);
 				float a = 1.0 - exp(-sE * fine);
 				col += T * S * a;
 				dsum += T * a * t;

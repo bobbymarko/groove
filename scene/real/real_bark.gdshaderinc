@@ -11,6 +11,7 @@
 
 uniform float birch = 0.0;
 uniform float snow = 0.0;
+uniform float foot_moss = 0.0;     // biome moisture for standing trunks
 uniform float moss = 0.0;          // deadwood: moss in patches on what faces up (logs, stumps)
 uniform bool bark_tex = false;
 uniform sampler2D bark_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -38,7 +39,7 @@ void vertex() {
 		VERTEX = vec3(0.0);
 	} else {
 #ifndef STILL
-		VERTEX += wind_offset(origin, UV2.x, UV2.y, TIME) * sway_at(plant_d);
+		VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * sway_at(plant_d);
 #endif
 	}
 #endif
@@ -89,6 +90,15 @@ void fragment() {
 			tn.xy *= mix(0.45, 1.3, dark);
 		} else {
 			alb = a.rgb * (COLOR.rgb / bark_ref) * vec3(1.08, 1.0, 0.88) * mix(0.5, 1.12, h) * mix(0.55, 1.0, arm.r);
+			// Moss follows the grooves in the scan, climbing the shaded
+			// side of the base in patches. Leave the upper bark exposed.
+			if (foot_moss > 0.0 && UV2.x < 1.8 && moss == 0.0) {
+				float patch = vnoise(p * vec2(3.7, 1.9)) + 0.44 * (1.0 - h) + 0.15 * wn.z;
+				float mat = smoothstep(0.44, 0.86, patch + foot_moss * 0.4 - UV2.x * 0.48);
+				mat *= 1.0 - smoothstep(1.1, 1.8, UV2.x);
+				alb = mix(alb, vec3(0.085, 0.119, 0.035) * (0.33 + h) * arm.r, mat * 0.91);
+				rough = mix(rough, 0.94, mat);
+			}
 		}
 		tn.xy *= 1.0 - s * 0.8;
 	} else {

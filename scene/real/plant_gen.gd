@@ -175,13 +175,15 @@ static func tube(b: Builder, pts: PackedVector3Array, radii: PackedFloat32Array,
 			along += pts[i].distance_to(pts[i - 1])
 		var k := float(i) / float(count - 1)
 		var ao := clampf(ao_base + (1.0 - ao_base) * k, 0.0, 1.0)
+		# Both bark and solid wood in a leaf mesh read occlusion from alpha.
+		var ring_color := Color(col, col.a * ao)
 		for s in sides + 1:
 			var a := TAU * float(s) / float(sides)
 			var dir := nrm * cos(a) + bn * sin(a)
 			var p := pts[i] + dir * radii[i]
 			if cap_ground > 0.0 and i == 0:
 				p.y -= cap_ground
-			b.add(p, dir, col, Vector2(float(s) / float(sides) * radii[i] * TAU, along), Vector2(maxf(pts[i].y, 0.0), flutter))
+			b.add(p, dir, ring_color, Vector2(float(s) / float(sides) * radii[i] * TAU, along), Vector2(maxf(pts[i].y, 0.0), flutter))
 	for i in count - 1:
 		for s in sides:
 			var r0 := first + i * (sides + 1) + s
@@ -433,8 +435,10 @@ static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, need
 	tube(bark, trunk, radii, 7 if lod == 0 else 4, Color(0.24, 0.18, 0.14) if lod == 0 else Color(0.24, 0.18, 0.14) * FAR_WOOD, 0.45, 0.0, 0.2)
 	if lod > 0:
 		bark.mark_solid(first)
-	var y0 := H * rng.randf_range(0.1, 0.24)
-	var rmax := H * rng.randf_range(0.2, 0.26)
+	# Use the same outline at each LOD, from open-grown to tall forest firs.
+	var exposed := float(seed_value % 4) / 3.0
+	var y0 := H * rng.randf_range(0.11, 0.18) * lerpf(1.65, 0.72, exposed)
+	var rmax := H * rng.randf_range(0.2, 0.26) * lerpf(0.83, 1.08, exposed)
 	var y := y0
 	var spin := 0.0
 	var w := 0
@@ -452,7 +456,7 @@ static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, need
 			var ang := spin + TAU * float(j) / float(count) + wr.randf_range(-0.4, 0.4)
 			var yb := minf(y + wr.randf_range(-0.45, 0.45) * gap, H - 0.8)
 			var dir := Vector3(cos(ang), 0.0, sin(ang))
-			var L := reach * wr.randf_range(0.62, 1.15) + 0.35
+			var L := reach * wr.randf_range(0.62, 1.15) * (1.0 + 0.16 * exposed * cos(ang)) + 0.35
 			if wr.randf() < 0.14:
 				L *= 1.25          # the odd long bough breaks the cone's outline
 			var axis := Vector3(0.0, yb, 0.0) + lean * (yb / H) * (yb / H)
@@ -835,19 +839,36 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 	var rng := t.rng
 	var H := rng.randf_range(7.0, 11.0) * (1.25 if birch else 1.0)
 	t.H = H
-	var fork := H * rng.randf_range(0.3, 0.42) * (1.08 if birch else 1.0)
+	# Four profiles share the existing atlas. Low forks grow out into open
+	# light, high forks reach up with a narrower, more sheltered crown.
+	var spread := float(seed_value % 4) / 3.0
+	var fork := H * rng.randf_range(0.31, 0.39) * (1.08 if birch else lerpf(1.24, 0.75, spread))
 	var r0 := H * (0.018 if birch else 0.03)
-	var lean := Vector3(rng.randf_range(-0.3, 0.3), 0.0, rng.randf_range(-0.3, 0.3))
+	var lean := Vector3(rng.randf_range(-0.85, 0.85), 0.0, rng.randf_range(-0.85, 0.85))
 	var pts := PackedVector3Array()
 	var radii := PackedFloat32Array()
 	for i in 6:
 		var k := float(i) / 5.0
-		pts.append(Vector3(0.0, fork * k, 0.0) + lean * k * k * 0.5)
+		# Bow between root and fork without moving either attachment.
+		var bow := Vector3(lean.z, 0.0, -lean.x) * (0.09 if birch else 0.22)
+		pts.append(Vector3(0.0, fork * k, 0.0) + lean * k * k * 0.5 + bow * sin(PI * k))
 		radii.append(r0 * (1.0 - 0.25 * k) * (1.0 + 0.5 * maxf(0.0, 0.15 - k) / 0.15))
 	var first := t.wood.v.size()
 	tube(t.wood, pts, radii, 8 if lod == 0 else 5, t.bark_col, 0.4, 0.0, 0.2)
 	if lod > 0:
 		t.wood.mark_solid(first)
+	# Broken lower limb. Keep it in both close meshes, with no change
+	# to the random stream shared with the crown and its shadow.
+	if not birch and lod < 2 and seed_value % 3 != 0:
+		var socket := pts[3 + seed_value % 2]
+		var spur := Vector3(cos(seed_value), 0.53, sin(seed_value)) * r0
+		var joint := socket + spur * 1.22
+		var tip := joint + spur * 0.73 + Vector3.UP * r0 * 0.45
+		first = t.wood.v.size()
+		tube(t.wood, PackedVector3Array([socket, joint, tip, tip + Vector3.UP * 0.045]),
+				PackedFloat32Array([r0 * 0.54, r0 * 0.31, r0 * 0.22, r0 * 0.015]), 5, t.bark_col, 0.4, 0.0)
+		if lod > 0:
+			t.wood.mark_solid(first)
 	t.crown_c = Vector3(0.0, fork + (H - fork) * 0.5, 0.0) + lean * 0.5
 	var limbs := rng.randi_range(2, 3) if birch else rng.randi_range(3, 4)
 	var spin := rng.randf() * TAU
@@ -864,7 +885,8 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 			top.append(top[i] + dir * rise * 0.25)
 			top_r.append(radii[5] * (1.0 - 0.17 * float(i + 1)))
 		first = t.wood.v.size()
-		tube(t.wood, top, top_r, 7 if lod == 0 else 4, t.bark_col, 0.5, 0.1, 0.0)
+		# Overlap the two differently angled rings so sky cannot show through.
+		tube(t.wood, top, top_r, 7 if lod == 0 else 4, t.bark_col, 0.5, 0.1, r0 * 0.85)
 		if lod > 0:
 			t.wood.mark_solid(first)
 		var n := rng.randi_range(6, 7)
@@ -874,6 +896,7 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 			var o := top[int(f)].lerp(top[int(f) + 1], f - floorf(f))
 			var a := spin + 2.4 * float(i) + rng.randf_range(-0.35, 0.35)
 			var out := lerpf(1.35, 0.25, u) * rng.randf_range(0.85, 1.15)
+			out *= lerpf(0.72, 1.35, spread) * (1.0 + 0.27 * cos(a - spin))
 			_branch(t, o, Vector3(cos(a) * out, 1.0, sin(a) * out).normalized(), (H - fork) * lerpf(0.52, 0.32, u) * rng.randf_range(0.88, 1.12),
 					top_r[int(f)] * lerpf(0.62, 0.75, u), 3)
 		return _mesh(t.wood if lod == 0 else null, t.leaf, bark_mat, leaf_mat)
@@ -930,7 +953,11 @@ static func _branch(t: Crown, start: Vector3, dir: Vector3, L: float, r: float, 
 	if depth >= (0 if t.lod == 0 and not t.bare and not t.birch else (1 if t.lod == 0 or (t.lod == 1 and t.bare) else 2)):
 		var sides: int = [3, 3, 4, 6][depth] if t.lod == 0 else maxi(depth + 1, 3)
 		var first := t.wood.v.size()
-		tube(t.wood, pts, radii, sides, t.bark_col, 0.5, 0.15 * float(3 - depth), 0.0)
+		if depth == 0:
+			# Inside each spray a single taper joins the same endpoints.
+			tube(t.wood, PackedVector3Array([pts[0], p]), PackedFloat32Array([r, radii[-1]]), sides, t.bark_col, 0.5, 0.45)
+		else:
+			tube(t.wood, pts, radii, sides, t.bark_col, 0.5, 0.15 * float(3 - depth))
 		if t.lod > 0:
 			t.wood.mark_solid(first)
 	if depth <= 2:
@@ -979,10 +1006,18 @@ static func _leaf_cards(t: Crown, twig: PackedVector3Array, depth: int) -> void:
 		if t.birch and not hangs:
 			cell = LEAF_SMALL
 		t.count += 1
-		# The middle version keeps every other card, a little larger (much larger
-		# and its leaves visibly grow as the tree hands over); the shadow caster one in nine.
+		# Keep the silhouette and thin overlapping sprays inside a dense
+		# crown. Draw the same random values first so limbs, leaf tips and
+		# shadow casters still line up across the different meshes.
 		if t.lod > 0 and t.count % (2 if t.lod == 1 else 9) != 0:
 			continue
+		if not t.bare and not t.birch and t.lod < 2:
+			var inner := t.H * 0.32
+			if p.distance_squared_to(t.crown_c) < inner * inner:
+				# Keep two out of three inner sprays. Every ninth card
+				# still contributes to the shadow and the close crown.
+				if t.count % 3 == 1:
+					continue
 		if t.lod > 0:
 			s *= 1.4 if t.lod == 1 else 1.5
 			col = col.darkened(FAR_LEAVES)
@@ -1347,6 +1382,66 @@ static func fallen_log(seed_value: int, bark_mat: Material, bark_col: Color, lod
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b.arrays())
 	m.surface_set_material(0, bark_mat)
+	return m
+
+
+## Short flares emerge from the trunk and taper back into the soil.
+## Local up follows the bank normal when these are planted.
+static func roots(mat: Material, col: Color) -> ArrayMesh:
+	var b := Builder.new()
+	for i in 6:
+		var along := Vector3.RIGHT.rotated(Vector3.UP, float(i) * 2.4 + 0.18 * cos(float(i) * 2.0))
+		var bend := along.cross(Vector3.UP) * (0.17 * sin(i * 4.3))
+		var reach := 0.85 + 0.33 * cos(i * 3.6)
+		var knee := along * 0.37 + Vector3.UP * (0.092 + 0.038 * sin(i * 4.3))
+		var end := along * reach + Vector3.DOWN * 0.22
+		var pts := PackedVector3Array([Vector3.UP * 0.29, knee, along * reach * 0.73 + bend, end])
+		tube(b, pts, PackedFloat32Array([0.15, 0.115, 0.065, 0.02]), 5, col, 0.53, 0.0)
+		if i % 2 == 0:
+			var toe := (along * reach - bend).rotated(Vector3.UP, 0.37)
+			tube(b, PackedVector3Array([knee, toe * 0.76 + Vector3.UP * 0.03, toe + Vector3.DOWN * 0.14]), PackedFloat32Array([0.079, 0.053, 0.012]), 4, col, 0.46, 0.0)
+	return _mesh(b, null, mat, null)
+
+
+## A root exposed by erosion on the lip of the trail. X measures distance
+## from the wheel line. Bury both ends and fork on the slope into the rut.
+static func bank_root(mat: Material, col: Color) -> ArrayMesh:
+	var b := Builder.new()
+	var stem := PackedVector3Array()
+	for p: Vector3 in [Vector3(1.31, -0.12, -0.21), Vector3(1.05, -0.025, -0.19),
+			Vector3(0.86, 0.009, -0.06), Vector3(0.72, 0.027, -0.09),
+			Vector3(0.57, 0.008, 0.01), Vector3(0.43, -0.055, 0.14)]:
+		stem.append(p + Vector3.UP * TerrainStreamer._groove(p.x))
+	tube(b, stem, PackedFloat32Array([0.077, 0.066, 0.056, 0.045, 0.031, 0.009]), 6, col, 0.53, 0.0)
+	var fork := PackedVector3Array([stem[2], Vector3(0.77, 0.021, 0.12),
+			Vector3(0.63, TerrainStreamer._groove(0.63) + 0.015, 0.18),
+			Vector3(0.52, TerrainStreamer._groove(0.52) - 0.052, 0.34)])
+	tube(b, fork, PackedFloat32Array([0.037, 0.033, 0.022, 0.008]), 5, col, 0.46, 0.0)
+	return _mesh(b, null, mat, null)
+
+
+## One small mesh per pocket of flowers or shedding crown. Both halves
+## hinge on the local Z axis. The vertex shader moves each pair together.
+static func airborne(mat: Material, butterfly: bool) -> ArrayMesh:
+	var b := Builder.new()
+	for i in (1 if butterfly else 4):
+		var tone := Color(0.97, 0.85, 0.41) if butterfly else Color(0.81, 0.19 + 0.1 * i, 0.035)
+		var shape := [Vector2(0, -0.021), Vector2(0.025, -0.029), Vector2(0.039, -0.022),
+				Vector2(0.029, -0.005), Vector2(0.051, 0.025), Vector2(0.043, 0.036),
+				Vector2(0.019, 0.03), Vector2(0, 0.018)] if butterfly else [
+				Vector2(0, -0.061), Vector2(0.034, -0.025), Vector2(0.038, 0.004),
+				Vector2(0.021, 0.039), Vector2(0, 0.071)]
+		for side: float in [-1.0, 1.0]:
+			var phase := Vector2(i * 0.25, side)
+			var centre := b.add(Vector3.ZERO, Vector3.UP, tone.darkened(0.43), Vector2.ZERO, phase)
+			for j in shape.size():
+				var p: Vector2 = shape[j]
+				var tip := tone.darkened(0.76) if butterfly and p.x > 0.035 else tone
+				var v := b.add(Vector3(p.x * side, 0, p.y), Vector3.UP, tip, Vector2.ZERO, phase)
+				if j > 0:
+					b.tri_facing(centre, v - 1, v, Vector3.UP)
+	var m := _mesh(b, null, mat, null)
+	m.custom_aabb = AABB(Vector3(-2.0, -0.2, -2.0), Vector3(5.5, 5.9, 4.5))
 	return m
 
 
