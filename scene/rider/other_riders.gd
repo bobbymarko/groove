@@ -86,7 +86,7 @@ func update(delta: float, distance: float) -> void:
 		s.tag.visible = near
 		if near:
 			gap += _bunch.shift(int(id))
-			_place(r, track, distance + gap, _bunch.aside(int(id)))
+			_place(r, track, distance + gap, _bunch.aside(int(id)) - track.aside)      # lanes count to the left, steering to the right
 			if absf(gap) < PEDAL:
 				r.animate(track.cadence if track.riding else 0.0, track.speed, delta)
 			_place_tag(s, r, gap)

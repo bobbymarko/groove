@@ -71,6 +71,53 @@ func test_track_stops_when_news_stops() -> void:
 	assert_true(t.distance < 50.0 + 10.0 * RiderTrack.CARRY + 0.5 and t.speed < 0.1)
 
 
+## What a mod that steers sends (groove-modloader, control_share.gd).
+func _steered(distance: float, aside: float) -> float:
+	var code := 128 + clampi(roundi(aside / 1.2 * 100.0), -100, 100)
+	return (floorf(distance * 256.0) + float(0x2B5D << 8 | code) / 4194304.0) / 256.0
+
+
+func test_steering_is_read_from_the_distance() -> void:
+	var worst := 0.0
+	for i in 2000:
+		var d := i * 47.123 + 0.77
+		var want := (i % 201 - 100) / 100.0 * 1.2
+		var s := GroupProtocol.read_state(GroupProtocol.state(i, _steered(d, want), 8.0, 90.0, true))
+		var got := GroupProtocol.aside_in(s.distance)
+		if is_nan(got) or absf(s.distance - d) > 0.005:
+			worst = INF
+		worst = maxf(worst, absf(got - want))
+	assert_true(worst < 0.007, "off by %.3f m" % worst)
+	var odd := 0
+	for i in 20000:
+		if not is_nan(GroupProtocol.aside_in(i * 3.3371234567 + 1.0 / (i + 3.0))):
+			odd += 1
+	assert_true(odd < 20, "%d of 20000 plain distances look steered" % odd)
+	assert_true(is_nan(GroupProtocol.aside_in(0.0)), "standing at the start")
+
+
+func test_a_steering_rider_moves_across_smoothly() -> void:
+	var t := RiderTrack.new()
+	var widest := 0.0
+	var jump := 0.0
+	for i in 360:
+		var now := i / 60.0
+		if i % 12 == 0:
+			t.update({"time": now, "distance": _steered(100.0 + 8.0 * now, 1.0 if now > 1.0 and now < 4.0 else 0.0), "speed": 8.0, "cadence": 85.0, "riding": true}, now)
+		var before := t.aside
+		t.step(now, 1.0 / 60.0)
+		jump = maxf(jump, absf(t.aside - before))
+		widest = maxf(widest, t.aside)
+		assert_true(is_nan(GroupProtocol.aside_in(t._last.distance)), "a mod would move them twice")
+	assert_true(absf(widest - 1.0) < 0.02, "steers 1 m: %.2f" % widest)
+	assert_true(jump < 0.12, "jumps %.2f m" % jump)
+	assert_true(absf(t.aside) < 0.02, "and comes back")
+	t.update({"time": 7.0, "distance": 160.0, "speed": 8.0, "cadence": 85.0, "riding": true}, 7.0)
+	for i in 60:
+		t.step(7.0 + i / 60.0, 1.0 / 60.0)
+	assert_true(absf(t.aside) < 0.01, "someone who stops steering is back in their lane")
+
+
 func _until(nodes: Array, done: Callable) -> bool:
 	for i in 300:
 		for n in nodes:
