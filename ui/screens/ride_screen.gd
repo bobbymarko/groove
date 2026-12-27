@@ -192,7 +192,8 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	_controls_idle += delta
 	if _scene.others:
-		Group.report(_scene.distance, _scene.physics.speed if _scene.riding else 0.0, float(_cadence), _scene.riding)
+		# Paused, our legs are still here, so they are for the others too, pedalling or not.
+		Group.report(_scene.distance, _scene.physics.speed if _scene.riding else 0.0, 0.0 if _scene.paused else float(_cadence), _scene.riding)
 	if _map:
 		_map.set_at(clampf(_scene.distance - _scene.route_start, 0.0, App.route.length))
 	var show := _controls_idle < CONTROLS_HIDE_AFTER or _runner.state != WorkoutRunner.State.RUNNING or _tuning.visible or _side.is_open()

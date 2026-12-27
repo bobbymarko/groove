@@ -16,7 +16,7 @@ func _initialize() -> void:
 	var files := Array(dir.get_files())
 	files.sort()
 	var later: Array = files.filter(func(f: String) -> bool:
-		return f.ends_with(".gd") and FileAccess.get_file_as_string("res://tests/unit/" + f).contains("\nconst IN_TREE := true"))
+		return f.begins_with("test_") and f.ends_with(".gd") and FileAccess.get_file_as_string("res://tests/unit/" + f).contains("\nconst IN_TREE := true"))
 	files = files.filter(func(f: String) -> bool: return not f in later) + later
 	for f in files:
 		if not (f.begins_with("test_") and f.ends_with(".gd")):
