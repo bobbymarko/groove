@@ -73,13 +73,11 @@ float vnoise(vec2 p) {
 // it does not snake). `flutter` (0 wood .. 1 the tip of a spray): boughs bob
 // and leaves shiver, small and quick. Nothing drifts in slow circles: that
 // reads as weed under water.
-const vec2 WIND_DIR = vec2(0.94, 0.33);
+#include "res://scene/real/gust.gdshaderinc"
 
-float wind_gust(vec2 at, float t) {
-	return 0.6 * vnoise(at * 0.013 - t * WIND_DIR * 0.035) + 0.4 * vnoise(at * 0.05 - t * WIND_DIR * 0.2);
-}
-
-vec3 wind_offset(vec3 origin, float h, float flutter, float t) {
+// Plant instances have individual yaw and scale. Convert the world
+// displacement to model space so rotated neighbours lean together.
+vec3 wind_offset(mat3 world_to_local, vec3 origin, float h, float flutter, float t) {
 	float ph = dot(origin.xz, vec2(0.31, 0.17));
 	float gust = wind_gust(origin.xz, t);
 	float a = 0.0035 * pow(max(h, 0.0), 1.25) * wind_strength;
@@ -91,6 +89,6 @@ vec3 wind_offset(vec3 origin, float h, float flutter, float t) {
 	float bob = sin(t * 2.6 + h * 1.9 + ph * 5.0);
 	off += live * 0.016 * vec3(WIND_DIR.x * bob, 0.7 * sin(t * 3.3 + h * 2.3 + ph * 3.0), WIND_DIR.y * bob);
 	off += live * 0.005 * vec3(sin(t * 9.0 + h * 7.0 + ph * 11.0), sin(t * 11.0 + h * 5.0 + ph * 7.0), cos(t * 8.0 + h * 6.0 + ph * 9.0));
-	return off;
+	return world_to_local * off;
 }
 

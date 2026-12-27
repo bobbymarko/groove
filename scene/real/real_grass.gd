@@ -2,7 +2,7 @@ class_name RealGrass
 extends Node3D
 ## The realistic look's meadow. Instead of baking grass into every terrain
 ## chunk, three rings of tufts follow the eye: fine blades within a few metres,
-## coarser ones to ~30 m, the coarsest to ~56 m. Each ring is a square block of
+## coarser ones to ~20 m, the coarsest to ~56 m. Each ring is a square block of
 ## small tiles that all share one MultiMesh (a grid of tuft slots) and step
 ## along with the eye a tile at a time; only the tiles its ring actually
 ## reaches are shown. The shader makes every tuft from its slot's place in the
@@ -28,7 +28,7 @@ const BLADES := 5                  ## blades every ring's tuft has
 ## Nearer rings add more (RealQuality's `blades`): the ones past BLADES narrow away
 ## before the ring that draws them ends (VERTEX.y says which), so the near meadow
 ## is thick with fine blades and nothing is swapped on the way.
-## The far ring (24-56 m) draws each tuft as an upright card showing a stretch
+## The far ring (20-56 m) draws each tuft as an upright card showing a stretch
 ## of many fine blades (assets/textures/grass_card.png, tools/bake_grass_card.gd):
 ## past about 30 m a blade is under a pixel, so a few broad blades a tuft read
 ## as separate spiky clumps where the near meadow is a continuous field; the
@@ -39,8 +39,8 @@ const CARD_WIDTH := 1.5            ## metres (the far ring's tufts are a metre a
 const CARD_BAND := 3.0
 const CARD_TEX := "res://assets/textures/grass_card.png"
 const RINGS := [
-	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 3, "width": 0.0068, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
-	{"tile": 10.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.0155, "radius": 0.42, "out": 24.0, "fade": 13.0, "flower": 1.3},
+	{"tile": 4.0, "side": 6, "pitch": 0.25, "rows": 2, "width": 0.0076, "radius": 0.16, "out": 9.0, "fade": 6.0, "flower": 0.8},
+	{"tile": 8.0, "side": 8, "pitch": 0.5, "rows": 2, "width": 0.019, "radius": 0.42, "out": 20.0, "fade": 9.0, "flower": 1.3},
 	{"tile": 20.0, "side": 8, "pitch": 1.0, "rows": 1, "width": 0.06, "radius": 0.6, "out": 56.0, "fade": 8.0, "flower": 0.0},
 ]
 
@@ -159,7 +159,20 @@ func _init(t: TerrainStreamer, noise: Texture2D, biomes: Array[String]) -> void:
 			mat.set_shader_parameter("card_tex", load(CARD_TEX))
 			mat.set_shader_parameter("card_width", CARD_WIDTH)
 		_materials.append(mat)
-		var mm := _slots(float(ring.tile), float(ring.pitch), _card(mat) if card else _tuft(ring, mat, r == 0, int(ring.blades), int((_rings[mini(1, _rings.size() - 1)] as Dictionary).blades)))
+		var tile := float(ring.tile)
+		var pitch := float(ring.pitch)
+		var has_flowers := counts.count(0.0) != counts.size()
+		var middle := int((_rings[mini(1, _rings.size() - 1)] as Dictionary).blades)
+		# A close flower costs 23 vertices. Submit one candidate per four
+		# slots where the tile fits whole groups, sharing the middle root.
+		var sparse := r == 0 and has_flowers and _rings.size() > 1 and roundi(tile / pitch) % 2 == 0
+		var heads: MultiMesh
+		if sparse:
+			heads = _slots(tile, 2.0 * pitch, _tuft(ring, mat, true, 0))
+			mat.set_shader_parameter("sparse_flowers", true)
+		if sparse or not has_flowers:
+			ring["flower"] = 0.0
+		var mm := _slots(tile, pitch, _card(mat) if card else _tuft(ring, mat, r == 0, int(ring.blades), middle))
 		var ring_tiles: Array[MultiMeshInstance3D] = []
 		for i in int(ring.side) * int(ring.side):
 			var mmi := MultiMeshInstance3D.new()
@@ -170,6 +183,13 @@ func _init(t: TerrainStreamer, noise: Texture2D, biomes: Array[String]) -> void:
 			mmi.add_to_group("grass")
 			mmi.add_to_group("grass_ring%d" % _tiles.size())
 			add_child(mmi)
+			if heads:
+				var blooms := MultiMeshInstance3D.new()
+				blooms.multimesh = heads
+				blooms.custom_aabb = mmi.custom_aabb
+				blooms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				blooms.add_to_group("grass")
+				mmi.add_child(blooms)
 			ring_tiles.append(mmi)
 		_tiles.append(ring_tiles)
 		_cells.append(Vector2i(1 << 30, 0))
@@ -191,7 +211,6 @@ static func _tuft(ring: Dictionary, mat: Material, fine: bool, blades := BLADES,
 	var uv2s := PackedVector2Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
-	var rows := int(ring.rows)
 	var extra := RandomNumberGenerator.new()     # the added blades: the shared ones and the flower keep their own numbers
 	extra.seed = 911
 	var shared := rng
@@ -203,9 +222,17 @@ static func _tuft(ring: Dictionary, mat: Material, fine: bool, blades := BLADES,
 		var lean := a + rng.randf_range(-0.7, 0.7)
 		var tall := rng.randf_range(0.55, 1.15)
 		var c := Color(rng.randf_range(0.15, 0.75), rng.randf_range(0.7, 1.2), 0.0, rng.randf())
+		# A short or straight blade needs no intermediate bend. The seed is
+		# shared across rings, so its silhouette survives the handover.
+		var rows := int(ring.rows)
+		if tall * c.r < 0.39 and rows > 1:
+			rows = 1
+			c.g = minf(c.g * 1.22, 1.45)
 		var first := verts.size()
 		for r in rows:
-			var k := float(r) / float(rows) * (0.9 if rows > 1 else 1.0)
+			# Keep the bend high on the stalk so tall tips can arch
+			# back down. The same curve is used on both blade rings.
+			var k := float(r) / float(rows) * 1.12
 			for s: float in [-1.0, 1.0]:
 				verts.append(foot)
 				uvs.append(Vector2(s, k))
@@ -232,7 +259,7 @@ static func _tuft(ring: Dictionary, mat: Material, fine: bool, blades := BLADES,
 			uv2s.append(Vector2(0.0, 1.12))
 			cols.append(Color(0.0, 0.3, 0.5, 0.5))
 		idx.append_array(PackedInt32Array([first, first + 2, first + 1]))
-		# (every tuft carries the head, flowering or not)
+		# Only selected heads stand in the shader.
 		if fine:
 			for k in 5:
 				var a := TAU * float(k) / 5.0
@@ -328,6 +355,8 @@ func _place_tiles(eye: Vector3) -> void:
 				# jumped, or TAA reads the jump as motion and the near meadow
 				# flashes for a frame at every step (one ring-0 tile, 4 m).
 				RenderingServer.instance_teleport(mmi.get_instance())
+				for blooms: MultiMeshInstance3D in mmi.get_children():
+					RenderingServer.instance_teleport(blooms.get_instance())
 		var inner := float(_rings[r - 1].out) if r > 0 else 0.0
 		var outer := float(ring.out)
 		if _rings.size() == 3:              # blades and cards overlap round the middle ring's end

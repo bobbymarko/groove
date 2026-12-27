@@ -3,6 +3,12 @@
 // ground round them, and beyond the meadow's last ring the ground carries the
 // meadow's own colour: no edge where the grass ends.
 
+// Both the gravel and the grass follow the same slow changes in verge width.
+// The finer spill noise breaks up the boundary inside this band.
+float trail_edge(float half_width, float n2, float n3) {
+	return half_width + (n3 - 0.5) * 0.32 + (smoothstep(0.2, 0.8, n2) - 0.5) * 0.34;
+}
+
 // Large-scale tint over the field (lush and dry patches, lighter and darker
 // stretches): n1 is the ground noise at p * 0.011, n2 at p * 0.07 + 0.3.
 vec3 ground_macro(int look, float n1, float n2) {
@@ -30,7 +36,15 @@ float meadow_share(float dist, float amount, float end, vec2 thin) {
 // blades (real_grass) and the ground under and beyond them take the same tint,
 // so the patches carry on where the blades end. Averages to about 1.
 vec3 meadow_patch(float np) {
-	return mix(vec3(0.86, 1.0, 0.94), vec3(1.16, 1.03, 0.74), smoothstep(0.32, 0.68, np));
+	return mix(vec3(0.71, 0.9, 0.98), vec3(1.19, 1.04, 0.72), smoothstep(0.32, 0.68, np));
+}
+
+// Sunlit gaps retain grass. Leaf litter gathers around the trunks and
+// breaks into islands at the edge of a stand. Use the same noise on blades.
+float woodland_floor(vec2 cover, float n2, float n3) {
+	float shade = 1.0 - exp(-cover.x);
+	return smoothstep(0.32, 0.81, shade + 0.48 * min(cover.y, 1.0)
+			+ 0.42 * (n3 - 0.5) + 0.27 * (n2 - 0.5));
 }
 
 // The meadow seen from afar: its blades' colour, a little darker for the

@@ -4,10 +4,15 @@ render_mode unshaded, blend_disabled;
 // steadies leaves and grass also softens them; this gives their edges back,
 // most where the picture is flat and least where contrast is already high, and
 // never past the brightest or darkest neighbour, so nothing gets a halo.
-uniform float strength = 0.55;
+uniform float render_scale = 0.67;
 
 void fragment() {
-	vec2 px = TEXTURE_PIXEL_SIZE * 1.25;     // (the picture was brought up from a smaller one: its finest detail is wider than a pixel)
+	// A source texel spans more display pixels as the scaler backs off.
+	// Keep the neighbourhood close to one source texel, still clamped to
+	// local contrast so branch silhouettes cannot acquire bright halos.
+	float soft = 1.0 - smoothstep(0.40, 0.68, render_scale);
+	float strength = mix(0.55, 0.68, soft);
+	vec2 px = TEXTURE_PIXEL_SIZE * mix(1.25, 1.95, soft);
 	vec3 c = texture(TEXTURE, UV).rgb;
 	vec3 n = texture(TEXTURE, UV - vec2(0.0, px.y)).rgb;
 	vec3 s = texture(TEXTURE, UV + vec2(0.0, px.y)).rgb;

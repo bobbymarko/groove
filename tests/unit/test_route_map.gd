@@ -118,3 +118,27 @@ func test_a_road_ridden_twice_is_one_road() -> void:
 	assert_true(t.grade_at(t.start + 300.0) > 1.0)
 	assert_true(t.grade_at(t.start + L - 300.0) < -1.0)              # downhill home
 	terrain.free()
+
+
+func test_ribbon_normals_and_field_follow_the_trail() -> void:
+	var geo := Geo.for_route(route)
+	var dem := RouteDem.new()
+	dem.geo = geo
+	var t := RouteTrail.new(route, geo)
+	var terrain := MapTerrain.new(t, dem)
+	terrain.biome_map = BiomeMap.single("summer")
+	var p := t.position_at(t.start + 500.0)
+	var west := terrain.grass_at(p.x - 0.5, p.z)
+	var east := terrain.grass_at(p.x + 0.5, p.z)
+	assert_true(west.y * east.y < 0.0)
+	assert_near((west.y + east.y) * 0.5, 0.0, 0.01)
+	var ribbon := terrain._build_ribbon(Vector2(p.x, p.z))
+	assert_eq(ribbon.wear.size(), ribbon.verts.size())
+	assert_eq(ribbon.norms.size(), ribbon.verts.size())
+	var tilted := false
+	for normal: Vector3 in ribbon.norms:
+		if normal.y > 0.1 and normal.y < 0.99:
+			tilted = true
+			break
+	assert_true(tilted, "the banks have sloping normals")
+	terrain.free()

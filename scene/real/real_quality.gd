@@ -50,10 +50,10 @@ const TABLE := {
 	"high": {
 		"scale_max": 0.77, "scale_max_pc": 1.0, "range_mult": 1.0, "forest_density": 1.0, "forest_reach": 1.0,
 		"grass_pitch": 1.0, "grass_reach": 1.0, "grass_rings": 3,
-		"blades": [15, 11, 5], "blade_width": 1.0,
+		"blades": [10, 6, 5], "blade_width": 1.15,
 		"under_density": 1.0, "under_reach": 1.0,
-		"shadow_splits": 4, "shadow_dist": 140.0, "shadow_atlas": 4096,
-		"split_1": 0.06, "split_2": 0.18, "split_3": 0.45,
+		"shadow_splits": 4, "shadow_dist": 120.0, "shadow_atlas": 4096,
+		"split_1": 0.07, "split_2": 0.21, "split_3": 0.525,
 		"ssao": true, "vfog": true, "ssr": true, "cloud_steps": 64,
 	},
 }
@@ -135,14 +135,61 @@ static func grass_rings(base: Array) -> Array:
 	return out
 
 
+## Wall clock history for Metal, where the GPU timer is unavailable. Godot
+## can smooth delta, hiding individual misses. Require a full window after
+## reallocating buffers. A locked 60 Hz screen has no early frames, so small
+## fluctuations around the refresh interval alone must not drive scale down.
+class FrameWindow:
+	const COUNT := 120
+	var _history := PackedFloat64Array()
+	var _next := 0
+	var _late := 0
+	var _early := 0
+	var _tight := 0
+
+	func reset() -> void:
+		_history.clear()
+		_next = 0
+		_late = 0
+		_early = 0
+		_tight = 0
+
+	func _count(ms: float, change: int) -> void:
+		if ms > 16.8:
+			_late += change
+		if ms < 16.0:
+			_early += change
+		if ms > 15.0:
+			_tight += change
+
+	func sample(ms: float) -> void:
+		if _history.size() == COUNT:
+			_count(_history[_next], -1)
+		else:
+			_history.append(0.0)
+		_history[_next] = ms
+		_count(ms, 1)
+		_next = (_next + 1) % COUNT
+
+	# On a fast display, occasional slow frames can be hidden by a
+	# good mean. A typical step adds about 10% to frame time, so
+	# frames already over 15 ms are at risk. Allow isolated hitches.
+	func has_headroom() -> bool:
+		return _history.size() < COUNT or (_late < 2 and _tight < 3)
+
+	func overloaded(avg_ms: float) -> bool:
+		return _history.size() == COUNT and _late >= 5 and ((_early >= 12 and avg_ms > 13.5) or avg_ms > 16.95)
+
+
 ## A fresh governor state (a Dictionary, so the rule below stays a pure function of it).
 ## scale: current render scale; since_change: seconds since the last change;
 ## calm: seconds the frame rate has been holding; fast: seconds under UP_MS;
 ## wait: calm seconds the next probe needs; probing: a probe step is on trial;
-## probe_t: seconds since the probe.
+## probe_t: seconds since the probe. raised tracks any step up, including
+## those on fast displays. retry delays another attempt at a failed scale.
 static func new_state(scale: float) -> Dictionary:
 	return {"scale": scale, "since_change": 0.0, "calm": 0.0, "fast": 0.0,
-			"wait": PROBE_WAIT, "probing": false, "probe_t": 0.0}
+			"wait": PROBE_WAIT, "probing": false, "probe_t": 0.0, "raised": false, "retry": 0.0, "retry_scale": 0.0}
 
 
 ## The governor's rule, pure: `st` (see new_state) advanced by `dt` seconds with
@@ -152,7 +199,7 @@ static func new_state(scale: float) -> Dictionary:
 ## probe step after `wait` calm seconds, undone (and `wait` doubled) if the
 ## frame time goes over budget within PROBE_WINDOW. Never within MIN_GAP of the
 ## last change; always inside [SCALE_MIN, ceiling] (a tier change clamps at once).
-static func govern(st: Dictionary, avg_ms: float, dt: float, ceiling: float) -> Dictionary:
+static func govern(st: Dictionary, avg_ms: float, dt: float, ceiling: float, overloaded := false, headroom := true) -> Dictionary:
 	var o := st.duplicate()
 	var scale := float(o.scale)
 	var top := maxf(ceiling, SCALE_MIN)
@@ -160,8 +207,12 @@ static func govern(st: Dictionary, avg_ms: float, dt: float, ceiling: float) -> 
 	if not is_equal_approx(clamped, scale):
 		return _changed(o, clamped, false)
 	o.since_change = float(o.since_change) + dt
-	o.fast = float(o.fast) + dt if avg_ms < UP_MS else 0.0
-	if avg_ms <= PINNED_MS:
+	o.retry = maxf(0.0, float(o.retry) - dt)
+	o.fast = float(o.fast) + dt if headroom and avg_ms < UP_MS else 0.0
+	if overloaded:
+		o.calm = 0.0
+		o.fast = 0.0
+	elif avg_ms <= PINNED_MS:
 		o.calm = float(o.calm) + dt
 	elif avg_ms > DOWN_MS:
 		o.calm = 0.0
@@ -169,8 +220,13 @@ static func govern(st: Dictionary, avg_ms: float, dt: float, ceiling: float) -> 
 		o.probe_t = float(o.probe_t) + dt
 	if float(o.since_change) < MIN_GAP:
 		return o
-	if avg_ms > DOWN_MS and scale > SCALE_MIN + 0.001:
+	if (overloaded or avg_ms > DOWN_MS) and scale > SCALE_MIN + 0.001:
 		var failed: bool = o.probing
+		# A fast display can show headroom again immediately after a
+		# reversal. Skip one probe interval before retrying that step.
+		if o.raised and float(o.since_change) <= PROBE_WINDOW:
+			o.retry = PROBE_WAIT
+			o.retry_scale = scale
 		o = _changed(o, maxf(snappedf(scale - STEP, 0.01), SCALE_MIN), false)
 		if failed:
 			o.wait = minf(float(st.wait) * 2.0, PROBE_WAIT_MAX)
@@ -180,17 +236,22 @@ static func govern(st: Dictionary, avg_ms: float, dt: float, ceiling: float) -> 
 		o.wait = PROBE_WAIT
 	if scale < top - 0.001:
 		var up := minf(snappedf(scale + STEP, 0.01), top)
+		if float(o.retry) > 0.0 and up >= float(o.retry_scale) - 0.001:
+			return o
 		if float(o.fast) >= UP_HOLD:
 			# Pixels grow with the square of the scale; only part of the frame follows them.
 			var predicted := avg_ms * (1.0 + 0.6 * ((up * up) / (scale * scale) - 1.0))
-			if predicted < 15.0:
+			if predicted < 13.5:
 				return _changed(o, up, false)
-		elif not o.probing and float(o.calm) >= float(o.wait):
+		elif not o.probing and avg_ms >= 16.0 and float(o.calm) >= float(o.wait):
+			# Probing is only for a refresh-limited display. On a faster
+			# display the measured headroom is available and must pass.
 			return _changed(o, up, true)
 	return o
 
 
 static func _changed(o: Dictionary, scale: float, probe: bool) -> Dictionary:
+	o.raised = scale > float(o.scale)
 	o.scale = scale
 	o.since_change = 0.0
 	o.calm = 0.0

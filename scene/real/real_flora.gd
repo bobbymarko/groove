@@ -20,7 +20,7 @@ const BIOMES := {
 		"bush": 0.6, "rock": Color(0.4, 0.39, 0.37), "rocks": 0.6, "moss": 0.6,
 		"under": {"fern": 1.0, "fern_col": Color(0.11, 0.25, 0.055), "herb": 1.0, "herb_col": Color(0.2, 0.36, 0.08), "umbel": 0.7, "fireweed": 0.8,
 			"seed": 0.6, "seed_col": Color(0.4, 0.4, 0.17),      # grasses gone to seed, standing over the meadow
-			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.5, "litter": 0.07, "litter_col": Color(0.3, 0.2, 0.1), "stones": 0.5}},
+			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.5, "litter": 0.15, "litter_col": Color(0.3, 0.2, 0.1), "verge_litter": 0.24, "stones": 0.5}},
 	"autumn": {"range": 800.0, "range_scrub": Color(0.3, 0.22, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.2, "broad": 0.8, "bare": 0.05, "trees": 0.5,
 		"needle": Color(0.087, 0.189, 0.084), "bark": Color(0.25, 0.2, 0.16),
 		"leaves": [Color(0.75, 0.32, 0.05), Color(0.8, 0.55, 0.08), Color(0.55, 0.12, 0.04), Color(0.45, 0.45, 0.08)],
@@ -35,7 +35,7 @@ const BIOMES := {
 		"flowers": [Color(0.95, 0.93, 0.85), Color(0.95, 0.8, 0.12), Color(0.55, 0.35, 0.8), Color(0.85, 0.2, 0.15)], "flower_share": 0.25,
 		"bush": 0.6, "rock": Color(0.42, 0.41, 0.39), "rocks": 0.5, "moss": 0.7,
 		"under": {"fern": 0.6, "fern_col": Color(0.2, 0.36, 0.08), "herb": 1.0, "herb_col": Color(0.24, 0.42, 0.09), "umbel": 1.2,
-			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "shrub_col": Color(0.15, 0.29, 0.06), "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.6, "litter": 0.15, "litter_col": Color(0.4, 0.3, 0.18), "stones": 0.5}},
+			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "shrub_col": Color(0.15, 0.29, 0.06), "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.6, "litter": 0.15, "litter_col": Color(0.4, 0.3, 0.18), "verge_litter": 0.2, "stones": 0.5}},
 	# Sonoran desert, after Tucson: saguaros over palo verde, ocotillo, cholla,
 	# prickly pear, barrel cactus and creosote on decomposed-granite gravel,
 	# granite boulders, rugged mountains behind, a big clear sky and a high sun.
@@ -114,7 +114,7 @@ const BIOMES := {
 
 const WOODS := 2.0               ## tree density that means a wood (a true-map ride's forest squares)
 const GRASS_VISIBLE := 65.0      ## (the old per-chunk grass; RealGrass draws the meadow now)
-const NEAR_RANGE := 28.0         ## a tree's close-up version hands over to its middle one around here
+const NEAR_RANGE := 24.0         ## a tree's close-up version hands over to its middle one around here
 const NEAR_FADE := 8.0
 const TREE_DETAIL_RANGE := 64.0  ## and the middle one to its flat picture around here (in the shaders)
 const TREE_FADE := 20.0
@@ -125,9 +125,9 @@ const SMALL_FAR := 150.0         ## bushes and rocks
 const FAR_WOODS := 600.0         ## the strip's woods reach this far either side (pictures only out there)
 const UNDER_FAR := 46.0          ## ferns, herbs, fallen leaves, sticks and small stones are gone by here (times the tier's under_reach)
 const UNDER_FADE := 18.0
-const SMALL_NEAR := 32.0         ## a bush's, boulder's or log's close-up hands over to its cheap version around here (times range_mult)
+const SMALL_NEAR := 24.0         ## a bush's, boulder's or log's close-up hands over to its cheap version around here (times range_mult)
 const LOW_FAR := 100.0           ## low things end here (saplings, young spruces, stumps, barrel cacti)
-const SHADE_SMALL := 30.0        ## small plants throw shadows within this (cast by their cheap version)
+const SHADE_SMALL := 23.0        ## small plants throw shadows within this (cast by their cheap version)
 const UNDER_REACH := 28.0        ## undergrowth is planted within this of the trail (thinning fast past a dozen metres); under TerrainStreamer.BAND_WIDTH, so each chunk's lies in one band, and near enough its middle for BAND_PAD
 
 static var _cache: Dictionary = {}   # biome id -> RealFlora
@@ -265,6 +265,7 @@ func _build(id: String) -> void:
 	var bark_mat := ShaderMaterial.new()
 	bark_mat.shader = load("res://scene/real/real_bark.gdshader")
 	bark_mat.set_shader_parameter("snow", snow * 0.8)
+	bark_mat.set_shader_parameter("foot_moss", float(biome.get("moss", 0.0)))
 	var birch_mat := ShaderMaterial.new()
 	birch_mat.shader = bark_mat.shader
 	birch_mat.set_shader_parameter("birch", 1.0)
@@ -338,6 +339,12 @@ func _build(id: String) -> void:
 					PlantGen.bush(590 + i, _role(leaf_mat, "far_small"), hc, [PlantGen.LEAF_A, PlantGen.LEAF_B, PlantGen.LEAF_C], 0.85, 0, 1))
 	_build_under(leaf_mat, needle_mat, twig_mat, birch_mat if birch else (pine_mat if float(biome.spruce) > 0.6 else bark_mat), snow)
 	_build_rocks(rock_mat, 4)
+	if id in ["summer", "spring", "autumn"]:
+		var wings := id != "autumn"
+		var air := ShaderMaterial.new()
+		air.shader = load("res://scene/real/real_airborne.gdshader")
+		air.set_shader_parameter("butterfly", wings)
+		_add_small("butterfly" if wings else "fall", "flat", PlantGen.airborne(air, wings), null, null, 23.0)
 	_bake_pictures(snow)
 
 
@@ -411,6 +418,9 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 		dm.set_shader_parameter("moss", float(biome.get("moss", 0.0)))
 		dm.set_shader_parameter("snow", minf(snow * 2.0, 1.0))
 		var dc := bark_col if not birch else Color(0.26, 0.21, 0.16)
+		_add_small("roots", "flat", PlantGen.roots(_role(dm, "under_low"), dc.darkened(0.34)), null, null, under_low_far())
+		if ground_type() == "grass":
+			_add_small("bank_root", "flat", PlantGen.bank_root(_role(dm, "under_low"), dc.darkened(0.28)), null, null, under_low_far())
 		if float(u.get("log", 0.0)) > 0.0:
 			# (logs and thorns lie low: they throw no shadow of their own; the contact shade grounds them)
 			_add_small("log", "rock", PlantGen.fallen_log(600, _role(dm, "near_small"), dc), PlantGen.fallen_log(600, _role(dm, "far_low"), dc, 1), null, LOW_FAR)
@@ -728,6 +738,136 @@ func _pick(rng: RandomNumberGenerator, pool: String) -> int:
 	return p[rng.randi() % p.size()]
 
 
+## A shared boundary lets neighbouring chunks reserve room for the trunks
+## right beside the trail. Leave space around the creek and cliff faces.
+static func _grove_span(z: float) -> Vector2:
+	var block := roundf((z - 676.0) / 690.0)
+	var centre := 676.0 + block * 690.0 + sin(block * 5.13) * 155.0
+	var reach := 40.0 + 15.0 * sin(block * 2.1)
+	return Vector2(centre - reach, centre + reach)
+
+
+static func _in_grove(z: float, crossing: float, margin := 0.0) -> bool:
+	var span := _grove_span(z)
+	return z >= span.x - margin and z <= span.y + margin and absf(z - crossing) >= 38.0 and TerrainStreamer.bluff(z) == 0.0
+
+
+## On leaving a stand, the opening fans out across the downhill side.
+## A soft edge on all sides leaves a few trees framing the view.
+static func _overlook(z: float, lat: float, crossing: float) -> float:
+	if lat <= 0.0 or absf(z - crossing) < 38.0:
+		return 0.0
+	var exit_z := _grove_span(z).y
+	var along := z - exit_z - 0.32 * lat
+	return smoothstep(-7.0, 9.0, along) * (1.0 - smoothstep(39.0, 71.0, along)) * (1.0 - smoothstep(27.0, 68.0, lat))
+
+
+## The glade opens beyond the stone shelf. Look back into the stand's
+## block so the fade finishes before the next block takes over.
+static func _meadow(z: float, crossing: float) -> float:
+	var along := z - _grove_span(z - 120.0).y
+	var open := smoothstep(52.0, 89.0, along) * (1.0 - smoothstep(158.0, 204.0, along))
+	return open * smoothstep(38.0, 62.0, absf(z - crossing)) * (1.0 - TerrainStreamer.bluff(z))
+
+
+## Narrow drifts, with one species dominant and shorter plants at the edges.
+func _wildflowers(out: Dictionary, z0: float, length: float, clear: float, t: Trail, ground: Callable, wet_at: Callable, crossing: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(int(z0) * 73 + 17)
+	for i in 9:
+		var centre := z0 + rng.randf_range(2.0, length - 2.0)
+		if rng.randf() >= _meadow(centre, crossing):
+			continue
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		var distance := clear + rng.randf_range(1.1, 5.4)
+		var purple := rng.randf() < 0.54
+		if i % 3 == 0 and _has("butterfly"):
+			var cx := t.x_at(centre) + side * distance
+			if float(wet_at.call(cx, centre)) >= 1.25:
+				var foot := Vector3(cx, float(ground.call(cx, centre)), centre)
+				_put(out, _pools["butterfly"][0], Transform3D(Basis.IDENTITY, foot), Color.WHITE)
+		for j in rng.randi_range(7, 15):
+			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf())
+			var z := centre + p.y * 1.95
+			var x := t.x_at(z) + side * (distance + 0.72 * p.x)
+			if float(wet_at.call(x, z)) < 1.25:
+				continue
+			var pool := "fireweed" if _has("fireweed") and purple != (rng.randf() < 0.15) else "umbel"
+			var size := rng.randf_range(1.0, 1.5) * (1.0 - 0.31 * p.length_squared())
+			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size)
+			var foot := Vector3(x, float(ground.call(x, z)) - 0.025, z)
+			_put(out, _pick(rng, pool), Transform3D(basis, foot), _tint(rng, 0.1))
+
+
+## Local X runs out from the track, Z follows its bend and grade over
+## the length of a root. Both signs preserve the mesh winding.
+static func _bank_frame(t: Trail, z: float, side: float, length: float) -> Basis:
+	var tangent := Vector3(t.x_at(z + 0.5) - t.x_at(z - 0.5), t.h_at(z + 0.5) - t.h_at(z - 0.5), 1.0)
+	return Basis(Vector3.RIGHT * side, Vector3.UP, tangent * side * length)
+
+
+## The analytic bank profile only applies to procedural inland strips.
+## Use an independent seed so a new pocket cannot move the surrounding woods.
+func _trail_banks(out: Dictionary, z0: float, length: float, t: Trail, crossing: float, trees: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(int(z0) * 179 + 67)
+	if _has("bank_root"):
+		for tree: Array in trees:
+			var z := float(tree[1])
+			var offset := float(tree[0]) - t.x_at(z)
+			if absf(offset) > 4.8 or absf(z - crossing) < TerrainStreamer.BRIDGE_HALF + 4.0:
+				continue
+			if z < z0 + 0.6 or z > z0 + length - 0.6 or rng.randf() > 0.68:
+				continue
+			var basis := _bank_frame(t, z, signf(offset), rng.randf_range(0.67, 1.55))
+			var origin := Vector3(t.x_at(z), t.h_at(z), z)
+			_put(out, _pools["bank_root"][0], Transform3D(basis, origin), _tint(rng, 0.22))
+	if not _has("stone"):
+		return
+	for i in 8:
+		var centre := z0 + rng.randf_range(0.65, length - 0.65)
+		if absf(centre - crossing) < TerrainStreamer.BRIDGE_HALF + 4.0:
+			continue
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		var bend := t.curvature_at(centre)
+		if absf(bend) > 0.005 and rng.randf() < 0.6:
+			side = -signf(bend)
+		var bank := rng.randf_range(0.52, 0.85)
+		for j in rng.randi_range(4, 9):
+			var z := centre + rng.randf_range(-0.6, 0.6)
+			var d := maxf(0.4, bank + rng.randf_range(-0.16, 0.18))
+			var size := rng.randf_range(0.025, 0.084) * (1.55 if j == 0 else 1.0)
+			var y := t.h_at(z) + TerrainStreamer._groove(d) - 0.12 * size
+			var pos := Vector3(t.x_at(z) + side * d, y, z)
+			var slope := (TerrainStreamer._groove(d + 0.05) - TerrainStreamer._groove(d - 0.05)) * 10.0
+			var roll := Basis(Vector3.BACK, atan(side * slope))
+			var basis := roll * Basis(Vector3.UP, rng.randf() * TAU)
+			basis = basis.scaled_local(Vector3(1.2, rng.randf_range(0.45, 0.82), 0.82) * size)
+			_put(out, _pick(rng, "stone"), Transform3D(basis, pos), _tint(rng, 0.26))
+
+
+## Broken stone shelves mark the lip of the opening. Replay the same
+## draws on either side of a chunk boundary before filtering by ownership.
+func _shelf(out: Dictionary, z0: float, chunk_len: float, t: Trail, ground: Callable, wet_at: Callable, crossing: float) -> void:
+	var edge := _grove_span(z0 + chunk_len * 0.5).y
+	if z0 > edge + 25.0 or z0 + chunk_len < edge + 12.0:
+		return
+	var forms: Array[int] = _pools["rock"]
+	var shelf := RandomNumberGenerator.new()
+	shelf.seed = hash(roundi(edge) * 23)
+	for i in 11:
+		var z := edge + 13.0 + i * 1.06 + shelf.randf_range(-0.42, 0.42)
+		var d := shelf.randf_range(2.8, 4.2)
+		var s := shelf.randf_range(0.53, 1.38) * (1.0 + 0.39 * sin(i * 1.3))
+		var x := t.x_at(z) + d
+		var yaw := shelf.randf_range(-0.45, 0.45)
+		if z < z0 or z >= z0 + chunk_len or absf(z - crossing) < 38.0 or float(wet_at.call(x, z)) < 1.6:
+			continue
+		var slab := Basis(Vector3.UP, yaw).scaled(Vector3(s * 0.74, s, s * 1.15))
+		var foot := Vector3(x, float(ground.call(x, z)) - 0.12 * s, z)
+		_put(out, forms[i % forms.size()], Transform3D(slab, foot), Color(0.92, 0.96, 1.0))
+
+
 ## Worker thread: instance transforms and tints for one chunk, per mesh index.
 ## height: Callable(x, z, trail) -> float.
 ## in_water: Callable(x, z, trail) -> half widths into the river (< 1 is water).
@@ -735,12 +875,24 @@ func _pick(rng: RandomNumberGenerator, pool: String) -> int:
 ## density multiplier, tree mix 0 own / 1 conifer / 2 broadleaf), so several
 ## biomes share the land along a route; invalid for an ordinary ride.
 func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float, t: Trail, height: Callable,
-		in_water: Callable = Callable(), own: Callable = Callable()) -> Dictionary:
+		in_water: Callable = Callable(), own: Callable = Callable(), crossing := INF) -> Dictionary:
 	var out := {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(int(z0) * 31 + 7)
 	var tree_share := float(biome.trees)
+	var inland: bool = not own.is_valid() and not t is RouteTrail and biome.get("water", "") != "sea"
+	var groves := inland and not _broad.is_empty() and tree_share > 0.0
 	var near_trees := []           # the trees the undergrowth dresses: [x, z, scale, mesh index]
+	# A broad, low-forked tree frames the far end of a crossing. Reserve
+	# its footprint across chunk boundaries without changing scatter seeds.
+	var marker_z := crossing + 16.0
+	var marker := Vector2(INF, INF)
+	if not _broad.is_empty() and absf(marker_z - z0) < chunk_len + 5.0:
+		marker = Vector2(t.x_at(marker_z) - 6.0, marker_z)
+		if marker_z >= z0 and marker_z < z0 + chunk_len and (not in_water.is_valid() or float(in_water.call(marker.x, marker.y, t)) > 1.5):
+			var foot := Vector3(marker.x, float(height.call(marker.x, marker.y, t)) - 0.1, marker.y)
+			_put(out, _broad[-1], Transform3D(Basis(Vector3.UP, 0.6).scaled(Vector3.ONE * 1.26), foot), Color.WHITE)
+			near_trees.append([marker.x, marker.y, 1.26, _broad[-1]])
 	# Trees: clumped by noise, denser uphill, clear of the trail.
 	if not _trees.is_empty():
 		for i in 120:
@@ -764,9 +916,73 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 			var s := rng.randf_range(0.7, 1.25)
 			if lat > 0.0 and not _palm.is_empty() and biome.has("palm_shore"):
 				mi = _palm[rng.randi() % _palm.size()]      # only palms stand between the trail and the beach
-			_put(out, mi, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(x, y - 0.1, z)), _tint(rng, 0.12))
+			var turn := rng.randf() * TAU
+			var tint := _tint(rng, 0.12)
+			# Open the downhill view before crossings and on outward bends.
+			# Do this after the random draws so the far woods stay in place.
+			if groves and ad < 5.8 and _in_grove(z, crossing, 1.8):
+				continue
+			if inland and lat < 0.0 and ad < 9.0 and TerrainStreamer.bluff(z) > 0.25:
+				continue
+			if Vector2(x, z).distance_squared_to(marker) < 16.0:
+				continue
+			if lat > 0.0 and not own.is_valid() and not _broad.is_empty():
+				var vista := smoothstep(0.003, 0.019, -t.curvature_at(z)) * smoothstep(-0.2, 0.3, _wood.get_noise_2d(0.0, z))
+				var approach := 1.0 - smoothstep(10.0, 38.0, absf(z - crossing + 10.0))
+				var opening := _overlook(z, lat, crossing) if groves else 0.0
+				if groves:
+					opening = maxf(opening, _meadow(z, crossing) * (1.0 - smoothstep(13.0, 42.0, lat)))
+				if turn / TAU < maxf(opening, maxf(vista * 0.76, approach * 0.88)):
+					continue
+			_put(out, mi, Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * s), Vector3(x, y - 0.1, z)), tint)
 			if ad < UNDER_REACH - 4.0:
 				near_trees.append([x, z, s, mi])
+	# Short vaulted stretches between the clearings. Use a separate stream
+	# so adding a stand leaves the valley and the next chunk unchanged.
+	if groves:
+		var grove := RandomNumberGenerator.new()
+		grove.seed = hash(int(z0) * 47 + 13)
+		for i in 5:
+			var z := z0 + (i + grove.randf_range(0.18, 0.82)) * chunk_len / 5.0
+			if not _in_grove(z, crossing):
+				continue
+			var side := 1.0 if (floori(z0 / chunk_len) + i) % 2 == 0 else -1.0
+			var x := t.x_at(z) + side * grove.randf_range(2.65, 3.8)
+			if in_water.is_valid() and float(in_water.call(x, z, t)) < 1.5:
+				continue
+			# Wider, low-forking crowns arch over the centre of a stand.
+			var choice := grove.randi() % _broad.size()
+			if _in_grove(z, crossing, -12.0) and i % 2 == 0:
+				choice = maxi(choice, _broad.size() - 2)
+			var mi := _broad[choice]
+			var s := grove.randf_range(0.97, 1.29)
+			var foot := Vector3(x, float(height.call(x, z, t)) - 0.1, z)
+			# Lean toward the open lane. Keep the root fixed and the
+			# scale uniform for the impostor, shadow and canopy passes.
+			var tilt := side * (0.11 + 0.055 * sin(z * 0.73))
+			var crown := Basis(Vector3.BACK, tilt) * Basis(Vector3.UP, grove.randf() * TAU)
+			_put(out, mi, Transform3D(crown.scaled(Vector3.ONE * s), foot), _tint(grove, 0.09))
+			near_trees.append([x, z, s, mi])
+		# A second, broken row on the sunward slope casts leaf shadows
+		# across the ride. Keep sightlines at either end of the stand.
+		var flank := RandomNumberGenerator.new()
+		flank.seed = hash(int(z0) * 71 + 29)
+		for i in 3:
+			var z := z0 + (i + flank.randf_range(0.1, 0.9)) * chunk_len / 3.0
+			if not _in_grove(z, crossing, -9.0):
+				continue
+			var x := t.x_at(z) + flank.randf_range(6.9, 10.5)
+			if in_water.is_valid() and float(in_water.call(x, z, t)) < 1.6:
+				continue
+			var clear := true
+			for tree: Array in near_trees:
+				if Vector2(x - tree[0], z - tree[1]).length_squared() < 10.0:
+					clear = false
+					break
+			if clear:
+				var foot := Vector3(x, float(height.call(x, z, t)) - 0.15, z)
+				var basis := Basis(Vector3.UP, flank.randf() * TAU).scaled(Vector3.ONE * flank.randf_range(1.05, 1.34))
+				_put(out, _broad[-1], Transform3D(basis, foot), _tint(flank, 0.12))
 	# Woods out across the valley and up the far slopes, as far as the ground
 	# goes: flat pictures out there, so real forest costs little. Broad noise
 	# leaves meadows and clearings between the stands.
@@ -806,6 +1022,8 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 				continue
 			var y := float(height.call(x, z, t))
 			var s := rng.randf_range(0.6, 1.4)
+			if groves:
+				s *= 1.0 - 0.58 * maxf(_overlook(z, lat, crossing), _meadow(z, crossing))
 			_put(out, _pick(rng, "bush"), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(x, y - 0.05, z)), _tint(rng, 0.15))
 	var scrub_at := func(r: RandomNumberGenerator) -> Vector2:
 		var z := z0 + r.randf() * chunk_len
@@ -826,6 +1044,20 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 			if in_water.is_valid() and float(in_water.call(x, z, t)) < 0.7:
 				continue
 			_boulder(out, rng, x, z, absf(lat) - trail_clear, ground)
+		if groves:
+			_shelf(out, z0, chunk_len, t, ground, wet_at, crossing)
+		if inland and TerrainStreamer.bluff(z0 + chunk_len * 0.5) > 0.18:
+			var scree := RandomNumberGenerator.new()
+			scree.seed = hash(int(z0) * 83 + 21)
+			for i in 4:
+				var z := z0 + scree.randf() * chunk_len
+				var d := scree.randf_range(3.2, 4.3)
+				if absf(z - crossing) > 24.0:
+					_boulder(out, scree, t.x_at(z) - d, z, d - trail_clear, ground)
+	if inland and ground_type() == "grass":
+		_trail_banks(out, z0, chunk_len, t, crossing, near_trees)
+	if groves and _has("umbel"):
+		_wildflowers(out, z0, chunk_len, trail_clear, t, ground, wet_at, crossing)
 	# The undergrowth, within reach of the trail.
 	var x_of := t
 	var pick := func(r: RandomNumberGenerator) -> Vector2:
@@ -834,7 +1066,7 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 	var ad_at := func(x: float, z: float) -> float:
 		return absf(x - x_of.x_at(z))
 	_undergrowth(out, rng, chunk_len * UNDER_REACH * 2.0, pick, ad_at, own_at, wet_at, ground, trail_clear, near_trees,
-			(func(x: float, z: float) -> bool: return x > x_of.x_at(z)) if biome.has("seaward") else Callable())
+			(func(x: float, z: float) -> bool: return x > x_of.x_at(z)) if biome.has("seaward") else Callable(), t)
 	return out
 
 
@@ -1039,7 +1271,7 @@ func _boulder(out: Dictionary, rng: RandomNumberGenerator, x: float, z: float, r
 ## the water (big: none near); ground(x, z) -> height; clear: the trail's half
 ## width with its banks; trees: [x, z, scale, mesh index] of the trees near the trail.
 func _undergrowth(out: Dictionary, rng: RandomNumberGenerator, area: float, pick: Callable, ad_at: Callable, own_at: Callable,
-		wet_at: Callable, ground: Callable, clear: float, trees: Array, sea_side := Callable()) -> void:
+		wet_at: Callable, ground: Callable, clear: float, trees: Array, sea_side := Callable(), strip: Trail = null) -> void:
 	var u: Dictionary = biome.get("under", {})
 	if u.is_empty():
 		return
@@ -1169,6 +1401,14 @@ func _undergrowth(out: Dictionary, rng: RandomNumberGenerator, area: float, pick
 		var tx := float(tr[0])
 		var tz := float(tr[1])
 		var ts := float(tr[2])
+		if _has("roots") and float(ad_at.call(tx, tz)) < 11.0:
+			var stretch := 0.96 + 0.12 * sin(tz * 8.7)
+			var base := _on_ground(ground, tx, tz, fposmod(tz, TAU)).scaled_local(Vector3(stretch, 1.0, 1.0 / stretch) * ts)
+			var foot := Vector3(tx, float(ground.call(tx, tz)) - 0.035, tz)
+			_put(out, _pools["roots"][0], Transform3D(base, foot), Color.WHITE)
+		if _has("fall") and _broad.has(int(tr[3])) and float(ad_at.call(tx, tz)) < 6.5:
+			var anchor := Vector3(tx, float(ground.call(tx, tz)), tz)
+			_put(out, _pools["fall"][0], Transform3D(Basis.IDENTITY, anchor), Color.WHITE)
 		var spruce := _spruce.has(int(tr[3]))
 		var by := _by_trail(float(ad_at.call(tx, tz)))
 		var dress := []          # [pool, count, nearest, furthest (metres from the trunk)]
@@ -1207,7 +1447,7 @@ func _undergrowth(out: Dictionary, rng: RandomNumberGenerator, area: float, pick
 	# autumn the leaves that blew into it.
 	# [pool, candidates a square metre, drift pattern, drift cover, nearest, furthest (metres from the trail's middle), the biome's share]
 	for kind: Array in [["herb", 0.5, 9, 0.8, clear + 0.25, clear + 2.8, "herb"], ["seed", 0.3, 10, 0.65, clear + 0.4, clear + 3.2, "seed"],
-			["stone", 0.3, 7, 0.5, 1.05, 3.4, "stones"], ["litter", 0.5, 8, 0.7, 0.85, 4.5, "verge_litter"]]:
+			["stone", 0.36, 7, 0.5, 0.73, 3.4, "stones"], ["litter", 0.5, 8, 0.7, 0.85, 4.5, "verge_litter"]]:
 		var pool: String = kind[0]
 		var share := float(u.get(kind[6], 0.0))
 		if not _has(pool) or share <= 0.0:
@@ -1217,7 +1457,13 @@ func _undergrowth(out: Dictionary, rng: RandomNumberGenerator, area: float, pick
 			var ad := float(ad_at.call(p.x, p.y))
 			if ad < float(kind[4]) or ad > float(kind[5]):
 				continue
-			if rng.randf() > _drift(int(kind[2]), p.x * 3.0, p.y * 3.0, float(kind[3])) * 1.6 or (own_at.call(p.x, p.y) as Vector3).x <= 0.0:
+			var drift := _drift(int(kind[2]), p.x * 3.0, p.y * 3.0, float(kind[3]))
+			if pool == "stone" and strip != null:
+				var outside := -signf(p.x - strip.x_at(p.y)) * strip.curvature_at(p.y)
+				drift *= 1.0 + clampf(outside * 38.0, -0.72, 0.9)
+			if pool == "litter":
+				drift *= 0.55 + 0.9 * _woodiness(p.x, p.y, own_at.call(p.x, p.y))
+			if rng.randf() > drift * 1.6 or (own_at.call(p.x, p.y) as Vector3).x <= 0.0:
 				continue
 			if pool == "stone":
 				var s := rng.randf_range(0.035, 0.11) * (1.0 + 2.0 * pow(rng.randf(), 5.0))
@@ -1274,6 +1520,32 @@ func _pick_tree(rng: RandomNumberGenerator, mix := 0) -> int:
 func _tint(rng: RandomNumberGenerator, spread: float) -> Color:
 	var v := rng.randf_range(1.0 - spread, 1.0 + spread)
 	return Color(v * rng.randf_range(0.95, 1.05), v, v * rng.randf_range(0.93, 1.05), 1.0)
+
+
+## Reuse each biome's understory along the creek. Leave bare banks
+## where the biome supplies neither ferns nor low leafy herbs.
+func add_riverside(out: Dictionary, pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var pool := "fern" if _has("fern") and rng.randf() < 0.7 else "herb"
+	if _has(pool):
+		var size := rng.randf_range(0.78, 1.48)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size)
+		_put(out, _pick(rng, pool), Transform3D(basis, pos), _tint(rng, 0.15))
+
+
+## Small broadleaves lean out over the light above the stream.
+func add_bank_tree(out: Dictionary, pos: Vector3, side: float, rng: RandomNumberGenerator) -> void:
+	if _broad.is_empty():
+		return
+	var crown := Basis(Vector3.RIGHT, -side * rng.randf_range(0.14, 0.32)) * Basis(Vector3.UP, rng.randf() * TAU)
+	var size := rng.randf_range(0.54, 0.84)
+	_put(out, _broad[rng.randi() % _broad.size()], Transform3D(crown.scaled(Vector3.ONE * size), pos), _tint(rng, 0.12))
+
+
+func add_shingle(out: Dictionary, pos: Vector3, rng: RandomNumberGenerator) -> void:
+	if _has("stone"):
+		var size := rng.randf_range(0.09, 0.34)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1.2, 0.74, 1.0) * size)
+		_put(out, _pick(rng, "stone"), Transform3D(basis, pos), _tint(rng, 0.19))
 
 
 ## A boulder at pos (its middle) for TerrainStreamer's streams, and a stone or two against it.

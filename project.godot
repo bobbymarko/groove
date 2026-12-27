@@ -91,6 +91,10 @@ shade_hills_tint={
 "type": "vec4",
 "value": Vector4(0.62, 0.42, 0.3, 1)
 }
+shade_bounce={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 shade_amount={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

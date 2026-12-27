@@ -69,11 +69,15 @@ const float FAR_FROM = 70.0;
 
 varying vec3 wpos;
 varying float lat;
+varying float bend;
+varying float bank_mask;
 varying float b_share;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	lat = UV.x;
+	bend = UV2.x;
+	bank_mask = UV2.y;
 	b_share = UV.y;
 }
 
@@ -190,17 +194,22 @@ Surf mix_surf(Surf a, Surf b, float t) {
 Surf look_near(int g, vec2 p, vec2 warp, vec2 dpx, vec2 dpy, float k2, float trail_w, float rut, float packed,
 		float patch_w, float along_x, float n1, float n2, out float rough) {
 	ivec4 sl = look_slots(g);
-	Surf f = layer(sl.x, p, warp, dpx, dpy, k2, float(sl.x) * 1.7);
-	f.col *= field_tint[g];
-	rough = slot_rough(sl.x);
-	if (patch_w * look_patch(g) > 0.0 && sl.y != sl.x) {
-		Surf q = layer(sl.y, p, warp, dpx, dpy, k2, float(sl.y) * 1.7);
-		q.col *= g == 1 ? field_tint[g] : vec3(1.0);     // the grass look's litter follows its biome too
-		float t = height_blend(f.h, q.h, patch_w * look_patch(g), 0.2);
-		f = mix_surf(f, q, t);
-		rough = mix(rough, slot_rough(sl.y), t);
+	// At full trail weight the height blend is always 1. Skip the
+	// underlying field and litter scans through the middle of the trail.
+	Surf f;
+	if (trail_w < 1.0) {
+		f = layer(sl.x, p, warp, dpx, dpy, k2, float(sl.x) * 1.7);
+		f.col *= field_tint[g];
+		rough = slot_rough(sl.x);
+		if (patch_w * look_patch(g) > 0.0 && sl.y != sl.x) {
+			Surf q = layer(sl.y, p, warp, dpx, dpy, k2, float(sl.y) * 1.7);
+			q.col *= g == 1 ? mix(vec3(1.05, 0.9, 0.76), field_tint[g], 0.28) : vec3(1.0);
+			float t = height_blend(f.h, q.h, patch_w * look_patch(g), 0.2);
+			f = mix_surf(f, q, t);
+			rough = mix(rough, slot_rough(sl.y), t);
+		}
+		f.col *= ground_macro(g, n1, n2);
 	}
-	f.col *= ground_macro(g, n1, n2);
 	if (trail_w > 0.0) {
 		// The tracked snow's streaks run along the trail; other sets keep their own turn.
 		float angle = sl.z == S_SNOWTRAIL ? along_x * 1.5708 : float(sl.z) * 1.7;
@@ -215,11 +224,19 @@ Surf look_near(int g, vec2 p, vec2 warp, vec2 dpx, vec2 dpy, float k2, float tra
 		}
 		// The wheel line is packed down: darker, smoother, its stones pressed flat.
 		float press = max(rut, packed * 0.8);
-		t.col *= 1.0 - 0.07 * packed - 0.06 * rut;
+		t.col *= 1.0 - 0.10 * packed - 0.09 * rut;
 		t.h = mix(t.h, 0.42, press * 0.55);
 		t.tilt *= 1.0 - 0.6 * press;
 		tr = mix(tr, tr - 0.12, rut);
-		t.col *= trail_tint[g] * (0.94 + 0.12 * n2);
+		t.col *= trail_tint[g] * (0.89 + 0.22 * n2);
+		// Sun-bleached grit stays at the sides of the packed line.
+		if (sl.z == S_GRAVEL) {
+			t.col *= mix(vec3(1.0), vec3(1.12, 1.09, 1.02), (1.0 - packed) * smoothstep(0.36, 0.66, t.h));
+		}
+		if (trail_w >= 1.0) {
+			rough = tr;
+			return t;
+		}
 		float k = height_blend(f.h, t.h, trail_w, 0.12);
 		f = mix_surf(f, t, k);
 		rough = mix(rough, tr, k);
@@ -364,7 +381,7 @@ void fragment() {
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float slope = 1.0 - wn.y;
 	float a = abs(lat);
-	float edge = trail_half_width + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.25;
+	float edge = trail_edge(trail_half_width, n2, n3);
 	// The edge is no line: gravel spills out into the grass and grass creeps
 	// in over some 0.75 m, broken up finely (spill, ~1 m blotches); beyond it a
 	// worn verge, some 2 m, where the field's bare ground shows between thinner,
@@ -372,9 +389,15 @@ void fragment() {
 	float spill = n(p * 1.3 + 0.4);
 	float trail = 1.0 - smoothstep(edge - 0.3, edge + 0.45, a + (spill - 0.5) * 0.3);
 	float verge = 1.0 - smoothstep(edge + 0.1, edge + 2.0, a + (spill - 0.5) * 0.6);
-	float wander = lat + (n2 - 0.5) * 0.18;              // the wheel line wanders a little
-	float rut = exp(-pow(wander / 0.13, 2.0));          // the wheel line down the middle
-	float packed = exp(-pow(wander / (trail_half_width * 0.5), 2.0));   // the ridden band about it: stones pressed in
+	// Riders cut the inside of a bend. The worn band widens in curves
+	// and where soft ground takes a deeper impression.
+	float wander = lat + (n2 - 0.5) * 0.34 + (nw - 0.5) * 0.16 - bend * 0.18;
+	float wear = 0.70 + 0.47 * smoothstep(0.25, 0.75, nw) + 0.28 * abs(bend);
+	wear *= 0.86 + 0.28 * n3;
+	float track = wander / (0.13 * wear);
+	float rut = exp(-track * track);
+	float band = wander / (trail_half_width * 0.48 * wear);
+	float packed = exp(-band * band);   // the ridden band about it: stones pressed in
 	float rock = smoothstep(0.38, 0.55, slope + (n2 - 0.5) * 0.25);
 	vec3 stone_tint = rock_tint;
 	vec3 stone_bump = vec3(0.0);
@@ -399,6 +422,10 @@ void fragment() {
 		float soil = smoothstep(0.42, 0.56, n2 * 0.6 + n1 * 0.25 + n3 * 0.15 + grown * 0.5);
 		rock = max(rock, (1.0 - soil) * smoothstep(1420.0, 1500.0, wpos.y));
 	}
+	// Exposed benches between the steep faces retain small soil pockets.
+	// Use the same boundary as the grass field, including the coarse bank.
+	float ledge = max(0.0, bank_mask);
+	rock = max(rock, smoothstep(0.39, 0.82, ledge + (n3 - 0.5) * 0.48 + (spill - 0.5) * 0.23));
 	float k_b = 0.0;
 	if (b_share > 0.002 && ground_b != ground_a) {
 		// Patchy, not a straight line: noise pushes the edge about.
@@ -408,9 +435,29 @@ void fragment() {
 		k_b = white;             // (ground_b is snow)
 	}
 	float snowy = mix(ground_a == 0 ? 1.0 : 0.0, ground_b == 0 ? 1.0 : 0.0, k_b);
+	float creek = max(-bank_mask, 0.0) * (1.0 - snowy);
 	float sandy = mix(ground_a == 2 ? 1.0 : 0.0, ground_b == 2 ? 1.0 : 0.0, k_b);
 	int g_main = k_b > 0.5 ? ground_b : ground_a;
+	Shade sh = shade_ground(wpos, dist);
+	float grassy = mix(float(ground_a == 1), float(ground_b == 1), k_b);
+	// Fine gaps inside a crown project down the sun ray onto the trail.
+	// Only modulate direct light, so a real cast shadow stays in shadow.
+	float sun_patch = grassy * (1.0 - rain_wet) * verge * (1.0 - smoothstep(16.0, 36.0, dist))
+			* smoothstep(0.14, 0.38, sun_dir.y) * shade_amount.z;
+	if (sun_patch > 0.01) {
+		vec2 canopy = p + sun_dir.xz * (6.5 / max(0.14, sun_dir.y));
+		float crown = shade_cover(canopy).x;
+		// Low boughs can break the light closer to the trunk.
+		crown = max(crown, sh.cover * 0.56);
+		vec2 sway = WIND_DIR * (0.13 * wind_gust(canopy, TIME));
+		float gaps = n((canopy - sway) * 0.21) * 0.65 + n((canopy - 1.4 * sway) * 0.67) * 0.35;
+		float leaf = smoothstep(0.38, 0.56, gaps);
+		sh.sun *= 1.0 - 0.83 * sun_patch * smoothstep(0.04, 0.57, crown) * leaf;
+	}
+	float litter = woodland_floor(vec2(sh.cover, sh.contact), n2, n3) *
+			grassy * (1.0 - trail) * (1.0 - smoothstep(24.0, 50.0, dist));
 	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.8 * verge) * (1.0 - moraine), meadow_end, meadow_thin);
+	meadow *= (1.0 - 0.96 * litter) * (1.0 - ledge - creek);
 	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
 	// The meadow's colour on the ground, which is all there is of it past the
 	// blades: a fine grain of blade and shadow (it averages away in the
@@ -424,7 +471,7 @@ void fragment() {
 	vec2 hill_tilt = vec2(0.0);
 	if (meadow > 0.01) {
 		float grain = n(p * 3.3 + 1.7) * 0.6 + n(p * 0.9 + 2.1) * 0.4;
-		float gust = smoothstep(0.3, 0.8, n(p * 0.013 - TIME * vec2(0.94, 0.33) * 0.035));
+		float gust = wind_gust(p, TIME) * (1.0 - 0.46 * litter);
 		meadow_col *= (0.78 + 0.44 * grain) * (1.0 + 0.1 * gust);
 		float th = 1.0 - smoothstep(24.0, 40.0, dist);
 		if (th > 0.0) {
@@ -485,6 +532,7 @@ void fragment() {
 			float k2 = 0.25 + 0.2 * smoothstep(8.0, 40.0, dist);
 			float patch_w = smoothstep(0.66, 0.78, n3 * 0.5 + n2 * 0.35 + n1 * 0.25) * (1.0 - trail) * smoothstep(45.0, 20.0, dist);   // bare litter here and there, close by
 			float r_a;
+			patch_w = max(patch_w, litter);
 			Surf s = look_near(ground_a, p, warp, dpx, dpy, k2, trail, rut, packed, patch_w, along_x, n1, n2, r_a);
 			if (k_b > 0.0) {
 				float r_b;
@@ -526,8 +574,29 @@ void fragment() {
 				s.tilt += transpose(fr) * vec2(fnm.x, -fnm.y) * 0.5 * fine * (1.0 - max(rut, packed * 0.8) * 0.6 * trail);
 			}
 			// The wheel line's dip: the ground leans in toward the middle.
-			float dip = -wander / 0.13 * rut * 0.3 * trail * smoothstep(30.0, 5.0, dist);
-			vec2 tilt = s.tilt * 1.1 * (1.0 - 0.45 * meadow) + across * dip;
+			// A worn gravel trail has a flatter wheel bed between eroded
+			// shoulders. Soften the regular cross-slope without changing
+			// tyre height or grade. Scour channels break up the banks.
+			float wash = smoothstep(0.38, 0.69, n3 * 0.56 + spill * 0.44);
+			float flatten = grassy * trail * (0.51 + 0.32 * wash);
+			float slope_x = dot(wn.xz, across);
+			float dip = -track * rut * 0.19 * trail * (1.0 - smoothstep(5.0, 30.0, dist));
+			vec2 tilt = s.tilt * 1.1 * (1.0 - 0.45 * meadow) + across * (dip - flatten * slope_x);
+			// Shallow runoff follows a meandering seam inside either bank.
+			// Use the same profile for its facing, loose rim and damp silt.
+			float scour = grassy * trail * (1.0 - smoothstep(8.0, 22.0, dist));
+			if (scour > 0.0) {
+				// Alternate banks with the bend and broad slope noise. A
+				// matching pair would read as vehicle tracks.
+				float bank = sign(lat) * (nw - 0.5 - 0.22 * bend);
+				float seam = (a - (0.52 + 0.37 * (n2 - 0.5) + 0.17 * (n3 - 0.5))) / (0.046 + 0.09 * spill);
+				float channel = scour * smoothstep(-0.09, 0.18, bank + 0.44 * (n3 - 0.5));
+				float hollow = 1.0 - smoothstep(0.0, 1.12, abs(seam));
+				float rim = 1.0 - smoothstep(0.0, 0.64, abs(abs(seam) - 1.12));
+				tilt -= across * sign(lat) * seam * hollow * channel * 0.62;
+				s.col *= 1.0 + channel * (0.15 * rim - (0.29 + 0.17 * rain_wet) * hollow);
+				r_a = mix(r_a, 0.47, channel * hollow);
+			}
 			vec3 n_near = normalize(wn + vec3(tilt.x, 0.0, tilt.y));
 			float r_near = r_a;
 			h = s.h;
@@ -543,6 +612,17 @@ void fragment() {
 				n_near = normalize(mix(n_near, rn, k));
 				r_near = mix(r_near, rr, k);
 				h = mix(h, rh, k);
+			}
+			if (creek > 0.01) {
+				// Coarser shingle, with an irregular wet margin. Fade the
+				// mineral colour into the normal soil above the waterline.
+				Surf bank = layer(S_GRAVEL, p * 0.56, warp, dpx * 0.56, dpy * 0.56, 0.0, 0.47);
+				float shore = smoothstep(0.21, 0.58, creek + 0.58 * (n3 - 0.5) + 0.4 * (bank.h - 0.5));
+				float soak = smoothstep(0.32, 0.86, creek + (spill - 0.5) * 0.26);
+				vec3 shingle = bank.col * vec3(0.54, 0.69, 0.72) * (0.27 + 1.13 * bank.h);
+				s.col = mix(s.col, shingle, shore * (1.0 - 0.55 * rock)) * (1.0 - 0.48 * soak);
+				n_near = normalize(n_near + vec3(bank.tilt.x, 0.0, bank.tilt.y) * shore);
+				r_near = mix(r_near, 0.34, soak);
 			}
 			col = mix(far_col, s.col, near_k);
 			nrm = normalize(mix(nrm, n_near, near_k));
@@ -590,10 +670,40 @@ void fragment() {
 		col *= 1.0 + amp * 0.05 * sin(a);
 	}
 	// Rain: soil darkens and shines, water collects in the low spots and the wheel line.
+	// The worn line exposes a cooler, fine soil between gravel pockets.
+	// Silt collects in the small hollows first and stays wet in shade.
+	float hollow = clamp(0.6 * (1.0 - h) + 0.4 * spill, 0.0, 1.0);
+	float silt = smoothstep(0.36, 0.70, (1.0 - n2) * 0.38 + n3 * 0.32 + hollow * 0.30);
+	float dirt = grassy * trail * (1.0 - smoothstep(20.0, 47.0, dist));
+	float worn = dirt * silt * (0.28 + 0.54 * packed + 0.18 * rut);
+	col *= mix(vec3(1.0), vec3(0.63, 0.60, 0.58), worn);
+	rough = mix(rough, 0.68, worn);
 	float wet = (1.0 - snowy) * rain_wet;
+	// Fine soil records a narrow tyre print with two scuffed shoulders.
+	// Resolve the shoulders only while they span several pixels, and
+	// lose the print altogether over the larger stones.
+	float px = fwidth(wander);
+	float print_w = abs(wander) + (spill - 0.5) * 0.014;
+	float print_k = dirt * (1.0 - smoothstep(0.006, 0.027, px))
+			* smoothstep(0.26, 0.72, silt + 0.22 * wet - 0.44 * (h - 0.5));
+	float tread = 1.0 - smoothstep(0.021, 0.037, print_w);
+	float lip = 1.0 - smoothstep(0.002, 0.014, abs(print_w - 0.042));
+	col *= 1.0 + print_k * (0.17 * lip - 0.24 * tread);
+	rough = mix(rough, 0.53, print_k * tread);
+	float washout = dirt * (1.0 - packed) * smoothstep(0.46, 0.68, 0.56 * n3 + 0.44 * spill);
+	col *= mix(vec3(1.0), vec3(0.68, 0.54, 0.44), washout);
+	// Sheltered hollows hold moisture between showers. Exclude the
+	// wheel-polished high spots and let the rain response take over.
+	float shelter = smoothstep(0.18, 1.36, sh.cover) * (1.0 - wet);
+	float moist = dirt * shelter * smoothstep(0.38, 0.73, hollow + silt * 0.2) * (1.0 - packed * 0.58);
+	col *= mix(vec3(1.0), vec3(0.63, 0.61, 0.58), moist);
+	rough = mix(rough, 0.48, moist);
+	float damp = wet * dirt * clamp(silt + sh.cover * 0.16, 0.0, 1.0);
+	col *= 1.0 - 0.28 * damp;
+	rough = mix(rough, 0.22, damp);
 	col *= mix(1.0, mix(0.58, 0.7, sandy), wet);
-	rough = mix(rough, 0.35, wet);
-	float pool = wet * smoothstep(0.6, 0.72, (1.0 - h) * 0.5 + n3 * 0.3 + rut * 0.4 + (1.0 - n2) * 0.2) * trail
+	rough = mix(rough, 0.42 - 0.21 * damp, wet);
+	float pool = wet * smoothstep(0.60, 0.72, 0.13 * damp + (1.0 - h) * 0.5 + n3 * 0.3 + rut * 0.4 + (1.0 - n2) * 0.2) * trail
 			* smoothstep(0.42, 0.58, n(p * 0.16 + 5.0));   // separate pools, not one stream
 	if (pool > 0.0) {
 		vec2 rip = ripples(p, TIME) * smoothstep(30.0, 6.0, dist);
@@ -606,6 +716,5 @@ void fragment() {
 	ROUGHNESS = rough;
 	SPECULAR = mix(canyon ? 0.15 : spec, 0.5, wet);     // (dry sandstone has no sheen, even against a low sun)
 	NORMAL = normalize((VIEW_MATRIX * vec4(nrm, 0.0)).xyz);
-	Shade sh = shade_ground(wpos, dist);
 	SHADE_APPLY(sh)
 }

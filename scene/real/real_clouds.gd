@@ -13,7 +13,7 @@ extends SubViewport
 
 const SIZE := Vector2i(4096, 1024)       ## about 11 texels a degree round the compass, 15-26 a degree near the horizon
 const TILE := Vector2i(256, 128)
-const PER_FRAME := 4                     ## tiles marched a frame (some 130,000 texels)
+const PER_FRAME := 2                     ## 65,536 texels per frame, prioritising the current view
 const SEEN_WEIGHT := 8.0                 ## how much sooner a tile in view comes round than one out of view
 const MARGIN := 0.35                     ## radians past the view's edge that still count as in view
 const PANO_LOW := -0.1                   ## as sky_march.gdshaderinc

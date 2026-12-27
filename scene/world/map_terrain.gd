@@ -30,7 +30,8 @@ var _barren: RealFlora            ## and what lies on its stony ground
 var grid: CoverGrid               ## null: plants by the route's biomes alone
 var _bridges: Dictionary = {}     ## index in rt.bridges -> MeshInstance3D
 var _tiles: Dictionary = {}       ## Vector2i -> {node, lod, flora}
-var _queue: Array = []            ## [{key, lod, flora, d}] nearest first
+var _queue: Array = []            ## nearest at the end
+var _scan_at := Vector2(INF, INF)
 var _jobs: Array[Thread] = []
 var _building := {}           ## tiles on their way: key -> Vector2(lod, plants)
 const JOBS := 3               ## tiles built side by side
@@ -205,7 +206,7 @@ func grass_at(x: float, z: float) -> Vector4:
 			thick *= 0.1
 	if n.z > 0.0 and rt.bridge_depth(n.x) > 0.0 and ad < 3.0:
 		thick = 0.0
-	return Vector4(h, ad, thick, float(maxi(_grass_ids.find(id), 0)))
+	return Vector4(h, n.y if n.z > 0.0 else 30.0, thick, float(maxi(_grass_ids.find(id), 0)))
 
 
 ## What the wheels roll on: the deck on a bridge, else the ground.
@@ -235,6 +236,7 @@ func rebuild() -> void:
 		(_tiles[k].node as Node).queue_free()
 	_tiles.clear()
 	_queue.clear()
+	_scan_at = Vector2(INF, INF)
 
 
 func _lod_for(d: float) -> float:
@@ -247,6 +249,14 @@ func update_around(z: float) -> void:
 	var p := rt.position_at(z)
 	_rider = Vector2(p.x, p.z)
 	_rider_s = z
+	# Tile boundaries are tens of metres apart. Refresh priorities every
+	# four metres, while still admitting completed jobs on every frame.
+	# Showcases also update the cut in the horizon mesh as tiles arrive.
+	if _still == null and _rider.distance_squared_to(_scan_at) < 16.0:
+		_pump_tiles()
+		return
+	_scan_at = _rider
+	_queue.clear()
 	var c := Vector2i(floori(p.x / TILE), floori(p.z / TILE))
 	var r := int(ceil(REACH / TILE))
 	var want := {}
@@ -264,7 +274,13 @@ func update_around(z: float) -> void:
 			# Rebuild only when the detail must rise, or plants must appear;
 			# coarser-than-needed far tiles are kept a while (no churn).
 			if have == null or lod < float(have.lod) or (fl and not have.flora) or lod > float(have.lod) * 2.0:
-				_enqueue(key, lod, fl, d)
+				if _building.has(key):
+					# Wait for this tile before scheduling a finer replacement.
+					var on: Vector2 = _building[key]
+					if on.x > lod or (fl and on.y == 0.0):
+						_scan_at = Vector2(INF, INF)
+					continue
+				_queue.append({"key": key, "lod": lod, "flora": fl, "d": d})
 	for key in _tiles.keys():
 		if not want.has(key):
 			(_tiles[key].node as Node).queue_free()
@@ -281,6 +297,7 @@ func update_around(z: float) -> void:
 		for i in now.size():
 			_finish_tile(built[i])
 			_queue.erase(now[i])
+	_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.d > b.d)
 	_update_ribbon(z)
 	_update_bridges()
 	_update_far()
@@ -299,19 +316,6 @@ func _cut_still(want: Dictionary) -> void:
 	_still.set_shader_parameter("cut", Vector3(_rider.x, _rider.y, maxf(r - 4.0, 0.0)))
 
 
-func _enqueue(key: Vector2i, lod: float, fl: bool, d: float) -> void:
-	var on: Vector2 = _building.get(key, Vector2(INF, 0.0))
-	if on.x <= lod and (on.y > 0.0 or not fl):
-		return
-	for q in _queue:
-		if q.key == key:
-			q.lod = lod
-			q.flora = fl
-			q.d = d
-			return
-	_queue.append({"key": key, "lod": lod, "flora": fl, "d": d})
-
-
 func _pump_tiles() -> void:
 	for job in _jobs:
 		if not job.is_alive():
@@ -325,11 +329,11 @@ func _pump_tiles() -> void:
 		_ring_at = _rider
 		_start(_build_far.bind(_rider))
 		return
-	if _queue.is_empty():
-		return
-	_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.d < b.d)
+	if _ribbon != null and _rider.distance_to(_ribbon_at) >= RIBBON_STEP:
+		_ribbon_at = _rider
+		_start(_build_ribbon.bind(_rider))
 	while not _queue.is_empty() and _jobs.size() < JOBS:
-		var q: Dictionary = _queue.pop_front()
+		var q: Dictionary = _queue.pop_back()
 		_building[q.key] = Vector2(q.lod, 1.0 if q.flora else 0.0)
 		_start(_build_tile.bind(q.key, q.lod, q.flora))
 
@@ -696,13 +700,15 @@ func _add_tile_flora(root: Node3D, placed: Dictionary, fl: RealFlora, near_tile:
 
 ## The trail surface itself, fine enough for the groove and banks (0.25 m
 ## across), on every part of the route within RIBBON_R of the rider (a route
-## that passes a junction twice shows both roads). Rebuilt every 300 m.
+## that passes a junction twice shows both roads). Refresh on the worker
+## before the rider reaches the end of the fine (160 m) section.
+const RIBBON_STEP := 120.0
 const RIBBON_R := 700.0
 var _ribbon_at := Vector2(INF, INF)
 
 
 func _update_ribbon(_z: float) -> void:
-	if _ribbon != null and _rider.distance_to(_ribbon_at) < 300.0:
+	if _ribbon != null and _rider.distance_to(_ribbon_at) < RIBBON_R:
 		return
 	_ribbon_at = _rider
 	_finish_ribbon(_build_ribbon(_rider))
@@ -713,6 +719,7 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
+	var wear := PackedVector2Array()
 	var flat := PackedVector3Array()          # the ground itself, before the edges tuck in: for the light
 	var across := 24 if alpine else 18
 	var narrow := not sheets.is_empty()
@@ -738,6 +745,9 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 				var hd := rt.heading_at(zz)
 				var side := Vector3(-hd.z, 0.0, hd.x).normalized()
 				var pair := _ground_pair(zz)
+				var share := _ground_b_share(zz, pair)
+				# Ribbon offsets are positive to the left, opposite Trail's x.
+				var bend := -clampf(rt.curvature_at(zz) * 35.0, -1.0, 1.0)
 				for a in across + 1:
 					var o := lerpf(-half, half, float(a) / across)
 					var q := p + side * o
@@ -752,28 +762,28 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 					verts.append(Vector3(q.x, height(q.x, q.z) + lift, q.z))
 					flat.append(verts[-1] - Vector3(0.0, lift, 0.0))
 					norms.append(Vector3.UP)
-					uvs.append(Vector2(o, _ground_b_share(zz, pair)))
+					uvs.append(Vector2(o, share))
+					wear.append(Vector2(bend, 0.0))
 				rows += 1
 			i += 1
 			z = rt.sample_z(i)
+		# Follow the actual crossfall and grade so light travels over the
+		# banks. Never sample across a break at a bridge or repeated road.
+		var stride := across + 1
+		for row in rows:
+			for a in stride:
+				var v := base + row * stride + a
+				var lateral := flat[v + int(a < across)] - flat[v - int(a > 0)]
+				var along := flat[v + stride * int(row < rows - 1)] - flat[v - stride * int(row > 0)]
+				var normal := lateral.cross(along)
+				if normal.length_squared() > 1e-9:
+					norms[v] = (normal if normal.y > 0.0 else -normal).normalized()
 		for row in rows - 1:
 			for a in across:
 				var v := base + row * (across + 1) + a
 				var w := v + across + 1
 				idx.append_array([v, w + 1, v + 1, v, w, w + 1])   # facing up
-	if narrow:
-		# On a ledge its sides climb and fall: their real slope tells rock from soil.
-		var w := across + 1
-		for v in verts.size():
-			var a := v % w
-			var l := flat[v - 1 if a > 0 else v]
-			var rr := flat[v + 1 if a < across else v]
-			var b := flat[v - w] if v >= w and flat[v - w].distance_squared_to(flat[v]) < 9.0 else flat[v]
-			var f := flat[v + w] if v + w < flat.size() and flat[v + w].distance_squared_to(flat[v]) < 9.0 else flat[v]
-			var up := (rr - l).cross(f - b)
-			if up.length_squared() > 1e-9:
-				norms[v] = (up if up.y > 0.0 else -up).normalized()
-	return {"kind": "ribbon", "verts": verts, "norms": norms, "uvs": uvs, "idx": idx,
+	return {"kind": "ribbon", "wear": wear, "verts": verts, "norms": norms, "uvs": uvs, "idx": idx,
 		"pair": _ground_pair(rt.nearest_far(c.x, c.y).x)}
 
 
@@ -785,6 +795,7 @@ func _finish_ribbon(r: Dictionary) -> void:
 	a[Mesh.ARRAY_VERTEX] = r.verts
 	a[Mesh.ARRAY_NORMAL] = r.norms
 	a[Mesh.ARRAY_TEX_UV] = r.uvs
+	a[Mesh.ARRAY_TEX_UV2] = r.wear
 	a[Mesh.ARRAY_INDEX] = r.idx
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
@@ -833,7 +844,9 @@ func _update_far() -> void:
 		return
 	if _ring == null:
 		_ring_at = _rider
-		_finish_far(_build_far(_rider))
+		# Keep the first frame cheap. Refine on the same worker as later updates.
+		_finish_far(_build_far(_rider, 120))
+		_far_due = true
 	elif _rider.distance_to(_ring_at) >= FAR_EVERY:
 		_far_due = true
 
@@ -967,9 +980,8 @@ func _canyon_material(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("air_far_box", _inverse_box(sheets[1].box))
 
 
-func _build_far(c: Vector2) -> Dictionary:
+func _build_far(c: Vector2, segs := 360) -> Dictionary:
 	var rings := 40
-	var segs := 120
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()

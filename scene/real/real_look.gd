@@ -70,10 +70,13 @@ var mist := 0.0          ## valley mist 0..1 (mornings)
 ## (the `fixedscale` switch, or governor_enabled = false set by a tool).
 var governor_enabled := true
 var _viewport: SubViewport
+var _frames := RealQuality.FrameWindow.new()
+var _last_usec := 0
 var _avg_ms := 0.0         ## frame cost, smoothed over about 2 s
 var _age := 0.0            ## seconds since the ride began
 var _gov: Dictionary = {}  ## RealQuality.govern's state
 var _ssr_allowed := true
+var _ssao_allowed := true
 ## Shade under the canopy, contact shade and cloud shadows on the land (R43 stage 5).
 var shade: RealShade
 ## The sky's cloud settings its shadows must match (cloud_shape.gdshaderinc), copied to RealShade's cloud map.
@@ -148,7 +151,7 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.002
 	env.volumetric_fog_albedo = Color(0.92, 0.95, 1.0)
-	env.volumetric_fog_anisotropy = 0.6
+	env.volumetric_fog_anisotropy = 0.48
 	env.volumetric_fog_length = 96.0
 	env.volumetric_fog_detail_spread = 2.0
 	env.volumetric_fog_ambient_inject = 0.35
@@ -197,6 +200,7 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	if args.has("noshadows"):
 		sun.shadow_enabled = false
 	if args.has("nossao"):
+		_ssao_allowed = false
 		env.ssao_enabled = false
 	if args.has("novfog"):
 		env.volumetric_fog_enabled = false
@@ -218,6 +222,19 @@ func _sky(param: String, value: Variant) -> void:
 	sky_mat.set_shader_parameter(param, value)
 	clouds.mat.set_shader_parameter(param, value)
 
+## On a Retina display the extra occlusion pass costs more than a step
+## of render resolution. The canopy, contact and crevice maps still shade
+## the scene. Decide at resize time so the scaler never toggles this pass.
+## Keep the four splits on High, concentrating the smaller atlas around
+## the rider. The canopy map takes over in the distance.
+func _refresh_display_quality(viewport: SubViewport) -> void:
+	var large_mac := OS.get_name() == "macOS" and viewport.size.x * viewport.size.y >= 3840000
+	env.ssao_enabled = _ssao_allowed and not large_mac
+	var q: Dictionary = RealQuality.TABLE[RealQuality.tier]
+	RenderingServer.directional_shadow_atlas_set_size(2048 if large_mac else int(q.shadow_atlas), true)
+	sun.directional_shadow_max_distance = minf(86.0, q.shadow_dist) if large_mac else float(q.shadow_dist)
+
+
 ## The tier's settings (RealQuality): sun shadows, ambient occlusion, volumetric
 ## fog, wet reflections and cloud steps. The ranges of plants and grass are read
 ## by RealFlora and RealGrass themselves when the world is built.
@@ -227,15 +244,15 @@ func _apply_quality(viewport: SubViewport) -> void:
 	sun.shadow_enabled = true
 	# Godot has 1, 2 or 4 cascades (no 3).
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if splits <= 2 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = float(q.shadow_dist)
 	sun.directional_shadow_split_1 = float(q.split_1)
 	sun.directional_shadow_split_2 = float(q.split_2)
 	sun.directional_shadow_split_3 = float(q.split_3)
-	RenderingServer.directional_shadow_atlas_set_size(int(q.shadow_atlas), true)
 	# The cheapest soft filter: measured 0.4 ms a frame less than LOW at 50 %
 	# render scale (0.65 at 67 %), and the TAA leaves it looking the same.
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
-	env.ssao_enabled = bool(q.ssao)
+	_ssao_allowed = bool(q.ssao)
+	_refresh_display_quality(viewport)
+	viewport.size_changed.connect(_refresh_display_quality.bind(viewport))
 	env.volumetric_fog_enabled = bool(q.vfog)
 	_ssr_allowed = bool(q.ssr)
 	_sky("cloud_steps", int(q.cloud_steps))
@@ -294,6 +311,15 @@ func _on_noise() -> void:
 	clouds.refill()
 
 
+## Approximate the first bounce off nearby soil and foliage. The RGB
+## channels modulate sky fill under crowns. W controls leaf transmission.
+static func bounce_light(ground: Color, sunlight: Color, daylight: float, rain: float, autumn: bool) -> Vector4:
+	var direct := clampf(daylight, 0.0, 1.0) * (1.0 - rain)
+	var reflector := ground.lerp(Color(0.38, 0.19, 0.055), 0.72) if autumn else ground
+	var fill := reflector * sunlight * direct
+	return Vector4(fill.r, fill.g, fill.b, direct)
+
+
 ## Sun or moon for this moment of the world day (Daylight.state), rain greying it over.
 func apply_daylight(st: Dictionary, rain: float) -> void:
 	var night := bool(st.is_night)
@@ -318,7 +344,8 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 	# The light's own colour comes from the air it crosses: warm and weak near the horizon.
 	var elev := deg_to_rad(maxf(float(st.elev), 0.5))
 	var air := clampf(sin(elev) * 3.0, 0.0, 1.0)
-	var warm := Color(1.0, 0.55 + 0.4 * air, 0.3 + 0.62 * air)
+	var amber := 1.0 - smoothstep(0.08, 0.51, sin(elev))
+	var warm := Color(1.0, 0.938 - 0.398 * amber, 0.88 - 0.61 * amber).lerp(Color(0.91, 0.94, 1.0), rain)
 	if night:
 		sun.light_color = Color(0.62, 0.72, 1.0)
 		sun.light_energy = MOON_ENERGY * float(st.energy_mult) / 0.3
@@ -326,9 +353,14 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 		sun.light_color = warm
 		# Low sun crosses more air: weaker as well as warmer (auto exposure lifts the frame back).
 		sun.light_energy = SUN_ENERGY * smoothstep(-0.035, 0.07, sin(elev)) * lerpf(0.5, 1.0, air) * (1.0 - 0.75 * rain)
+	# Colour the indirect light on the CPU so vegetation, grass and soil
+	# share it without another render pass. Exclude the moon at night.
+	var clear_day := 0.0 if night else daylight * smoothstep(0.01, 0.18, sin(elev))
+	var bounce := bounce_light(ground_albedo(), warm, clear_day, rain, flora.biome_id == "autumn")
+	RenderingServer.global_shader_parameter_set("shade_bounce", bounce)
 	# With the sun low, and under cloud, the sky is more of the light: its share
 	# of the shade rises, so golden-hour shade and rain stay readable.
-	env.ambient_light_sky_contribution = lerpf(lerpf(0.85, SKY_AMBIENT, air), 0.95, rain)
+	env.ambient_light_sky_contribution = lerpf(lerpf(0.85, SKY_AMBIENT, air), 0.95, rain) - 0.065 * bounce.w
 	# Mist: thickest just after sunrise, a little again at dusk, held in the
 	# low ground (fog height, see set_mist_floor); rain thickens all of it.
 	var hour := float(st.hour)
@@ -336,12 +368,26 @@ func apply_daylight(st: Dictionary, rain: float) -> void:
 	var dusk := clampf(1.0 - absf(hour - 19.0) / 2.0, 0.0, 1.0) * 0.4
 	# The contrast step turns about mid grey and clips what lies under a few percent
 	# to black: none of it in the dark, where that is the whole land.
-	env.adjustment_contrast = lerpf(1.0, 1.08, clampf(float(st.daylight), 0.0, 1.0))
+	env.adjustment_contrast = lerpf(1.0, 1.08 - 0.05 * rain, clampf(float(st.daylight), 0.0, 1.0))
 	mist = maxf(morning, dusk) * (1.0 - rain)
-	env.fog_density = (0.00035 + 0.0004 * mist) * haze + RAIN_FOG * rain
-	env.fog_height_density = 0.045 * mist
-	env.volumetric_fog_density = 0.0016 + 0.0028 * mist + 0.005 * rain
+	_set_haze(sin(elev), bounce.w, rain)
 	shade.set_light(rain, leaf_green(), sun.directional_shadow_max_distance)
+
+
+func _set_haze(sun_height: float, clear_sun: float, rain: float) -> void:
+	# Keep tree silhouettes visible through the valley. Height fog acts
+	# on the near terrain alone, so avoid an opaque band against FarRange.
+	env.fog_density = (0.00046 + 0.00075 * mist) * haze + RAIN_FOG * rain
+	env.fog_height_density = 0.0045 * mist
+	# The volume ends at 96 m, so all distant trees look through the
+	# same sunlit air. Keep the shafts close and let depth fog separate
+	# the hills beyond, especially when looking toward a low sun.
+	var grazing := (1.0 - smoothstep(0.26, 0.71, sun_height)) * clear_sun
+	env.fog_sun_scatter = (0.075 - 0.047 * mist) * (1.0 - 0.8 * grazing)
+	sun.light_volumetric_fog_energy = 1.0 - 0.68 * grazing
+	env.volumetric_fog_anisotropy = 0.48 - 0.09 * grazing
+	env.volumetric_fog_ambient_inject = 0.35 - 0.17 * grazing
+	env.volumetric_fog_density = 0.0016 + 0.0008 * mist + 0.005 * rain - 0.00055 * grazing
 
 
 ## How green the light under this biome's trees is (leaves overhead; none under bare twigs).
@@ -466,7 +512,10 @@ func _on_meter(data: PackedByteArray) -> void:
 ## chunk arriving) is not counted.
 func _govern(delta: float) -> void:
 	_age += delta
-	if delta > 0.08:
+	var now_usec := Time.get_ticks_usec()
+	var elapsed := (now_usec - _last_usec) * 0.001
+	_last_usec = now_usec
+	if delta > 0.08 or elapsed > 80.0:
 		return                       # a stall (loading, a window move), not the scene's cost
 	var cost := delta * 1000.0
 	# Where the GPU timer works (Vulkan, D3D12), the frame's GPU cost is the
@@ -477,6 +526,8 @@ func _govern(delta: float) -> void:
 	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(_viewport.get_viewport_rid())
 	if gpu > 0.0:
 		cost = minf(cost, gpu)
+	elif OS.get_name() == "macOS":
+		_frames.sample(elapsed)
 	if _avg_ms <= 0.0:
 		_avg_ms = cost
 	_avg_ms = lerpf(_avg_ms, cost, 1.0 - exp(-delta / 2.0))
@@ -486,9 +537,11 @@ func _govern(delta: float) -> void:
 	if _gov.is_empty():
 		_gov = RealQuality.new_state(now)
 	_gov.scale = now
-	_gov = RealQuality.govern(_gov, _avg_ms, delta, RealQuality.scale_max())
+	_gov = RealQuality.govern(_gov, _avg_ms, delta, RealQuality.scale_max(),
+			_frames.overloaded(_avg_ms), _frames.has_headroom())
 	var want := float(_gov.scale)
 	if not is_equal_approx(want, now):
+		_frames.reset()
 		_viewport.scaling_3d_scale = want
 		if OS.get_cmdline_user_args().has("scalelog"):
 			print("[scale] %.2f -> %.2f at avg %.1f ms%s" % [now, want, _avg_ms, " (probe)" if _gov.probing else ""])
