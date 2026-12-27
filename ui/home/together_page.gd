@@ -7,7 +7,6 @@ const SHOWN_NAMES := 6
 
 var home: Control
 var _list: VBoxContainer
-var _name: LineEdit
 var _shown := ""                   ## what the cards say now: built again only when it changes
 
 
@@ -23,9 +22,7 @@ static func title_of(s: Dictionary) -> String:
 
 
 func refresh() -> void:
-	if _name and _name.has_focus():
-		return                      # typing
-	var now := str([App.group_servers, App.group_name, home.peek.answers, Group.state, Group.address, Group.problem,
+	var now := str([App.group_servers, App.rider_name, home.peek.answers, Group.state, Group.address, Group.problem,
 		Group.riders.values().map(func(r: Dictionary) -> String: return r.name)])
 	if now == _shown:
 		return
@@ -34,14 +31,6 @@ func refresh() -> void:
 		_list.remove_child(c)
 		c.queue_free()
 	var head := HomeUI.section(_list, "Servers")
-	_name = HudStyle.input(head, App.group_name, "Your name")
-	_name.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_name.custom_minimum_size.x = 210
-	_name.max_length = GroupProtocol.MAX_NAME
-	_name.add_theme_font_size_override("font_size", 19)
-	_name.text_submitted.connect(func(_t: String) -> void: _name.release_focus())
-	_name.focus_exited.connect(_on_name)
 	HomeUI.pill(head, "Add server", func() -> void: home.open_server({}))
 	var g := HomeUI.grid(_list, 2)
 	for s: Dictionary in App.group_servers:
@@ -50,16 +39,6 @@ func refresh() -> void:
 	if Group.problem != "":
 		HomeUI.text(_list, Group.problem, 17, 520, Color(1, 0.6, 0.6))
 	HomeUI.space(_list, 90)
-
-
-func _on_name() -> void:
-	var n := _name.text.strip_edges()
-	if n == App.group_name:
-		return
-	App.group_name = GroupProtocol.clean_name(n) if n != "" else ""
-	App.save_settings()
-	if Group.joined():                 # others see the new one at once
-		App.join_group(Group.address, App.group_password(Group.address))
 
 
 func _server(g: GridContainer, s: Dictionary) -> void:
@@ -75,7 +54,7 @@ func _server(g: GridContainer, s: Dictionary) -> void:
 	var count := 0
 	var out := 0
 	if mine and Group.joined():
-		names.append(App.group_name if App.group_name != "" else "You")
+		names.append(App.rider_name if App.rider_name != "" else "You")
 		for r in Group.riders.values():
 			names.append(str(r.name))
 	else:

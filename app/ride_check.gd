@@ -270,7 +270,7 @@ func _settled() -> void:
 ## controls, join, ride from Today, see the others, leave (R52).
 func _group(home: Node, server: String) -> void:
 	App.group_servers = []
-	App.group_name = ""
+	App.rider_name = ""
 	(home._tab_buttons["Together"] as Button).pressed.emit()
 	await _frames(30)
 	var add := _button(home, "Add server")
@@ -279,8 +279,14 @@ func _group(home: Node, server: String) -> void:
 		return
 	add.pressed.emit()
 	await _frames(30)
+	var field := home.find_child("RiderName", true, false) as LineEdit   # a first group ride asks for it
+	if field == null:
+		_fail("did not ask for a name")
+		return
+	field.text = "Check"
+	_button(home, "Next").pressed.emit()
+	await _frames(30)
 	var panel := home.find_children("*", "GroupPanel", true, false)[0] as GroupPanel
-	panel._name.text = "Check"
 	panel._server.text = server
 	_button(panel, "Join").pressed.emit()
 	await _settled()

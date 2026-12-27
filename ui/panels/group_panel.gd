@@ -1,12 +1,11 @@
 class_name GroupPanel
 extends VBoxContainer
-## A group ride server's sheet (R52): a name, its address, a password when it
+## A group ride server's sheet (R52): its address, a password when it
 ## wants one, and Join. Home's Together keeps the servers and shows who is there.
 
 signal joined
 
 var server := {}                 ## the one to join or change; {} for a new one
-var _name: LineEdit
 var _server: LineEdit
 var _password: LineEdit
 var _password_row: Control
@@ -17,8 +16,6 @@ var _asked := false              ## Join was pressed here
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 12)
-	_name = HudStyle.input(HudStyle.row(self, "Name"), App.group_name)
-	_name.max_length = GroupProtocol.MAX_NAME
 	_server = HudStyle.input(HudStyle.row(self, "Server"), str(server.get("address", "")))
 	_server.text_submitted.connect(func(_t: String) -> void: _on_join())
 	_password_row = HudStyle.row(self, "Password")     # only once a server asks for one
@@ -36,7 +33,6 @@ func _ready() -> void:
 
 
 func _on_join() -> void:
-	App.group_name = GroupProtocol.clean_name(_name.text)
 	var to := _server.text.strip_edges()
 	if to == "":
 		_server.grab_focus()

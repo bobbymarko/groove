@@ -10,6 +10,7 @@ var workout: Workout
 var ftp: int = 200
 var weight_kg := 80.0          # rider weight, always stored in kg
 var units := "metric"          # "metric" (kg, km/h) | "imperial" (lbs, mph)
+var rider_name := ""          # what others see in group rides
 var auto_pause := true         # the workout pauses on zero watts and resumes when pedalling (R33)
 const BIKE_KG := 14.0          # fat bike, added to the rider for the speed model
 var real_quality := ""        # "low" | "medium" | "high": how much the realistic look draws (RealQuality); chosen from the GPU on first run
@@ -25,7 +26,6 @@ var last_ride_spotted: Dictionary = {}   ## wildlife seen on the last ride (R44)
 var last_ride_journal := ""
 var prompt_upload := false   # the summary screen asks about sharing the ride just finished
 var group_server := ""       ## the last group ride server joined (R52), as typed
-var group_name := ""         ## what others see there
 var group_servers: Array = []   ## servers on Home's Together: {address, title, scene}, in the order added
 var group_stay := false      ## still in the group when Groove was last open: join again
 var guide_seen := false      # the How to ride guide opened by itself once, on a first start
@@ -98,7 +98,7 @@ func _ready() -> void:
 		units = str(_cfg.get_value("rider", "units", units))
 		auto_pause = bool(_cfg.get_value("rider", "auto_pause", auto_pause))
 		group_server = str(_cfg.get_value("group", "server", group_server))
-		group_name = str(_cfg.get_value("group", "name", group_name))
+		rider_name = str(_cfg.get_value("rider", "name", _cfg.get_value("group", "name", rider_name)))   # was kept with the servers up to 0.0.21-beta.2
 		group_stay = bool(_cfg.get_value("group", "stay", false))
 		var saved: Variant = _cfg.get_value("group", "servers") if _cfg.has_section_key("group", "servers") else null
 		if saved is Array:
@@ -204,7 +204,19 @@ func join_group(address: String, password := "") -> void:
 	save_group_password(address, password)
 	save_settings()
 	Group.look = CharacterLook.to_net(character)
-	Group.join(address, group_name, password, group_secret())
+	Group.join(address, rider_name, password, group_secret())
+
+
+## The rider's own name; others in a group ride see the new one at once.
+func set_rider_name(raw: String) -> void:
+	var n := raw.strip_edges()
+	n = GroupProtocol.clean_name(n) if n != "" else ""
+	if n == rider_name:
+		return
+	rider_name = n
+	save_settings()
+	if Group.joined():
+		join_group(Group.address, group_password(Group.address))
 
 
 func leave_group() -> void:
@@ -312,7 +324,7 @@ func save_settings() -> void:
 	_cfg.set_value("rider", "auto_pause", auto_pause)
 	_cfg.set_value("app", "guide_seen", guide_seen)
 	_cfg.set_value("group", "server", group_server)
-	_cfg.set_value("group", "name", group_name)
+	_cfg.set_value("rider", "name", rider_name)
 	_cfg.set_value("group", "servers", group_servers)
 	_cfg.set_value("group", "stay", group_stay)
 	_cfg.set_value("rider", "character", JSON.stringify(character))
