@@ -9,6 +9,8 @@ const PEDAL := 90.0              ## metres within which legs and wheels turn
 const TAG_FADE := 90.0           ## names begin to fade here,
 const TAG_END := 140.0           ## and are gone here (the list still has them)
 const HEAD := 1.95               ## metres above the ground: just over a head
+const TRACKS := 45.0             ## metres within which a rider leaves a tyre track and dust
+const TRACK_KEEP := 140          ## samples of track each of them keeps (about 20 m)
 
 const APART := 0.15              ## seconds between new riders: building one takes a few frames' time
 
@@ -89,6 +91,7 @@ func update(delta: float, distance: float) -> void:
 			_place(r, track, distance + gap, _bunch.aside(int(id)) - track.aside)      # lanes count to the left, steering to the right
 			if absf(gap) < PEDAL:
 				r.animate(track.cadence if track.riding else 0.0, track.speed, delta)
+			_trail_behind(s, r, track, absf(gap) < TRACKS)
 			_place_tag(s, r, gap)
 	_spread_tags()
 	_list_clock += delta
@@ -97,13 +100,30 @@ func update(delta: float, distance: float) -> void:
 		_fill_list(distance)
 
 
+## What a rider leaves behind, as we do: dust off the rear wheel and a tyre track.
+func _trail_behind(s: Dictionary, r: Rider, track: RiderTrack, close: bool) -> void:
+	var rolling := close and track.riding
+	(s.dust as WheelDust).update(track.speed if rolling else 0.0, float(_scene.get("_rain")))
+	if rolling and track.speed > 0.05:
+		(s.marks as TreadMarks).add(r.to_global(Vector3(0.0, 0.0, -0.55)), r.global_transform.basis.x, _scene.terrain.surface)
+
+
 func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	var r := Rider.new()
 	r.fat_bike = _scene.snowy()      # a city bike's own choice in snow; ours may be fat by choice
 	r.look = CharacterLook.sanitize(look) if not look.is_empty() else stand_in(id)
 	_scene.rider.get_parent().add_child(r)
 	light_bike(r)
-	return {"rider": r, "tag": _outlined(_tags, rider_name, 600), "look": look}
+	var real := _scene.real != null
+	var dust := WheelDust.new()
+	dust.position = Vector3(0.0, 0.04, -0.62)
+	dust.set_real(real)
+	dust.set_ground(_scene.snowy(), bool(ScenePreset.get_preset(Palette.preset_id).get("dust_dark", false)))
+	r.add_child(dust)
+	var marks := TreadMarks.new(real)       # (its own place in the world; it goes when its rider does)
+	marks.keep = TRACK_KEEP
+	r.add_child(marks)
+	return {"rider": r, "tag": _outlined(_tags, rider_name, 600), "look": look, "dust": dust, "marks": marks}
 
 
 ## Bikes are painted for the Pixel and Smooth looks, whose bands of light glare in the

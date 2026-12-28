@@ -222,7 +222,7 @@ func _ready() -> void:
 		_world.add_child(hill_shade)
 	backdrop = Backdrop.new()
 	_world.add_child(backdrop)
-	marks = TreadMarks.new()
+	marks = TreadMarks.new(look_mode == "real")
 	_world.add_child(marks)
 	rider = Rider.new()
 	var app_c := get_node_or_null("/root/App")
@@ -246,9 +246,9 @@ func _ready() -> void:
 		_world.add_child(sea)
 	dust = WheelDust.new()
 	dust.position = Vector3(0.0, 0.04, -0.62)   # just behind the rear contact patch
+	dust.set_real(real != null)      # (unlit puffs were a pale blob in the realistic light)
 	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)))
 	rider.add_child(dust)
-	dust.visible = real == null      # made for the pixel looks: a pale blob in the realistic light
 	if bool(_preset.get("zombies", false)):
 		horde = Horde.new()
 		horde.rider = rider
@@ -615,7 +615,7 @@ func _process(raw_delta: float) -> void:
 	_place_rider()
 	if others:
 		others.update(raw_delta, distance)
-	if riding and speed > 0.05 and look_mode != "real":   # the realistic ground draws its own wheel line
+	if riding and speed > 0.05:
 		marks.add(rider.to_global(Vector3(0.0, 0.0, -0.55)), rider.global_transform.basis.x, terrain.surface)
 	dust.update(speed if riding else 0.0, _rain)
 	if horde:

@@ -3,7 +3,13 @@ extends CPUParticles3D
 ## Puffs kicked up behind the rear wheel: dust on dirt, spray on snow. Sits at
 ## the rear contact patch; emits while the bike is rolling, harder when fast.
 
+const REAL_DUST := Color(0.8, 0.7, 0.56)      ## dry trail dirt in the air: paler than the ground it left
+const REAL_SNOW := Color(0.92, 0.94, 0.98)
+const REAL_ASH := Color(0.2, 0.19, 0.18)
+
 var _snow := false
+var _real := false                ## the realistic look: lit puffs in the ground's own colours
+var _dark := false
 
 
 func _init() -> void:
@@ -41,13 +47,30 @@ func _init() -> void:
 	spread = 40.0
 
 
+## The realistic look: the puffs take the scene's light (wheel_dust.gdshader)
+## instead of glowing in their own colour, which showed there as a pale blob.
+func set_real(on: bool) -> void:
+	if on == _real:
+		return
+	_real = on
+	if on:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scene/rider/wheel_dust.gdshader")
+		m.set_shader_parameter("disc", _soft_disc())
+		material_override = m
+	set_ground(_snow, _dark)
+
+
 ## Ground type: dirt hangs as a drifting dust cloud; snow is thrown up as small
 ## clumps that arc back and fall straight down.
 ## `dark`: ash and soot hang darker than the ground (Apocalypse) instead of lighter.
 func set_ground(snow: bool, dark := false) -> void:
 	var c := Palette.SNOW_BRIGHT if snow else (Palette.TRAIL_DARK.darkened(0.35) if dark else Palette.TRAIL.lightened(0.18))
+	_dark = dark
+	if _real:
+		c = REAL_SNOW if snow else (REAL_ASH if dark else REAL_DUST)
 	var g := Gradient.new()
-	g.set_color(0, Color(c.r, c.g, c.b, 0.9 if snow else 0.65))
+	g.set_color(0, Color(c.r, c.g, c.b, (0.85 if snow else 0.5) if _real else (0.9 if snow else 0.65)))
 	g.set_color(1, Color(c.r, c.g, c.b, 0.0 if not snow else 0.6))
 	color_ramp = g
 	_snow = snow
@@ -76,6 +99,16 @@ func set_ground(snow: bool, dark := false) -> void:
 		scale_amount_max = 1.0
 		grow.add_point(Vector2(0.0, 0.4))
 		grow.add_point(Vector2(1.0, 1.6))
+	if _real:
+		# Seen from a few metres back in the other views, and on the riders of a
+		# group: fuller puffs that hang a little longer than the pixel looks' did.
+		amount = 56 if snow else 44
+		scale_amount_min *= 1.9
+		scale_amount_max *= 1.9
+		if not snow:
+			lifetime = 1.7
+			spread = 46.0
+			gravity = Vector3(0.0, 0.4, 0.0)
 	scale_amount_curve = grow
 
 
