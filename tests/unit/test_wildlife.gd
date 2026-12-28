@@ -174,3 +174,63 @@ func test_a_flock_goes_up_in_a_ripple_nearest_first() -> void:
 	var _unused := d0
 	root.queue_free()
 	t.free()
+
+
+## Level, dry ground along a trail (no chunks, nothing drawn).
+class Level extends TerrainStreamer:
+	func surface(_x: float, _z: float, _t: Trail = trail) -> float:
+		return 0.0
+	func cover_at(_x: float, _z: float) -> Dictionary:
+		return {"wood": 0.2, "edge": 0.8, "open": 0.8, "water": 0.5, "wet": false, "snow": 0.0, "biome": "summer"}
+
+
+func test_birds_on_the_ground_keep_off_the_trail() -> void:
+	# The trail is the riders': songbirds and crows feed beside it, and hop about
+	# for minutes without one of them coming onto it.
+	var trail := Trail.new()
+	var land := Level.new(trail)
+	for id in ["songbird", "crow"]:
+		for side in [-1.0, 1.0]:
+			var f := WildFlock.new()
+			var z := 300.0
+			var at := Vector3(trail.x_at(z) + side * Wildlife.VERGE.x, 0.0, z)
+			f.setup(id, land, at, 7, Vector3(side, 0.0, 0.0), 5)
+			for i in 2400:
+				f.step(0.05, Vector3(trail.x_at(0.0), 0.0, 0.0), false)
+				for b in f._birds:
+					var lat := absf((b.pos as Vector3).x - trail.x_at((b.pos as Vector3).z))
+					assert_true(lat >= WildFlock.KEEP_OFF - 0.01, "%s %.2f m from the middle" % [id, lat])
+					if lat < WildFlock.KEEP_OFF - 0.01:
+						f.free()
+						land.free()
+						return
+			f.free()
+	land.free()
+
+
+func test_a_crossing_deer_starts_sooner_for_a_fast_rider() -> void:
+	# Slow: the usual distance. Fast: far enough that five seconds on, the rider
+	# is still well short of where it crossed.
+	assert_near(Wildlife.cross_room(40.0, 3.0), 40.0, 0.01)
+	for v in [8.0, 12.0, 18.0]:
+		var room := Wildlife.cross_room(40.0, v)
+		assert_true(room - v * Wildlife.CROSS_TIME >= Wildlife.CROSS_CLEAR - 0.01, "%.0f m/s: %.0f m" % [v, room])
+
+
+func test_code_built_animals_are_whole() -> void:
+	# Every vertex of a built body is a number and on one of its bones, and the
+	# parts are closed at their ends (a leg's first ring is a point, not a rim).
+	for id in ["fox", "rabbit", "raccoon"]:
+		var m := AnimalGen._build(id, "", "summer")
+		var arr := m.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		assert_true(v.size() > 1500, "%s: %d vertices" % [id, v.size()])
+		var lo := INF
+		for i in v.size():
+			assert_true(v[i].is_finite(), "%s vertex %d" % [id, i])
+			if bones[i * 4] == AnimalGen.LEG0:
+				lo = minf(lo, Vector2(v[i].x, v[i].y).length())
+		var sh := AnimalGen.shape(id)
+		assert_true(lo < float(sh.leg_r) * 0.2, "%s: the upper leg is open at its end (%.4f)" % [id, lo])
+

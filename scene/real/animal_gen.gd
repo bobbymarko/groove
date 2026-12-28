@@ -53,6 +53,29 @@ const COATS := {
 		"dark": Color(0.06, 0.06, 0.06)},
 }
 
+## How each body is drawn. girth, deep (depth against width) and arch (the
+## back's rise, body radii) run from the rump (first) to the chest (last);
+## neck_base/neck_top: the neck's thickness at its ends (neck radii); cheek: the
+## skull's width against its height; muzzle: [at the stop, at the nose] (head
+## radii); drop: how far the nose hangs below the skull's line; eye: [how far
+## along the skull, out, up, size] (head radii); ear: its width from root to tip;
+## fore, hind: leg thickness (leg radii); shoulder, haunch: the upper leg's
+## swell; paw, paw_wide: the foot's size and how flat and wide it is.
+const PROFILES := {
+	"deer": {"girth": [0.9, 1.0, 1.0, 1.0, 1.05, 0.95], "deep": [1.0, 1.0, 1.0, 1.05, 1.1, 1.05], "arch": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+		"neck_base": 1.75, "neck_top": 0.8, "cheek": 0.9, "muzzle": [0.55, 0.3], "drop": 0.18, "eye": [0.6, 0.6, 0.25, 0.13], "nose": 0.14,
+		"ear": [0.5, 1.0, 0.9, 0.55, 0.1], "fore": 1.3, "hind": 1.6, "shoulder": 1.5, "haunch": 1.7, "paw": 0.8, "paw_wide": 0.9},
+	"fox": {"girth": [0.78, 0.92, 0.9, 0.95, 1.08, 0.98], "deep": [0.95, 0.98, 0.92, 1.05, 1.25, 1.15], "arch": [0.0, 0.06, 0.05, 0.03, 0.0, 0.0],
+		"neck_base": 1.9, "neck_top": 1.05, "cheek": 1.28, "muzzle": [0.5, 0.26], "drop": 0.22, "eye": [0.68, 0.66, 0.3, 0.12], "nose": 0.13,
+		"ear": [0.85, 1.0, 0.8, 0.5, 0.06], "fore": 1.25, "hind": 1.45, "shoulder": 1.5, "haunch": 2.0, "paw": 0.95, "paw_wide": 1.0},
+	"rabbit": {"girth": [0.95, 1.22, 1.2, 1.05, 0.92, 0.8], "deep": [1.0, 1.05, 1.05, 1.0, 1.0, 1.0], "arch": [0.0, 0.22, 0.3, 0.2, 0.06, 0.0],
+		"neck_base": 1.5, "neck_top": 1.05, "cheek": 0.92, "muzzle": [0.78, 0.55], "drop": 0.2, "eye": [0.62, 0.66, 0.3, 0.15], "nose": 0.1,
+		"ear": [0.45, 0.95, 1.0, 0.8, 0.25], "fore": 1.45, "hind": 1.5, "shoulder": 1.5, "haunch": 2.3, "paw": 1.1, "paw_wide": 1.15},
+	"raccoon": {"girth": [0.92, 1.15, 1.18, 1.08, 0.98, 0.86], "deep": [1.0, 1.05, 1.08, 1.05, 1.0, 1.0], "arch": [0.0, 0.25, 0.36, 0.28, 0.1, 0.0],
+		"neck_base": 1.6, "neck_top": 1.1, "cheek": 1.3, "muzzle": [0.52, 0.3], "drop": 0.25, "eye": [0.7, 0.6, 0.28, 0.1], "nose": 0.14,
+		"ear": [0.9, 1.0, 0.95, 0.7, 0.2], "fore": 1.55, "hind": 1.8, "shoulder": 1.5, "haunch": 1.8, "paw": 1.25, "paw_wide": 1.3},
+}
+
 static var _meshes: Dictionary = {}     ## "species:variant" -> ArrayMesh
 static var _material: ShaderMaterial
 static var _models: Dictionary = {}     ## species -> ArrayMesh from tools/import_animal.gd, or null
@@ -186,64 +209,86 @@ static func _build(species: String, variant: String, biome: String) -> ArrayMesh
 	var b := Parts.new(species, coat)
 	var L := float(s.len)
 	var R := float(s.r)
-	# Body: an egg along z, deeper at the chest, the rump rounder on a rabbit or raccoon.
-	var rear := 1.15 if species in ["rabbit", "raccoon"] else 0.95
-	b.loft(BODY, -L * 0.5, L * 0.5, 14, 12, func(t: float) -> Vector3:
-		var e := sin(PI * clampf(t * 0.98 + 0.01, 0.0, 1.0))
-		var deep := lerpf(rear, 1.05, t)
-		return Vector3(R * float(s.w) * pow(e, 0.6) * deep, R * pow(e, 0.55) * deep, (t - 0.5) * 0.06 * R))
-	# Neck: from the shoulders up and forward (its bone points along it).
+	var pr: Dictionary = PROFILES.get(species, PROFILES.deer)
+	# Body: an egg along z whose girth, depth and back line follow the species
+	# (a fox deep in the chest and tucked up behind, a raccoon and a rabbit humped).
+	# The back keeps its line where the body is deeper: the depth goes into the belly.
+	b.loft(BODY, -L * 0.5, L * 0.5, 22, 16, func(t: float) -> Vector3:
+		var e := pow(sin(PI * clampf(t * 0.96 + 0.02, 0.0, 1.0)), 0.55)
+		var g := R * e * _curve(pr.girth, t)
+		var deep := _curve(pr.deep, t)
+		return Vector3(g * float(s.w), g * deep, R * _curve(pr.arch, t) * e - g * (deep - 1.0)))
+	# Neck: from the shoulders up and forward (its bone points along it), full
+	# where it leaves the shoulders so the two run together.
 	var n: Array = s.neck
-	b.loft(NECK, -float(n[1]) * 1.4, float(n[0]) + float(n[1]) * 0.4, 7, 10, func(t: float) -> Vector3:
-		var r := float(n[1]) * lerpf(1.75, 0.8, smoothstep(0.0, 0.8, t)) * _cap(t)
-		return Vector3(r * 0.8, r, 0.0))
-	# Head: skull then snout, tapering to the nose, the jaw a little low.
+	b.loft(NECK, -float(n[1]) * 1.6, float(n[0]) + float(n[1]) * 0.5, 9, 12, func(t: float) -> Vector3:
+		var r := float(n[1]) * lerpf(float(pr.neck_base), float(pr.neck_top), smoothstep(0.0, 0.85, t)) * _cap(t)
+		return Vector3(r * 0.85, r, 0.0))
+	# Head: a skull wide across the cheeks, then the muzzle tapering to the nose,
+	# the jaw line a little low.
 	var h: Array = s.head
 	var hl := float(h[0])
 	var hr := float(h[1])
 	var sn := float(s.snout)
-	b.loft(HEAD, -hr * 0.6, hl, 9, 10, func(t: float) -> Vector3:
-		var skull := sin(PI * clampf(t / (1.0 - sn) * 0.5 + 0.12, 0.0, 1.0))
-		var w := hr * lerpf(skull, lerpf(0.55, 0.22, (t - (1.0 - sn)) / sn), smoothstep(1.0 - sn - 0.1, 1.0 - sn + 0.1, t))
-		return Vector3(w * 0.9, w, -hr * 0.18 * smoothstep(0.5, 1.0, t)))
+	b.loft(HEAD, -hr * 0.7, hl, 14, 12, func(t: float) -> Vector3:
+		var skull := pow(sin(PI * clampf(t / (1.0 - sn) * 0.5 + 0.1, 0.0, 1.0)), 0.7)
+		var m := clampf((t - (1.0 - sn)) / sn, 0.0, 1.0)
+		var muzzle := lerpf(float(pr.muzzle[0]), float(pr.muzzle[1]), m) * (1.0 - 0.75 * smoothstep(0.86, 1.0, m))
+		var k := smoothstep(1.0 - sn - 0.16, 1.0 - sn + 0.12, t)
+		var w := hr * lerpf(skull, muzzle, k)
+		return Vector3(w * lerpf(float(pr.cheek), 0.85, k), w, -hr * float(pr.drop) * smoothstep(0.45, 1.0, t)))
+	var eye_z := (hl + hr * 0.7) * (1.0 - sn) * float(pr.eye[0]) - hr * 0.7
 	for side in [-1.0, 1.0]:
-		var o := Vector3(hr * 0.42 * side, -hr * 0.05, hl * 0.22 - hr * 0.6 * 0.3)
-		b.ball(HEAD, o + Vector3(0.0, hr * 0.15, 0.0), hr * 0.14, coat.dark, "eye")
+		b.ball(HEAD, Vector3(hr * float(pr.eye[1]) * side, hr * float(pr.eye[2]), eye_z), hr * float(pr.eye[3]), coat.dark, "eye")
+	b.ball(HEAD, Vector3(0.0, -hr * float(pr.drop) + hr * 0.04, hl - hr * 0.02), hr * float(pr.nose), coat.dark, "nose")
 	if variant == "buck":
 		_antlers(b, hr, hl)
-	# Ears: flat leaves on their own bones.
+	# Ears on their own bones: a fox's tall and pointed, a rabbit's long leaves,
+	# a raccoon's small and round.
 	var e: Array = s.ears
 	for i in 2:
-		b.loft(EAR_L + i, 0.0, float(e[0]), 5, 6, func(t: float) -> Vector3:
-			var w := float(e[1]) * sin(PI * clampf(t * 0.85 + 0.12, 0.0, 1.0))
-			return Vector3(w, w * 0.35, 0.0))
+		b.loft(EAR_L + i, -float(e[0]) * 0.08, float(e[0]), 8, 10, func(t: float) -> Vector3:
+			var w := float(e[1]) * _curve(pr.ear, t)
+			return Vector3(w, maxf(w * 0.3, float(e[1]) * 0.05), 0.0))
 	# Tail.
 	var tl: Array = s.tail
-	b.loft(TAIL, 0.0, float(tl[0]), 7, 9, func(t: float) -> Vector3:
-		var r := float(tl[1]) * (0.6 + 0.4 * float(tl[2]) * sin(PI * clampf(t * 0.9 + 0.1, 0.0, 1.0))) * _cap(t)
+	b.loft(TAIL, -float(tl[1]) * 0.4, float(tl[0]), 12, 12, func(t: float) -> Vector3:
+		var r := float(tl[1]) * (0.55 + 0.45 * float(tl[2]) * sin(PI * clampf(t * 0.82 + 0.1, 0.0, 1.0))) * _cap(t)
 		return Vector3(r, r, 0.0))
-	# Legs: three tapered bones each.
+	# Legs: three bones each, every one rounded at both ends and as thick as its
+	# neighbour where they meet, so a bent joint is a smooth knuckle. The upper
+	# one is a haunch or shoulder: deep fore and aft, flat against the body.
 	var lr := float(s.leg_r)
 	for leg in LEGS:
 		var lens: Array = s.fore if leg < 2 else s.hind
-		var thick := 1.6 if leg >= 2 else 1.3
+		var thick := float(pr.hind) if leg >= 2 else float(pr.fore)
+		var radii := [lr * thick * float(pr.haunch if leg >= 2 else pr.shoulder), lr * thick, lr * lerpf(thick, 1.0, 0.6), lr * float(pr.paw)]
 		for seg in 3:
-			var r0 := lr * lerpf(thick, 0.75, float(seg) / 3.0)
-			var r1 := lr * lerpf(thick, 0.75, float(seg + 1) / 3.0)
-			var swell := 0.0
-			if seg == 0:
-				r0 *= 1.7      # the thigh or shoulder swells into the body
-				swell = 0.35
-			elif seg == 1:
-				swell = 0.25   # the forearm or gaskin a little fuller in its upper half
+			var r0 := float(radii[seg])
+			var r1 := float(radii[seg + 1])
+			var len := float(lens[seg])
 			var bone := LEG0 + leg * 3 + seg
-			var last := seg == 2
-			# Segments run on past their joints into the next (no gap at a bent knee);
-			# only the foot is rounded off, at the hoof or paw.
-			b.loft(bone, -r0 * 0.9, float(lens[seg]) + (r1 * 0.5 if last else r1 * 0.9), 6, 8, func(t: float) -> Vector3:
-				var r := lerpf(r0, r1, smoothstep(0.0, 1.0, t)) * (1.0 + swell * sin(PI * clampf(t * 1.4, 0.0, 1.0))) * (_cap(maxf(t, 0.5)) if last else 1.0)
-				return Vector3(r * (0.7 if seg == 0 else 0.8), r, 0.0))
+			var flat := 0.62 if seg == 0 else (0.85 if seg == 1 else float(pr.paw_wide))
+			var z0 := -r0 * 0.85
+			var z1 := len + r1 * (0.85 if seg < 2 else 0.6)
+			b.loft(bone, z0, z1, 10, 10, func(t: float) -> Vector3:
+				var z := lerpf(z0, z1, t)
+				var r := lerpf(r0, r1, smoothstep(0.0, 1.0, clampf(z / len, 0.0, 1.0)))
+				if seg == 0:
+					r *= 1.0 + 0.25 * sin(PI * clampf(z / len, 0.0, 1.0))     # the muscle's swell
+				if z < 0.0:
+					r *= sqrt(maxf(1.0 - pow(z / z0, 2.0), 0.0004))
+				elif z > len:
+					r *= sqrt(maxf(1.0 - pow((z - len) / (z1 - len), 2.0), 0.0004))
+				return Vector3(r * flat, r, 0.0))
 	return b.commit(material())
+
+
+## A smooth curve through evenly spaced values, at t in 0..1.
+static func _curve(vals: Array, t: float) -> float:
+	var x := clampf(t, 0.0, 1.0) * (vals.size() - 1)
+	var i := mini(int(x), vals.size() - 2)
+	return lerpf(float(vals[i]), float(vals[i + 1]), smoothstep(0.0, 1.0, x - i))
 
 
 ## Rounds a part's ends shut (1 along most of it, 0 at the very ends).
@@ -325,7 +370,7 @@ class Parts:
 			for k in 6:
 				var a0 := first + i * 7 + k
 				var a1 := a0 + 7
-				idx.append_array([a0, a0 + 1, a1, a0 + 1, a1 + 1, a1])
+				idx.append_array([a0, a1, a0 + 1, a0 + 1, a1, a1 + 1])
 
 	## A thin tapering tube (antler beams and tines) of one colour.
 	func tube(bone: int, pts: PackedVector3Array, r0: float, r1: float, col: Color) -> void:
@@ -397,14 +442,17 @@ class Parts:
 				if bone == BODY:
 					col = col.lerp(belly, smoothstep(-0.6, -0.9, up))
 				elif bone == HEAD:
-					var mask := smoothstep(0.35, 0.5, t) * (1.0 - smoothstep(0.7, 0.82, t)) * smoothstep(-0.6, 0.0, up)
-					col = col.lerp(dark, mask)                                                            # the black mask
-					col = col.lerp(belly, smoothstep(0.84, 0.92, t) * (1.0 - smoothstep(0.96, 1.0, t)))   # pale muzzle
-					col = col.lerp(dark, smoothstep(0.97, 1.0, t))
+					var pale := belly.lightened(0.35)
+					col = col.lerp(pale, smoothstep(0.26, 0.34, t) * (1.0 - smoothstep(0.38, 0.44, t)) * smoothstep(-0.2, 0.3, up) * 0.8)   # pale brows
+					var mask := smoothstep(0.38, 0.44, t) * (1.0 - smoothstep(0.56, 0.64, t)) * smoothstep(-0.75, -0.35, up) * (1.0 - 0.6 * smoothstep(0.9, 1.0, up))
+					col = col.lerp(dark, mask)                                                            # the black mask across the eyes
+					col = col.lerp(pale, 0.75 * smoothstep(0.6, 0.68, t) * (1.0 - smoothstep(0.8, 0.9, t)) * (1.0 - 0.8 * smoothstep(0.5, 0.9, up)))   # pale muzzle, a dark stripe down the nose
+					col = col.lerp(dark, 0.6 * smoothstep(0.84, 0.92, t))
+					col = col.lerp(dark, smoothstep(0.96, 1.0, t))
 				elif bone == TAIL:
 					col = col.lerp(dark, 1.0 if fposmod(t * 5.0, 1.0) >= 0.5 else 0.0)                               # ringed
 				elif bone >= LEG0:
-					col = col.lerp(dark, 0.5 * smoothstep(0.3, 1.0, t))
+					col = col.lerp(dark, (0.85 if (bone - LEG0) % 3 == 2 else 0.25 + 0.3 * float((bone - LEG0) % 3 == 1) * smoothstep(0.3, 1.0, t)))
 				elif bone == EAR_L or bone == EAR_R:
 					col = col.lerp(belly, smoothstep(0.6, 1.0, t))
 		# A little irregularity, so no two patches of coat are the same flat colour.

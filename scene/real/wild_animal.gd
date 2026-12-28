@@ -436,7 +436,7 @@ func _pose() -> void:
 	if bool(g.hump) and speed > 0.5:
 		pitch += 0.18 * sin(TAU * (_phase - 0.05))
 	if species == "rabbit" and speed < 0.3:
-		pitch += 0.22                                     # sitting up at the front
+		pitch += 0.12                                     # sitting up a little at the front
 	var tb := Transform3D(Basis(Vector3.RIGHT, -pitch), Vector3(0.0, body_y, 0.0))
 	_bone(AnimalGen.BODY, tb)
 	# Legs: two-bone IK from hip to ankle; the foot bone from ankle to toe.
