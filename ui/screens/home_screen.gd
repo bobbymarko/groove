@@ -160,10 +160,32 @@ func _on_peek(address: String) -> void:
 
 ## Join one of the kept servers; without a name yet, ask for it first.
 func join(address: String) -> void:
-	if App.group_name == "":
-		open_server(App.group_entry(address))
+	if App.rider_name == "":
+		ask_name(func() -> void:
+			_side.close()
+			join(address))
 		return
 	App.join_group(address, App.group_password(address))
+
+
+## The rider's name, asked once before a first group ride; Settings has it from then on.
+func ask_name(then: Callable) -> void:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	_side.header(v, "Display name")
+	var field := HudStyle.input(v, "")
+	field.name = "RiderName"
+	field.max_length = GroupProtocol.MAX_NAME
+	var next := func() -> void:
+		App.set_rider_name(field.text)
+		if App.rider_name == "":
+			field.grab_focus()
+		else:
+			then.call()
+	field.text_submitted.connect(func(_t: String) -> void: next.call())
+	HudStyle.button(v, "Next", 14, next, "primary")
+	_side.show_content(v)
+	field.grab_focus.call_deferred()
 
 
 ## A server's sheet: a new one ({}), or one to join or change.
@@ -174,6 +196,9 @@ func open_server(s: Dictionary) -> void:
 			panel = c
 	if panel:
 		panel.refresh()              # still open: the server said no
+		return
+	if App.rider_name == "":
+		ask_name(func() -> void: open_server(s))
 		return
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)

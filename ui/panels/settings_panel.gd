@@ -5,6 +5,7 @@ extends VBoxContainer
 
 var _pages: Array[Control] = []
 var _tabs: HBoxContainer
+var _name: LineEdit
 var _ftp: LineEdit
 var _weight: LineEdit
 var _key: LineEdit
@@ -42,6 +43,11 @@ func save() -> void:
 		App.set_secret("intervals_api_key", key)
 		Sync.configure_intervals(key)
 	_save_strava_app()
+
+
+func _save_name() -> void:
+	App.set_rider_name(_name.text)
+	_name.text = App.rider_name
 
 
 func _weight_text() -> String:
@@ -167,6 +173,10 @@ func _build_ui() -> void:
 	# --- Rider & sync ---
 	var rider := _page()
 	var r := HudStyle.section(rider, "Rider")
+	_name = HudStyle.input(HudStyle.row(r, "Display name"), App.rider_name)
+	_name.max_length = GroupProtocol.MAX_NAME
+	_name.text_submitted.connect(func(_t: String) -> void: _save_name())
+	_name.focus_exited.connect(_save_name)
 	var ftp_row := HudStyle.row(r, "FTP")
 	_ftp = HudStyle.input(ftp_row, str(App.ftp))
 	_ftp.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
