@@ -57,4 +57,34 @@ func test_free_ride_feels_the_hill() -> void:
 	var q := RidePhysics.new()
 	for i in 600:
 		q.step(220.0, 8.0, 0.1)
-	assert_near(q.speed, RidePhysics.steady_speed(220.0, 0.0), 0.2)    # workouts: hills are scenery
+	assert_near(q.speed, RidePhysics.steady_speed(220.0, 0.0), 0.2)    # off a route: hills are scenery
+
+
+func test_few_watts_creep_up_a_wall() -> void:
+	var p := RidePhysics.new()
+	p.grade_effect = 1.0
+	p.crr = 0.008
+	p.cda = 0.4
+	for i in 600:
+		p.step(60.0, 20.0, 0.1)
+	assert_true(p.speed > 0.2 and p.speed < 0.5, "%.2f m/s" % p.speed)
+	for i in 100:
+		p.step(0.0, 20.0, 0.1)
+	assert_near(p.speed, 0.0, 0.01, "no watts, no climbing")
+
+
+func test_a_workout_on_a_mountain_gets_as_far_as_its_watts() -> void:
+	var r := RouteLibrary.load_route("res://assets/routes/mount-rainier/route.gpx")
+	var w := WorkoutLoader.load_file("res://workouts/threshold_3x10.zwo", 200)
+	var far := {}
+	for ftp: float in [150.0, 300.0]:
+		far[ftp] = Course.distance_at(r, w, w.total_duration(), ftp, 94.0)
+	assert_true(far[150.0] < 7000.0, "150 W FTP is still climbing: %.0f m" % far[150.0])
+	assert_true(far[300.0] > far[150.0] * 1.5, "twice the watts go much further: %.0f m" % far[300.0])
+
+
+func test_past_the_end_the_estimate_carries_on() -> void:
+	var r := RouteLibrary.load_route("res://assets/routes/angels-landing/route.gpx")
+	var w := WorkoutLoader.load_file("res://workouts/endurance_60.zwo", 300)
+	assert_near(Course.distance_at(r, w, w.total_duration(), 300.0, 94.0), r.length, 0.1)
+	assert_true(Course.distance_at(r, w, w.total_duration(), 300.0, 94.0, true, true) > r.length + 500.0)

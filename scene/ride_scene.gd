@@ -168,13 +168,11 @@ func _ready() -> void:
 		trail.grade_provider = func(z: float) -> Variant:
 			var d := z - route_start
 			return route.grade_at(maxf(d, 0.0)) if d <= route.length else null
-		# Any ride on a real route rolls like a gravel bike; a free ride also feels its hills.
+		# Any ride on a route rolls like a gravel bike and feels its hills, a workout too:
+		# how far its watts get you is the point (Bob, 2026-12-27).
 		physics.crr = RidePhysics.GRAVEL_CRR
 		physics.cda = RidePhysics.GRAVEL_CDA
-		if app_r and app_r.route_free:
-			physics.grade_effect = 1.0
-		if route.land != null:
-			physics.grade_effect = 1.0    # a course made for the workout: its climbs are ridden slower (Course.speed)
+		physics.grade_effect = 1.0
 	# True map (R42): in the realistic look, a route with its real ground fetched
 	# is ridden on that ground, along its real shape.
 	var dem: RouteDem = null
@@ -593,6 +591,8 @@ func current_grade() -> float:
 func _process(raw_delta: float) -> void:
 	var delta := raw_delta * time_scale
 	var grade := trail.grade_at(distance)
+	if route != null and not map_mode and distance - route_start > route.length:
+		grade = 0.0              # past its end in the pixel looks the hills are made up: scenery only
 	var speed := physics.roll_out(delta) if paused else physics.step(power, grade, delta, riding)
 	if trail is RouteTrail and trail.fine:      # a real mountain trail: brake for its hairpins
 		var most: float = trail.brake_speed(distance)
