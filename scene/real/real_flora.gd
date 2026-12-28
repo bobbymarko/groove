@@ -10,12 +10,12 @@ extends RefCounted
 const BIOMES := {
 	"winter": {"range": 1300.0, "snow_line": 250.0, "range_rock": Color(0.3, 0.3, 0.32), "range_scrub": Color(0.12, 0.16, 0.12), "water": "ice", "ground": "snow", "snow": 0.5, "spruce": 0.92, "broad": 0.0, "bare": 0.08, "trees": 0.55,
 		"needle": Color(0.087, 0.189, 0.096), "bark": Color(0.24, 0.19, 0.15),
-		"grass": Color(0.4, 0.35, 0.24), "grass_h": 0.55, "grass_blades": 7, "grass_density": 0.13,
+		"grass": Color(0.4, 0.35, 0.24), "grass_h": 0.55, "grass_density": 0.13,
 		"bush": 0.0, "rock": Color(0.42, 0.41, 0.4), "rocks": 1.0,
 		"under": {"seed": 0.8, "seed_col": Color(0.5, 0.42, 0.26), "young": 1.0, "bare_shrub": 0.6, "log": 0.5, "stump": 0.4, "stick": 0.3, "stones": 0.3}},
 	"summer": {"range": 700.0, "range_scrub": Color(0.16, 0.22, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.25, "broad": 0.75, "bare": 0.0, "trees": 0.5,
 		"needle": Color(0.087, 0.203, 0.084), "bark": Color(0.27, 0.22, 0.17), "leaves": [Color(0.1, 0.22, 0.05), Color(0.13, 0.25, 0.05)],
-		"grass": Color(0.13, 0.24, 0.06), "grass_h": 0.5, "grass_blades": 15, "grass_density": 1.0,
+		"grass": Color(0.13, 0.24, 0.06), "grass_h": 0.5, "grass_density": 1.0,
 		"flowers": [Color(0.95, 0.93, 0.85), Color(0.95, 0.78, 0.15)], "flower_share": 0.06,
 		"bush": 0.6, "rock": Color(0.4, 0.39, 0.37), "rocks": 0.6, "moss": 0.6,
 		"under": {"fern": 1.0, "fern_col": Color(0.11, 0.25, 0.055), "herb": 1.0, "herb_col": Color(0.2, 0.36, 0.08), "umbel": 0.7, "fireweed": 0.8,
@@ -24,14 +24,14 @@ const BIOMES := {
 	"autumn": {"range": 800.0, "range_scrub": Color(0.3, 0.22, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.2, "broad": 0.8, "bare": 0.05, "trees": 0.5,
 		"needle": Color(0.087, 0.189, 0.084), "bark": Color(0.25, 0.2, 0.16),
 		"leaves": [Color(0.75, 0.32, 0.05), Color(0.8, 0.55, 0.08), Color(0.55, 0.12, 0.04), Color(0.45, 0.45, 0.08)],
-		"grass": Color(0.24, 0.22, 0.08), "grass_h": 0.45, "grass_blades": 14, "grass_density": 0.95,
+		"grass": Color(0.24, 0.22, 0.08), "grass_h": 0.45, "grass_density": 0.95,
 		"bush": 0.5, "rock": Color(0.4, 0.38, 0.35), "rocks": 0.7, "moss": 0.4,
 		"under": {"fern": 0.8, "fern_col": Color(0.4, 0.3, 0.07), "herb": 0.6, "herb_col": Color(0.4, 0.34, 0.09), "seed": 0.8, "seed_col": Color(0.46, 0.36, 0.2),
 			"sapling": 0.7, "young": 0.4, "shrub": 0.5, "thorn": 0.4, "log": 0.5, "stump": 0.3, "stick": 0.6,
 			"litter": 1.0, "litter_col": Color(0.46, 0.26, 0.09), "verge_litter": 1.0, "stones": 0.5}},
 	"spring": {"range": 650.0, "range_scrub": Color(0.18, 0.26, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.2, "broad": 0.8, "bare": 0.0, "trees": 0.45,
 		"needle": Color(0.102, 0.23, 0.096), "bark": Color(0.28, 0.23, 0.18), "leaves": [Color(0.2, 0.36, 0.06), Color(0.93, 0.74, 0.8)],
-		"grass": Color(0.15, 0.3, 0.06), "grass_h": 0.4, "grass_blades": 15, "grass_density": 1.0,
+		"grass": Color(0.15, 0.3, 0.06), "grass_h": 0.4, "grass_density": 1.0,
 		"flowers": [Color(0.95, 0.93, 0.85), Color(0.95, 0.8, 0.12), Color(0.55, 0.35, 0.8), Color(0.85, 0.2, 0.15)], "flower_share": 0.25,
 		"bush": 0.6, "rock": Color(0.42, 0.41, 0.39), "rocks": 0.5, "moss": 0.7,
 		"under": {"fern": 0.6, "fern_col": Color(0.2, 0.36, 0.08), "herb": 1.0, "herb_col": Color(0.24, 0.42, 0.09), "umbel": 1.2,
@@ -40,13 +40,13 @@ const BIOMES := {
 	# prickly pear, barrel cactus and creosote on decomposed-granite gravel,
 	# granite boulders, rugged mountains behind, a big clear sky and a high sun.
 	"desert": {"range": 1500.0, "range_rock": Color(0.36, 0.265, 0.2), "range_scrub": Color(0.3, 0.28, 0.17), "ground": "desert", "snow": 0.0, "spruce": 0.0, "broad": 0.0, "bare": 0.0, "saguaro": 0.6, "palo": 0.4, "trees": 0.32,
-		"grass": Color(0.46, 0.41, 0.28), "grass_h": 0.32, "grass_blades": 9, "grass_density": 0.14,
+		"grass": Color(0.46, 0.41, 0.28), "grass_h": 0.32, "grass_density": 0.14,
 		"bush": 1.6, "rock": Color(0.56, 0.47, 0.4), "rocks": 2.2, "clouds": 0.22, "noon": 62.0,
 		"relief": 320.0, "relief_from": 280.0, "hills": 0.3,
 		"under": {"seed": 0.4, "seed_col": Color(0.34, 0.33, 0.28), "dry": 1.0, "dry_col": Color(0.4, 0.385, 0.31), "log": 0.25, "stick": 0.8, "stones": 2.0}},
 	# Zion's canyon (Showcase): pinyon and juniper on the rock ("broad"), cottonwoods by the river ("spruce": what a map's tall woods are).
 	"canyon": {"range": 1500.0, "range_rock": Color(0.45, 0.24, 0.15), "range_scrub": Color(0.3, 0.28, 0.17), "ground": "desert", "snow": 0.0, "spruce": 0.0, "broad": 1.0, "bare": 0.0, "trees": 1.0,
-		"grass": Color(0.42, 0.37, 0.22), "grass_h": 0.36, "grass_blades": 9, "grass_density": 0.3,
+		"grass": Color(0.42, 0.37, 0.22), "grass_h": 0.36, "grass_density": 0.3,
 		"bush": 1.3, "rock": Color(0.52, 0.3, 0.2), "rocks": 1.3, "clouds": 0.3, "noon": 62.0,
 		"soil": Vector3(0.44, 0.23, 0.13), "path": Vector3(0.52, 0.32, 0.21),
 		"under": {"seed": 0.4, "seed_col": Color(0.4, 0.37, 0.27), "dry": 1.0, "dry_col": Color(0.44, 0.4, 0.28), "log": 0.3, "stick": 0.7, "stones": 1.6}},
@@ -54,19 +54,19 @@ const BIOMES := {
 	"alpine": {"range": 1500.0, "ground": "grass", "slim": 0.6,      # firs up here are spires
 		 "snow": 0.0, "spruce": 1.0, "broad": 0.0, "bare": 0.0, "trees": 0.55,
 		"needle": Color(0.062, 0.135, 0.078), "bark": Color(0.3, 0.28, 0.26), "leaves": [Color(0.12, 0.2, 0.05), Color(0.26, 0.09, 0.035)],
-		"grass": Color(0.17, 0.22, 0.065), "grass_h": 0.3, "grass_blades": 15, "grass_density": 1.0,
+		"grass": Color(0.17, 0.22, 0.065), "grass_h": 0.3, "grass_density": 1.0,
 		"flowers": [Color(0.3, 0.27, 0.8), Color(0.85, 0.12, 0.1), Color(0.93, 0.93, 0.88), Color(0.3, 0.27, 0.8)], "flower_share": 0.16,
 		"bush": 0.7, "bush_leaves": Color(0.24, 0.085, 0.035), "rock": Color(0.44, 0.42, 0.4), "rocks": 0.9, "clouds": 0.35, "noon": 62.0,
 		"path": Vector3(0.27, 0.24, 0.205),
 		"under": {"herb": 1.0, "herb_col": Color(0.16, 0.29, 0.08), "umbel": 0.9, "fireweed": 0.35, "seed": 0.7, "seed_col": Color(0.5, 0.46, 0.34),
 			"young": 0.5, "shrub": 0.9, "shrub_col": Color(0.13, 0.17, 0.05), "log": 0.1, "stones": 0.9}},
 	"alpine_rock": {"range": 1500.0, "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 0.0, "bare": 0.0, "trees": 0.0,
-		"grass": Color(0.17, 0.22, 0.065), "grass_h": 0.2, "grass_blades": 9, "grass_density": 0.0,
+		"grass": Color(0.17, 0.22, 0.065), "grass_h": 0.2, "grass_density": 0.0,
 		"bush": 0.0, "rock": Color(0.41, 0.39, 0.37), "rocks": 4.0,
 		"under": {"stones": 3.5}},
 	"birchwood": {"range": 700.0, "range_scrub": Color(0.18, 0.24, 0.1), "water": "river", "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 1.0, "bare": 0.0, "trees": 0.55, "birch": true,
 		"bark": Color(0.8, 0.78, 0.74), "leaves": [Color(0.3, 0.42, 0.08), Color(0.24, 0.38, 0.07)],
-		"grass": Color(0.16, 0.28, 0.07), "grass_h": 0.5, "grass_blades": 15, "grass_density": 1.0,
+		"grass": Color(0.16, 0.28, 0.07), "grass_h": 0.5, "grass_density": 1.0,
 		"flowers": [Color(0.95, 0.93, 0.85)], "flower_share": 0.05,
 		"bush": 0.4, "rock": Color(0.42, 0.41, 0.39), "rocks": 0.4, "moss": 0.6,
 		"under": {"fern": 1.2, "bracken": 0.7, "fern_col": Color(0.14, 0.29, 0.06), "herb": 0.8, "herb_col": Color(0.22, 0.38, 0.085), "umbel": 0.5, "fireweed": 0.5,
@@ -78,7 +78,7 @@ const BIOMES := {
 	"coast": {"range": 900.0, "range_scrub": Color(0.2, 0.24, 0.12), "water": "sea", "ground": "grass", "snow": 0.0, "spruce": 0.7, "broad": 0.3, "bare": 0.0, "trees": 0.22,
 		"seaward": 0.2,     # trees and bushes on the sea's side of the trail, against the inland side: the view stays open
 		"needle": Color(0.0725, 0.162, 0.084), "bark": Color(0.26, 0.21, 0.17), "leaves": [Color(0.12, 0.2, 0.06), Color(0.16, 0.22, 0.07)],
-		"grass": Color(0.24, 0.26, 0.1), "grass_h": 0.45, "grass_blades": 13, "grass_density": 0.9,
+		"grass": Color(0.24, 0.26, 0.1), "grass_h": 0.45, "grass_density": 0.9,
 		"flowers": [Color(0.95, 0.75, 0.15), Color(0.6, 0.45, 0.8)], "flower_share": 0.04,
 		"bush": 1.1, "rock": Color(0.46, 0.44, 0.41), "rocks": 1.8,
 		"under": {"seed": 1.0, "seed_col": Color(0.52, 0.46, 0.26), "herb": 0.6, "herb_col": Color(0.24, 0.32, 0.1), "shrub": 0.9, "shrub_col": Color(0.13, 0.2, 0.08),
@@ -88,7 +88,7 @@ const BIOMES := {
 	"dunes": {"range": 260.0, "range_scrub": Color(0.26, 0.28, 0.15), "water": "sea", "shore": "dunes", "sand": Vector4(0.62, 0.54, 0.4, 1.15), "ground": "grass", "snow": 0.0, "spruce": 0.8, "broad": 0.2, "bare": 0.0, "trees": 0.14,
 		"seaward": 0.0, "hills": 0.3, "relief": 30.0,
 		"needle": Color(0.102, 0.176, 0.084), "bark": Color(0.28, 0.23, 0.18), "leaves": [Color(0.16, 0.22, 0.08), Color(0.2, 0.24, 0.1)],
-		"grass": Color(0.33, 0.33, 0.15), "grass_h": 0.55, "grass_blades": 12, "grass_density": 0.75,
+		"grass": Color(0.33, 0.33, 0.15), "grass_h": 0.55, "grass_density": 0.75,
 		"flowers": [Color(0.9, 0.8, 0.3), Color(0.85, 0.5, 0.65)], "flower_share": 0.02,
 		"bush": 0.9, "rock": Color(0.5, 0.48, 0.44), "rocks": 0.15,
 		"sea_deep": Vector3(0.012, 0.036, 0.048), "sea_glow": Vector3(0.06, 0.17, 0.15), "swell": 1.1,
@@ -99,7 +99,7 @@ const BIOMES := {
 	"tropical": {"range": 900.0, "range_rock": Color(0.3, 0.28, 0.2), "range_scrub": Color(0.09, 0.2, 0.06), "water": "sea", "shore": "tropical", "sand": Vector4(0.82, 0.76, 0.62, 1.55), "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 0.45, "bare": 0.0, "palm": 0.55, "trees": 0.5,
 		"seaward": 0.16, "palm_shore": 1.0, "palm_col": Color(0.15, 0.26, 0.05), "noon": 72.0,
 		"bark": Color(0.36, 0.3, 0.23), "leaves": [Color(0.07, 0.2, 0.04), Color(0.1, 0.24, 0.04)],
-		"grass": Color(0.16, 0.29, 0.06), "grass_h": 0.42, "grass_blades": 13, "grass_density": 0.85,
+		"grass": Color(0.16, 0.29, 0.06), "grass_h": 0.42, "grass_density": 0.85,
 		"flowers": [Color(0.95, 0.3, 0.35), Color(0.98, 0.7, 0.15)], "flower_share": 0.04,
 		"bush": 0.8, "rock": Color(0.26, 0.24, 0.22), "rocks": 0.5, "moss": 0.4,
 		"sea_deep": Vector3(0.004, 0.05, 0.11), "sea_lagoon": Vector3(0.03, 0.3, 0.29), "sea_shallow": Vector3(0.72, 0.95, 0.92), "sea_glow": Vector3(0.04, 0.3, 0.26),
@@ -107,7 +107,7 @@ const BIOMES := {
 		"under": {"fern": 1.2, "bracken": 0.5, "fern_col": Color(0.1, 0.27, 0.05), "herb": 1.0, "herb_col": Color(0.15, 0.33, 0.06), "shrub": 0.9, "shrub_col": Color(0.08, 0.22, 0.045),
 			"log": 0.3, "stick": 0.4, "stones": 0.3}},
 	"apocalypse": {"range": 900.0, "range_rock": Color(0.22, 0.2, 0.19), "range_scrub": Color(0.2, 0.19, 0.16), "water": "river", "water_tint": Color(0.05, 0.05, 0.03), "ground": "grass", "snow": 0.0, "spruce": 0.0, "broad": 0.0, "bare": 1.0, "trees": 0.35,
-		"bark": Color(0.18, 0.16, 0.14), "grass": Color(0.3, 0.27, 0.16), "grass_h": 0.4, "grass_blades": 8, "grass_density": 0.3,
+		"bark": Color(0.18, 0.16, 0.14), "grass": Color(0.3, 0.27, 0.16), "grass_h": 0.4, "grass_density": 0.3,
 		"bush": 0.0, "rock": Color(0.3, 0.29, 0.28), "rocks": 1.0,
 		"under": {"seed": 0.6, "seed_col": Color(0.28, 0.25, 0.18), "bare_shrub": 0.8, "log": 1.0, "stump": 0.8, "stick": 1.2, "stones": 0.8}},
 }
@@ -128,6 +128,13 @@ const UNDER_FADE := 18.0
 const SMALL_NEAR := 24.0         ## a bush's, boulder's or log's close-up hands over to its cheap version around here (times range_mult)
 const LOW_FAR := 100.0           ## low things end here (saplings, young spruces, stumps, barrel cacti)
 const SHADE_SMALL := 23.0        ## small plants throw shadows within this (cast by their cheap version)
+## _add_small's `end` for the undergrowth: under_far() and under_low_far() as the
+## tier has them when the plant is drawn (a biome's plants are kept for the whole
+## run and the tier can change between rides: a number worked out when they were
+## made left the tiles ending where the last tier's did, and the materials where this one's do).
+const END_UNDER := -1.0
+const END_UNDER_LOW := -2.0
+const MAX_PICTURES := 24         ## tree variants a biome's picture atlas holds (real_impostor.gdshader's sizes[] and rows[])
 const UNDER_REACH := 28.0        ## undergrowth is planted within this of the trail (thinning fast past a dozen metres); under TerrainStreamer.BAND_WIDTH, so each chunk's lies in one band, and near enough its middle for BAND_PAD
 
 static var _cache: Dictionary = {}   # biome id -> RealFlora
@@ -186,9 +193,15 @@ var _saguaro: Array[int] = []
 var _palo: Array[int] = []
 var _palm: Array[int] = []
 var _pools: Dictionary = {}          # what scatter picks from: "bush", "rock", "fern", "log"... -> Array[int] of mesh indices
-var _ends: Dictionary = {}           # small plant index -> where it is gone (metres)
+var _ends: Dictionary = {}           # small plant index -> where it is gone (metres, or END_UNDER / END_UNDER_LOW)
+var _versions: Dictionary = {}       # small_versions' answers, for the tier and preview they were worked out in
+var _versions_tier := ""
+var _versions_debug := ""
+var _ranged := ""                    # the tier and ranges its materials were last set for (_stamp)
+var _tree_pools: Array = []          # _pick_tree's kinds in its order, and the biome's share of each
+var _tree_weights := PackedFloat64Array()
+var _tree_total := 0.0
 var _shade_mats: Dictionary = {}     # small plant index -> the material its cheap version wears as shadow caster
-var _casts: Dictionary = {}          # small plants of one version that throw a shadow near the trail
 var _patch := FastNoiseLite.new()    ## where the undergrowth's drifts lie
 var _clump := FastNoiseLite.new()
 var _wood := FastNoiseLite.new()     ## where the far slopes are wooded and where open
@@ -199,21 +212,27 @@ var _bake_list: Array = []           # trees waiting for their pictures: {mesh, 
 var _picture_mat: ShaderMaterial
 var _pictures := true
 static var _scenes: Dictionary = {}     # biome id -> RealFlora, as for_scene makes it
+static var _args_read := false
 
 
 static func for_biome(id: String) -> RealFlora:
 	if not BIOMES.has(id):
 		id = "summer"
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("lodview=") and debug_version == "":
-			debug_version = a.trim_prefix("lodview=")
-			detail_range = 0.0 if debug_version == "picture" else 5000.0
+	if not _args_read:
+		_args_read = true          # (the command line does not change: read once, not at every biome crossing)
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("lodview=") and debug_version == "":
+				debug_version = a.trim_prefix("lodview=")
+				detail_range = 0.0 if debug_version == "picture" else 5000.0
 	if not _cache.has(id):
 		var f := RealFlora.new()
 		f.biome_id = id
 		f._build(id)
+		f._ranged = _stamp()
 		_cache[id] = f
-	return _cache[id]
+	var have: RealFlora = _cache[id]
+	have._refresh_ranges()
+	return have
 
 
 ## A biome's plants for a small scene (Campsite): no far pictures of its trees,
@@ -224,12 +243,41 @@ static func for_scene(id: String) -> RealFlora:
 		f.biome_id = id
 		f._pictures = false
 		f._build(id)
-		for m: Array in f._lod_mats:
-			if m[1] in ["mid", "mid_only"]:
-				(m[0] as ShaderMaterial).set_shader_parameter("lod_out", 100000.0)
-				(m[0] as ShaderMaterial).set_shader_parameter("far_end", 100000.0)
+		f._scene_ranges()
+		f._ranged = _stamp()
 		_scenes[id] = f
-	return _scenes[id]
+	# (made on one tier and opened again on another, its materials kept the old
+	# tier's ranges while Campsite chose each tree's versions by the new one's)
+	var have: RealFlora = _scenes[id]
+	have._refresh_ranges()
+	return have
+
+
+## A small scene's trees have no pictures: their middle versions carry on, and
+## sway, all the way out.
+func _scene_ranges() -> void:
+	for m: Array in _lod_mats:
+		if m[1] in ["mid", "mid_only"]:
+			(m[0] as ShaderMaterial).set_shader_parameter("lod_out", 100000.0)
+			(m[0] as ShaderMaterial).set_shader_parameter("far_end", 100000.0)
+			(m[0] as ShaderMaterial).set_shader_parameter("sway_end", 100000.0)
+
+
+## What the materials' ranges hang on: the quality tier, the preview and this ride's tree ranges.
+static func _stamp() -> String:
+	return "%s %s %f %f %f" % [RealQuality.tier, debug_version, detail_range, tree_far, tree_far_z]
+
+
+## Set every material's ranges again if any of that changed since they were last set.
+func _refresh_ranges() -> void:
+	var now := _stamp()
+	if now == _ranged:
+		return
+	_ranged = now
+	for lm: Array in _lod_mats:
+		_apply_range(lm[0], lm[1])
+	if not _pictures:
+		_scene_ranges()
 
 
 func ground_type() -> String:
@@ -278,10 +326,12 @@ func _build(id: String) -> void:
 		rock_mat.set_shader_parameter("rock_lichen", 0.12)
 		SurfaceTex.bark(bark_mat, "bark_oak")
 		_build_canyon(bark_mat, leaf_mat, needle_mat, twig_mat, rock_mat)
+		_pool_trees()
 		_bake_pictures(snow)
 		return
 	if biome.get("ground", "") == "desert":
 		_build_desert(bark_mat, leaf_mat, twig_mat, rock_mat)
+		_pool_trees()
 		_bake_pictures(snow)
 		return
 	# Scanned bark (palo verde above keeps its smooth noise bark): pine on spruces, oak on broadleaves and bare trees.
@@ -302,14 +352,17 @@ func _build(id: String) -> void:
 			var wood := birch_mat if birch else bark_mat
 			# A birch's limbs in the middle version are pale too.
 			var limb := Color(0.7, 0.68, 0.64) if birch else bark_col
+			var bloom_mat: ShaderMaterial        # the leaf material with petals: one for every tree in flower
 			for i in 4:
 				var sd := 200 + i
 				var lc: Color = cols[i % cols.size()]
 				var bloom := lc.r > 0.6 and lc.b > 0.5        # a pale pink or white "leaf" is a tree in flower
 				var lm := leaf_mat
 				if bloom:
-					lm = leaf_mat.duplicate() as ShaderMaterial
-					lm.set_shader_parameter("petals", 1.0)
+					if bloom_mat == null:
+						bloom_mat = leaf_mat.duplicate() as ShaderMaterial
+						bloom_mat.set_shader_parameter("petals", 1.0)
+					lm = bloom_mat
 				_add(PlantGen.broadleaf(sd, _role(wood, "near"), _role(lm, "near"), lc, bark_col, birch, false, 0, bloom), "broad",
 						PlantGen.broadleaf(sd, null, _role(lm, "mid"), lc, limb, birch, false, 1, bloom),
 						PlantGen.broadleaf(sd, null, _role(lm, "shade"), lc, limb, birch, false, 2, bloom), lc)
@@ -345,6 +398,7 @@ func _build(id: String) -> void:
 		air.shader = load("res://scene/real/real_airborne.gdshader")
 		air.set_shader_parameter("butterfly", wings)
 		_add_small("butterfly" if wings else "fall", "flat", PlantGen.airborne(air, wings), null, null, 23.0)
+	_pool_trees()
 	_bake_pictures(snow)
 
 
@@ -368,23 +422,23 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 	var cells: Array = [PlantGen.LEAF_A, PlantGen.LEAF_B, PlantGen.LEAF_C]
 	if float(u.get("fern", 0.0)) > 0.0:
 		var fc: Color = u.get("fern_col", Color(0.11, 0.25, 0.055))
-		_add_small("fern", "bush", PlantGen.fern(500, under, fc), null, null, under_far())
-		_add_small("bracken", "bush", PlantGen.fern(510, under, fc.lerp(Color(fc.r * 1.2, fc.g * 1.05, fc.b, 1.0), 0.6), true), null, null, under_far())
+		_add_small("fern", "bush", PlantGen.fern(500, under, fc), null, null, END_UNDER)
+		_add_small("bracken", "bush", PlantGen.fern(510, under, fc.lerp(Color(fc.r * 1.2, fc.g * 1.05, fc.b, 1.0), 0.6), true), null, null, END_UNDER)
 	if float(u.get("herb", 0.0)) > 0.0:
 		var hc: Color = u.get("herb_col", Color(0.12, 0.24, 0.055))
 		# (both stand over the meadow's grass: a lower herb would only hide in it)
-		_add_small("herb", "flat", PlantGen.leafy_herb(520, low, [PlantGen.HERB_C], 0.5, 7, hc), null, null, under_low_far())
-		_add_small("herb", "flat", PlantGen.leafy_herb(521, low, [PlantGen.LEAF_SMALL, PlantGen.HERB_C, PlantGen.LEAF_SMALL], 0.68, 9, hc), null, null, under_low_far())
+		_add_small("herb", "flat", PlantGen.leafy_herb(520, low, [PlantGen.HERB_C], 0.5, 7, hc), null, null, END_UNDER_LOW)
+		_add_small("herb", "flat", PlantGen.leafy_herb(521, low, [PlantGen.LEAF_SMALL, PlantGen.HERB_C, PlantGen.LEAF_SMALL], 0.68, 9, hc), null, null, END_UNDER_LOW)
 	if float(u.get("umbel", 0.0)) > 0.0:
-		_add_small("umbel", "flat", PlantGen.herb(530, under, [PlantGen.HERB_A], 1.15, 2, Color(1.0, 1.0, 1.0), 0.9), null, null, under_far())
+		_add_small("umbel", "flat", PlantGen.herb(530, under, [PlantGen.HERB_A], 1.15, 2, Color(1.0, 1.0, 1.0), 0.9), null, null, END_UNDER)
 	if float(u.get("fireweed", 0.0)) > 0.0:
-		_add_small("fireweed", "flat", PlantGen.herb(540, under, [PlantGen.HERB_B], 1.5, 2, Color(1.0, 1.0, 1.0), 0.62), null, null, under_far())
+		_add_small("fireweed", "flat", PlantGen.herb(540, under, [PlantGen.HERB_B], 1.5, 2, Color(1.0, 1.0, 1.0), 0.62), null, null, END_UNDER)
 	if float(u.get("seed", 0.0)) > 0.0:
 		for i in 2:
-			_add_small("seed", "flat", PlantGen.herb(550 + i, dry, [PlantGen.SEED_A], 0.8 + 0.25 * i, 2, u.get("seed_col", Color(0.5, 0.42, 0.26)), 0.8, 0.75), null, null, under_far())
+			_add_small("seed", "flat", PlantGen.herb(550 + i, dry, [PlantGen.SEED_A], 0.8 + 0.25 * i, 2, u.get("seed_col", Color(0.5, 0.42, 0.26)), 0.8, 0.75), null, null, END_UNDER)
 	if float(u.get("dry", 0.0)) > 0.0:
 		for i in 2:
-			_add_small("dry", "flat", PlantGen.herb(555 + i, dry, [PlantGen.GRASS_A, PlantGen.GRASS_B], 0.4 + 0.15 * i, 4, u.get("dry_col", Color(0.6, 0.52, 0.32)), 1.0, 0.8), null, null, under_far())
+			_add_small("dry", "flat", PlantGen.herb(555 + i, dry, [PlantGen.GRASS_A, PlantGen.GRASS_B], 0.4 + 0.15 * i, 4, u.get("dry_col", Color(0.6, 0.52, 0.32)), 1.0, 0.8), null, null, END_UNDER)
 	if float(u.get("sapling", 0.0)) > 0.0 and float(biome.broad) > 0.0:
 		var stem := Color(0.6, 0.57, 0.52) if birch else bark_col
 		_add_small("sapling", "bush", PlantGen.sapling(560, _role(leaf_mat, "low"), leaves[0], stem, [PlantGen.BIRCH_A, PlantGen.LEAF_SMALL] if birch else cells, birch), null, null, LOW_FAR)
@@ -418,9 +472,9 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 		dm.set_shader_parameter("moss", float(biome.get("moss", 0.0)))
 		dm.set_shader_parameter("snow", minf(snow * 2.0, 1.0))
 		var dc := bark_col if not birch else Color(0.26, 0.21, 0.16)
-		_add_small("roots", "flat", PlantGen.roots(_role(dm, "under_low"), dc.darkened(0.34)), null, null, under_low_far())
+		_add_small("roots", "flat", PlantGen.roots(_role(dm, "under_low"), dc.darkened(0.34)), null, null, END_UNDER_LOW)
 		if ground_type() == "grass":
-			_add_small("bank_root", "flat", PlantGen.bank_root(_role(dm, "under_low"), dc.darkened(0.28)), null, null, under_low_far())
+			_add_small("bank_root", "flat", PlantGen.bank_root(_role(dm, "under_low"), dc.darkened(0.28)), null, null, END_UNDER_LOW)
 		if float(u.get("log", 0.0)) > 0.0:
 			# (logs and thorns lie low: they throw no shadow of their own; the contact shade grounds them)
 			_add_small("log", "rock", PlantGen.fallen_log(600, _role(dm, "near_small"), dc), PlantGen.fallen_log(600, _role(dm, "far_low"), dc, 1), null, LOW_FAR)
@@ -432,9 +486,9 @@ func _build_under(leaf_mat: ShaderMaterial, needle_mat: ShaderMaterial, twig_mat
 		var sm := twig_mat.duplicate() as ShaderMaterial
 		sm.set_shader_parameter("wood_color", Vector3(wc.r, wc.g, wc.b) * 0.9)
 		sm.set_shader_parameter("snow", minf(snow * 2.0, 1.0))
-		_add_small("stick", "flat", PlantGen.dead_branch(620, _role(sm, "under_low"), wc), null, null, under_low_far())
+		_add_small("stick", "flat", PlantGen.dead_branch(620, _role(sm, "under_low"), wc), null, null, END_UNDER_LOW)
 	if float(u.get("litter", 0.0)) > 0.0:
-		_add_small("litter", "flat", PlantGen.litter(630, low, u.get("litter_col", Color(0.3, 0.2, 0.1)), PlantGen.LITTER_A), null, null, under_low_far())
+		_add_small("litter", "flat", PlantGen.litter(630, low, u.get("litter_col", Color(0.3, 0.2, 0.1)), PlantGen.LITTER_A), null, null, END_UNDER_LOW)
 
 
 ## The undergrowth's material for dry stalks and tufts: they keep their gaps
@@ -454,7 +508,7 @@ func _build_rocks(rock_mat: ShaderMaterial, forms: int) -> void:
 	var col: Color = biome.rock
 	for i in forms:
 		_add_small("rock", "rock", PlantGen.rock(700 + i, _role(rock_mat, "near_small"), col, i % 4), PlantGen.rock(700 + i, _role(rock_mat, "far_low"), col, i % 4, 1), _role(rock_mat, "shade_small"), LOW_FAR)
-	_add_small("stone", "rock", PlantGen.rock(720, _role(rock_mat, "under_low"), col, 0, 1), null, null, under_low_far())
+	_add_small("stone", "rock", PlantGen.rock(720, _role(rock_mat, "under_low"), col, 0, 1), null, null, END_UNDER_LOW)
 
 
 ## A copy of a plant material for one level of detail ("near", "mid", "shade":
@@ -539,14 +593,14 @@ static func _apply_range(m: ShaderMaterial, role: String) -> void:
 static func set_ranges(detail: float, far: float, far_z := 100000.0) -> void:
 	if debug_version != "":
 		detail = 0.0 if debug_version == "picture" else 5000.0
-	if is_equal_approx(detail, detail_range) and is_equal_approx(far, tree_far) and is_equal_approx(far_z, tree_far_z):
-		return
 	detail_range = detail
 	tree_far = far
 	tree_far_z = far_z
+	# (each sets its materials only if the tier or these ranges changed since it last did; Campsite's too)
 	for f: RealFlora in _cache.values():
-		for lm: Array in f._lod_mats:
-			_apply_range(lm[0], lm[1])
+		f._refresh_ranges()
+	for f: RealFlora in _scenes.values():
+		f._refresh_ranges()
 
 
 ## Draw this biome's trees into its picture atlas and make the card they are shown on.
@@ -558,7 +612,12 @@ func _bake_pictures(snow: float) -> void:
 	for v: Dictionary in _bake_list:
 		var c: Color = v.color
 		v.color = (c * 0.6).lerp(Color(0.8, 0.82, 0.86), snow * 0.35)
-	var baked := PlantBake.impostors(_bake_list)
+	var baked := {}
+	if _bake_list.size() > MAX_PICTURES:
+		# The picture shader's tables end there: past them it would read some other tree's row, or none.
+		push_error("RealFlora: %d tree variants in %s, the picture atlas holds %d: no far pictures" % [_bake_list.size(), biome_id, MAX_PICTURES])
+	else:
+		baked = PlantBake.impostors(_bake_list)
 	_bake_list.clear()
 	if baked.is_empty():
 		# No renderer (tests), or the bake failed: the middle versions carry on to the trees' end.
@@ -612,8 +671,10 @@ func _build_desert(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, twig_mat:
 	var old_leaf := ShaderMaterial.new()                 # ocotillo: whips, leaves and flower tips as solid blades
 	old_leaf.shader = load("res://scene/real/real_foliage.gdshader")
 	for i in 6:
+		# (its middle version and its shadow caster are one shape: worked out once)
+		var body := PlantGen.saguaro_arrays(800 + i, 1)
 		_add(PlantGen.saguaro(800 + i, _role(skin, "near")), "saguaro",
-				PlantGen.saguaro(800 + i, _role(skin, "mid"), 1), PlantGen.saguaro(800 + i, _role(skin, "shade"), 1), Color(0.17, 0.245, 0.12))
+				PlantGen.of_arrays(body, _role(skin, "mid")), PlantGen.of_arrays(body, _role(skin, "shade")), Color(0.17, 0.245, 0.12))
 	for i in 3:
 		_add(PlantGen.palo_verde(850 + i, _role(bark_mat, "near"), _role(leaf_mat, "near")), "palo",
 				PlantGen.palo_verde(850 + i, null, _role(leaf_mat, "mid"), 1), PlantGen.palo_verde(850 + i, null, _role(leaf_mat, "shade"), 2), Color(0.46, 0.52, 0.16))
@@ -649,9 +710,11 @@ func _build_canyon(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, needle_ma
 	skin.shader = load("res://scene/real/real_cactus.gdshader")
 	var cells := [PlantGen.LEAF_SMALL]
 	for v: Array in [[1020, Color(0.27, 0.29, 0.2)], [1021, Color(0.31, 0.32, 0.23)], [1022, Color(0.25, 0.27, 0.18)], [1023, Color(0.14, 0.19, 0.075)], [1024, Color(0.12, 0.16, 0.06)]]:
-		_add_small("bush", "bush", PlantGen.bush(v[0], _role(leaf_mat, "near_small"), v[1], cells, 0.6), PlantGen.bush(v[0], _role(leaf_mat, "far_small"), v[1], cells, 0.6, 0, 1), _role(leaf_mat, "shade_small"))
+		var near := PlantGen.bush(v[0], _role(leaf_mat, "near_small"), v[1], cells, 0.6)
+		var far := PlantGen.bush(v[0], _role(leaf_mat, "far_small"), v[1], cells, 0.6, 0, 1)
+		_add_small("bush", "bush", near, far, _role(leaf_mat, "shade_small"))
 		if int(v[0]) in [1020, 1023]:
-			_add_small("scrub", "bush", PlantGen.bush(v[0], _role(leaf_mat, "near_small"), v[1], cells, 0.6), PlantGen.bush(v[0], _role(leaf_mat, "far_small"), v[1], cells, 0.6, 0, 1))
+			_add_small("scrub", "bush", near, far)      # (the same two meshes out on the slopes: not built again)
 	_add_small("bush", "bush", PlantGen.prickly_pear(890, _role(skin, "near_low")), PlantGen.prickly_pear(890, _role(skin, "far_low"), 1), _role(skin, "shade_small"), LOW_FAR)
 	_build_dry(bark_mat, leaf_mat, twig_mat, rock_mat)
 
@@ -667,12 +730,12 @@ func _build_dry(bark_mat: ShaderMaterial, leaf_mat: ShaderMaterial, twig_mat: Sh
 	if float(u.get("log", 0.0)) > 0.0:
 		_add_small("log", "rock", PlantGen.fallen_log(600, _role(grey, "near_small"), Color(0.5, 0.46, 0.4)), PlantGen.fallen_log(600, _role(grey, "far_small"), Color(0.5, 0.46, 0.4), 1))
 	if float(u.get("stick", 0.0)) > 0.0:
-		_add_small("stick", "flat", PlantGen.dead_branch(620, _role(dry_twig, "under_low"), Color(0.5, 0.46, 0.4)), null, null, under_low_far())
+		_add_small("stick", "flat", PlantGen.dead_branch(620, _role(dry_twig, "under_low"), Color(0.5, 0.46, 0.4)), null, null, END_UNDER_LOW)
 	if float(u.get("seed", 0.0)) > 0.0:
-		_add_small("seed", "flat", PlantGen.herb(550, dry, [PlantGen.SEED_A], 0.7, 3, u.get("seed_col", Color(0.6, 0.52, 0.32)), 0.8, 0.75), null, null, under_far())
+		_add_small("seed", "flat", PlantGen.herb(550, dry, [PlantGen.SEED_A], 0.7, 3, u.get("seed_col", Color(0.6, 0.52, 0.32)), 0.8, 0.75), null, null, END_UNDER)
 	if float(u.get("dry", 0.0)) > 0.0:
 		for i in 2:
-			_add_small("dry", "flat", PlantGen.herb(555 + i, dry, [PlantGen.GRASS_A, PlantGen.GRASS_B], 0.4 + 0.15 * i, 4, u.get("dry_col", Color(0.6, 0.52, 0.32)), 1.0, 0.8), null, null, under_far())
+			_add_small("dry", "flat", PlantGen.herb(555 + i, dry, [PlantGen.GRASS_A, PlantGen.GRASS_B], 0.4 + 0.15 * i, 4, u.get("dry_col", Color(0.6, 0.52, 0.32)), 1.0, 0.8), null, null, END_UNDER)
 	_build_rocks(rock_mat, 4)
 
 
@@ -693,8 +756,8 @@ func _add(m: Mesh, kind: String, mid: Mesh = null, shade: Mesh = null, color := 
 ## A small plant or stone variant, in `pool` (what scatter picks from). kind:
 ## how it meets the ground (see `kinds`). far: its cheap distant version, and
 ## shade_mat the material that version wears as shadow caster; end: where it is
-## gone; casts: a plant of one version that throws a shadow near the trail.
-func _add_small(pool: String, kind: String, m: Mesh, far: Mesh = null, shade_mat: Material = null, end := SMALL_FAR, casts := false) -> void:
+## gone.
+func _add_small(pool: String, kind: String, m: Mesh, far: Mesh = null, shade_mat: Material = null, end := SMALL_FAR) -> void:
 	var i := meshes.size()
 	meshes.append(m)
 	kinds.append(kind)
@@ -705,19 +768,39 @@ func _add_small(pool: String, kind: String, m: Mesh, far: Mesh = null, shade_mat
 	if far != null:
 		far_meshes[i] = far
 		_shade_mats[i] = shade_mat
-	if casts:
-		_casts[i] = true
 
 
 ## What to draw for a small plant variant in one band of a chunk (TerrainStreamer._flora_band):
 ## [{mesh, begin, end: metres from the eye, cast: a GeometryInstance3D shadow setting,
 ## material: an override or null}]. close: the band can come within reach of the rider.
+## The answer is kept and shared (it is asked for every small plant of every
+## chunk): read it, do not change it.
 func small_versions(mi: int, close: bool) -> Array:
+	if _versions_tier != RealQuality.tier or _versions_debug != debug_version:
+		_versions.clear()
+		_versions_tier = RealQuality.tier
+		_versions_debug = debug_version
+	var key := mi * 2 + int(close)
+	var have: Variant = _versions.get(key)
+	if have != null:
+		return have
+	var out := _small_versions(mi, close)
+	for v: Dictionary in out:
+		v.make_read_only()
+	out.make_read_only()
+	_versions[key] = out
+	return out
+
+
+func _small_versions(mi: int, close: bool) -> Array:
 	var end := float(_ends.get(mi, SMALL_FAR))
+	if end == END_UNDER:
+		end = under_far()
+	elif end == END_UNDER_LOW:
+		end = under_low_far()
 	var off := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not far_meshes.has(mi):
-		return [{"mesh": meshes[mi], "begin": 0.0, "end": end, "material": null,
-				"cast": GeometryInstance3D.SHADOW_CASTING_SETTING_ON if close and _casts.has(mi) else off}]
+		return [{"mesh": meshes[mi], "begin": 0.0, "end": end, "material": null, "cast": off}]
 	var hand := small_near()
 	var out := [{"mesh": far_meshes[mi], "begin": hand - NEAR_FADE * 0.5, "end": end, "cast": off, "material": null}]
 	if close:
@@ -987,9 +1070,10 @@ func scatter(z0: float, chunk_len: float, half_width: float, trail_clear: float,
 	# goes: flat pictures out there, so real forest costs little. Broad noise
 	# leaves meadows and clearings between the stands.
 	if not _trees.is_empty() and tree_share > 0.0:
+		var reach := maxf(FAR_WOODS * float(RealQuality.get_value("forest_reach")), half_width + 20.0)
 		for i in int(520 * float(RealQuality.get_value("forest_density")) * minf(tree_share * 2.0, 1.2)):
 			var z := z0 + rng.randf() * chunk_len
-			var lat := rng.randf_range(half_width, maxf(FAR_WOODS * float(RealQuality.get_value("forest_reach")), half_width + 20.0)) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var lat := rng.randf_range(half_width, reach) * (1.0 if rng.randf() < 0.5 else -1.0)
 			var x := t.x_at(z) + lat
 			var o := Vector3(1.0, 1.0, 0.0) if not own.is_valid() else own.call(x, z) as Vector3
 			if o.x <= 0.0:
@@ -1503,18 +1587,30 @@ func _pick_tree(rng: RandomNumberGenerator, mix := 0) -> int:
 		return _spruce[rng.randi() % _spruce.size()]
 	if mix == 2 and not _broad.is_empty() and rng.randf() < 0.85:
 		return _broad[rng.randi() % _broad.size()]
-	var pools := [[float(biome.spruce), _spruce], [float(biome.broad), _broad], [float(biome.bare), _bare],
-		[float(biome.get("saguaro", 0.0)), _saguaro], [float(biome.get("palo", 0.0)), _palo],
-		[float(biome.get("palm", 0.0)), _palm]]
-	var total := 0.0
-	for p in pools:
-		total += float(p[0])
-	var r := rng.randf() * total
-	for p in pools:
-		r -= float(p[0])
-		if r <= 0.0 and not (p[1] as Array).is_empty():
-			return p[1][rng.randi() % (p[1] as Array).size()]
+	if _tree_pools.is_empty():
+		_pool_trees()              # (_build has done it: only a flora put together by hand comes here)
+	var r := rng.randf() * _tree_total
+	for k in _tree_pools.size():
+		r -= _tree_weights[k]
+		var pool: Array = _tree_pools[k]
+		if r <= 0.0 and not pool.is_empty():
+			return pool[rng.randi() % pool.size()]
 	return _trees[rng.randi() % _trees.size()]
+
+
+## The kinds _pick_tree chooses among and the biome's share of each, set out
+## once (it is asked for every tree planted, hundreds a chunk, on the worker).
+## The lists are the plant lists themselves, and a kind with a share but no
+## trees stays in: it takes its part of the dice as it always did.
+func _pool_trees() -> void:
+	var weights := PackedFloat64Array([float(biome.spruce), float(biome.broad), float(biome.bare),
+			float(biome.get("saguaro", 0.0)), float(biome.get("palo", 0.0)), float(biome.get("palm", 0.0))])
+	var total := 0.0
+	for w in weights:
+		total += w
+	_tree_total = total
+	_tree_weights = weights
+	_tree_pools = [_spruce, _broad, _bare, _saguaro, _palo, _palm]
 
 
 func _tint(rng: RandomNumberGenerator, spread: float) -> Color:

@@ -11,8 +11,10 @@ render_mode cull_disabled;
 #include "res://scene/real/shade.gdshaderinc"
 
 varying vec3 wp;
+varying vec3 coat_at;   // where on the bird (wings at rest), in its own space at its real size: the feathers' grain is laid out by this
 
 void vertex() {
+	coat_at = VERTEX * length(MODEL_MATRIX[0].xyz);
 	if (UV2.y > 0.5) {
 		float s = UV2.x;
 		float sh = UV.x;
@@ -35,7 +37,8 @@ void vertex() {
 }
 
 void fragment() {
-	float f = vnoise(wp.xz * 70.0 + wp.y * 31.0);
+	// (by its place on the bird, not in the world: there the grain slid over it as it flew)
+	float f = vnoise(coat_at.xz * 70.0 + coat_at.y * 31.0);
 	vec3 col = COLOR.rgb * (0.9 + 0.2 * f);
 	ALBEDO = col * mix(1.0, 0.75, rain_wet);
 	ROUGHNESS = 0.7;

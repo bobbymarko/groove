@@ -21,7 +21,7 @@ var _tint := Vector4(0.62, 0.42, 0.3, 1.0)     ## the light left in deep shade, 
 func _init(sheets: Array[GroundSheet], alpine := false) -> void:
 	name = "HillShade"
 	var near := sheets[0]
-	var far := sheets[1]
+	var far := sheets[1] if sheets.size() > 1 else sheets[0]     # (a route with one sheet: RouteDem allows it)
 	if alpine:
 		_tint = Vector4(0.6, 0.68, 0.82, 0.0)
 	var size := maxf(near.box.size.x, near.box.size.y) * 1.5

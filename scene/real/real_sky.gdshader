@@ -51,7 +51,9 @@ void sky() {
 				vec3 disk = sun_disk > 0.5 ? light_illum * 4000.0 : vec3(0.75, 0.8, 0.9) * 0.6;
 				col += disk * edge * trans_to_light(P0) * clear * exposure;
 			}
-			col += vec3(0.8, 0.85, 1.0) * star_field(EYEDIR) * stars * clear * smoothstep(0.0, 0.15, EYEDIR.y);
+			if (stars > 0.0) {      // (none by day)
+				col += vec3(0.8, 0.85, 1.0) * star_field(EYEDIR) * stars * clear * smoothstep(0.0, 0.15, EYEDIR.y);
+			}
 		}
 		COLOR = col;
 	}

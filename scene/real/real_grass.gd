@@ -55,6 +55,7 @@ var _cells: Array[Vector2i] = []      ## per ring: the tile the eye was last in
 var _eye := Vector3(INF, INF, INF)    ## where the eye was when the tiles were last sorted out
 var _materials: Array[ShaderMaterial] = []
 var _first := true
+var _sort_eye := Vector2.ZERO        ## the eye _row_further sorts by
 var eye_override := Vector3.INF      ## tooling: the meadow follows this point, not the camera (RideScene.debug_lod_back)
 
 
@@ -364,10 +365,11 @@ func _place_tiles(eye: Vector3) -> void:
 				outer += CARD_BAND
 			elif r == 2:
 				inner -= CARD_BAND
+		var e := Vector2(eye.x, eye.z)
 		for i in ring_tiles.size():
 			var node := ring_tiles[i] as Node3D
-			var lo := Vector2(node.global_position.x, node.global_position.z)
-			var e := Vector2(eye.x, eye.z)
+			# (the corner it was stepped to above: no need to ask the node)
+			var lo := Vector2((cell.x - side / 2 + i % side) * tile, (cell.y - side / 2 + i / side) * tile)
 			var near := e.clamp(lo, lo + Vector2(tile, tile)).distance_to(e)
 			var far := maxf(maxf(e.distance_to(lo), e.distance_to(lo + Vector2(tile, tile))), maxf(e.distance_to(lo + Vector2(tile, 0.0)), e.distance_to(lo + Vector2(0.0, tile))))
 			node.visible = near < outer and far > inner
@@ -405,8 +407,10 @@ func _fill_field(eye: Vector2) -> void:
 	var t0 := Time.get_ticks_usec()
 	var budget := BUDGET_USEC * (40 if _first else 1)     # the first frame may take longer: grass at once
 	_first = false
-	_rows.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
-		return absf(float(a.y) - (eye.x if a.x == 0 else eye.y)) > absf(float(b.y) - (eye.x if b.x == 0 else eye.y)))
+	if _rows.size() > 1:
+		_sort_eye = eye
+		_rows.sort_custom(_row_further)
+	var wrote := false
 	while not _rows.is_empty() and Time.get_ticks_usec() - t0 < budget:
 		var job: Vector3i = _rows.pop_back()
 		var along_x := job.x == 1                 # a row of constant z runs along x
@@ -420,9 +424,16 @@ func _fill_field(eye: Vector2) -> void:
 			var z := job.y if along_x else k
 			var g := terrain.grass_at(float(x), float(z))
 			_image.set_pixel(posmod(x, FIELD), posmod(z, FIELD), Color(g.x, g.y, g.z, g.w))
+			wrote = true
 			k += 1
 			if k % 16 == 0 and Time.get_ticks_usec() - t0 >= budget:
 				break
 		if k < lo + FIELD:
 			_rows.append(Vector3i(job.x, job.y, k))
-	_texture.update(_image)
+	if wrote:                  # (rows that left the field before their turn wrote nothing: no upload for them)
+		_texture.update(_image)
+
+
+## Sorts the waiting rows furthest from the eye first (the nearest is popped off the end).
+func _row_further(a: Vector3i, b: Vector3i) -> bool:
+	return absf(float(a.y) - (_sort_eye.x if a.x == 0 else _sort_eye.y)) > absf(float(b.y) - (_sort_eye.x if b.x == 0 else _sort_eye.y))

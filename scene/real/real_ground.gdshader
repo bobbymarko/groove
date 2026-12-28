@@ -91,12 +91,13 @@ vec2 ripples(vec2 p, float t) {
 	vec2 total = vec2(0.0);
 	for (int k = 0; k < 2; k++) {
 		vec2 c = cell + float(k) * 17.0;
-		float h = hash21(c);
+		float h = hash_cell(c);
 		float age = fract(t * (0.8 + 0.4 * h) + h);
-		vec2 centre = (vec2(hash21(c + 3.1), hash21(c + 7.7)) - 0.5) * 0.5;
+		vec2 centre = (vec2(hash_cell(c + vec2(131.0, 71.0)), hash_cell(c + vec2(-57.0, 211.0))) - 0.5) * 0.5;
 		vec2 v = f - centre;
 		float d = length(v);
-		float ring = exp(-pow((d - age * 0.45) * 26.0, 2.0)) * (1.0 - age);
+		float u = (d - age * 0.45) * 26.0;      // (not pow(u, 2.0): pow of a negative is undefined)
+		float ring = exp(-u * u) * (1.0 - age);
 		total += v / max(d, 1e-3) * ring;
 		f = fract(p * 2.0 + 0.5) - 0.5;
 		cell = floor(p * 2.0 + 0.5);
@@ -325,8 +326,17 @@ vec3 hillside(vec3 w, float slope, float face, out vec2 tilt) {
 	const float STEP = 0.9;
 	float t0 = n(p * 0.05 + 6.1);
 	float s0 = n(p * 0.021 + 2.2);
-	vec2 tuss = vec2(n((p + vec2(STEP, 0.0)) * 0.05 + 6.1), n((p + vec2(0.0, STEP)) * 0.05 + 6.1)) - t0;
-	vec2 bush = vec2(n((p + vec2(STEP, 0.0)) * 0.021 + 2.2), n((p + vec2(0.0, STEP)) * 0.021 + 2.2)) - s0;
+	// The relief is weighed by `plain`, which is nought at a glance: all level
+	// ground past the blades, from a rider's eye. Its four readings of the noise
+	// are made only where it counts (at the edge of that its weight is nought,
+	// so a reading there at the wrong fineness shows no line).
+	float plain = smoothstep(0.12, 0.42, face);
+	vec2 tuss = vec2(0.0);
+	vec2 bush = vec2(0.0);
+	if (plain > 0.0) {
+		tuss = vec2(n((p + vec2(STEP, 0.0)) * 0.05 + 6.1), n((p + vec2(0.0, STEP)) * 0.05 + 6.1)) - t0;
+		bush = vec2(n((p + vec2(STEP, 0.0)) * 0.021 + 2.2), n((p + vec2(0.0, STEP)) * 0.021 + 2.2)) - s0;
+	}
 	float steep = smoothstep(0.08, 0.3, slope);
 	float where = n(p * 0.0045 + 8.8);
 	float scrub = smoothstep(0.6, 0.66, s0 * 0.75 + where * 0.25 + 0.06 * steep + (t0 - 0.5) * 0.12);
@@ -336,7 +346,6 @@ vec3 hillside(vec3 w, float slope, float face, out vec2 tilt) {
 	vec3 k = vec3(clamp(1.0 + (t0 - 0.5) * 1.9, 0.5, 1.45));
 	k = mix(k, vec3(1.25, 1.02, 0.85), trod * 0.6);
 	k = mix(k, vec3(0.42, 0.52, 0.46) * (0.7 + 0.6 * t0), scrub);
-	float plain = smoothstep(0.12, 0.42, face);
 	tilt = (tuss * 2.2 + bush * 5.0 * scrub) * plain;
 	return mix(vec3(0.9), k, mix(0.2, 1.0, plain));
 }
@@ -376,8 +385,13 @@ void fragment() {
 	float n2 = n(p * 0.07 + 0.3);
 	float n3 = n(p * 0.45 + 0.7);
 	float nw = n(p * 0.031 + 0.9);
-	vec3 dwx = dFdx(wpos);
-	vec3 dwy = dFdy(wpos);
+	// How the world position changes from pixel to pixel, for the textures'
+	// level of detail. Taken from the position as the eye sees it (small
+	// numbers) and turned to the world: wpos itself is metres along the trail,
+	// which 30 km into a ride has steps of 2 to 4 mm, as big as a pixel of the
+	// gravel by the wheel, so its own differences were noise and the trail blurred.
+	vec3 dwx = mat3(INV_VIEW_MATRIX) * dFdx(VERTEX);
+	vec3 dwy = mat3(INV_VIEW_MATRIX) * dFdy(VERTEX);
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float slope = 1.0 - wn.y;
 	float a = abs(lat);
@@ -458,15 +472,18 @@ void fragment() {
 			grassy * (1.0 - trail) * (1.0 - smoothstep(24.0, 50.0, dist));
 	float meadow = meadow_share(dist, mix(meadow_amount[ground_a], meadow_amount[ground_b], k_b) * (1.0 - trail) * (1.0 - 0.8 * verge) * (1.0 - moraine), meadow_end, meadow_thin);
 	meadow *= (1.0 - 0.96 * litter) * (1.0 - ledge - creek);
-	vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
 	// The meadow's colour on the ground, which is all there is of it past the
 	// blades: a fine grain of blade and shadow (it averages away in the
 	// distance, as the blades would), and the same gusts that run over the
 	// blades (real_grass), paler where one bends the grass, out to the horizon.
-	if (alpine) {
-		blades = mix(blades, alpine_land(air, wpos.y) * 1.15, 0.6);     // red where the huckleberry turns, gold where the sedge does
+	vec3 meadow_col = vec3(0.0);
+	if (meadow != 0.0) {    // (every use of it is weighed by `meadow`: none on the trail, rock, sand or snow)
+		vec3 blades = mix(meadow_color[ground_a], meadow_color[ground_b], k_b) * meadow_patch(n(p * 0.045 + 5.3));
+		if (alpine) {
+			blades = mix(blades, alpine_land(air, wpos.y) * 1.15, 0.6);     // red where the huckleberry turns, gold where the sedge does
+		}
+		meadow_col = meadow_tone(blades, n3) * meadow_deep(dist);
 	}
-	vec3 meadow_col = meadow_tone(blades, n3) * meadow_deep(dist);
 	float hill = 0.0;
 	vec2 hill_tilt = vec2(0.0);
 	if (meadow > 0.01) {
@@ -489,8 +506,8 @@ void fragment() {
 	float h = 0.5;
 	float spec = 0.4;
 	if (textured) {
-		vec2 dpx = dFdx(p);
-		vec2 dpy = dFdy(p);
+		vec2 dpx = dwx.xz;     // (p is wpos.xz)
+		vec2 dpy = dwy.xz;
 		// The way across the trail (lat's gradient), for the wheel line's dip and striped trail sets.
 		float dlx = dFdx(lat);
 		float dly = dFdy(lat);
@@ -505,7 +522,7 @@ void fragment() {
 		far_col = mix(far_col, meadow_col, meadow);
 		far_col = mix(far_col, rock_tint * (0.55 + 0.6 * n3) * (0.8 + 0.3 * n2), rock * (1.0 - trail));
 		if (alpine) {
-			vec3 rub = alpine_rubble(p, dist);
+			vec3 rub = moraine > 0.0 ? alpine_rubble(p, dist) : vec3(0.0, 0.0, 1.0);
 			vec3 bare = mix(alpine_land(air, wpos.y) * mix(1.0, rub.z, moraine), stone_tint, rock * 0.75);
 			far_col = mix(mix(bare, alpine_white(wpos, air), white), mix(slot_mean[S_GRAVEL], slot_mean[S_SNOWTRAIL], white) * trail_tint[ground_a], trail);
 			nrm = normalize(wn + stone_bump * rock - vec3(rub.x, 0.0, rub.y) * moraine * (1.0 - trail));
@@ -514,8 +531,8 @@ void fragment() {
 			nrm = normalize(wn + stone_bump * rock);
 		}
 		float wk = far_woods(p, dist, rock);
-		far_col = mix(far_col, woods_tone(p, snowy), wk);
 		if (wk > 0.0) {
+			far_col = mix(far_col, woods_tone(p, snowy), wk);
 			vec2 wt = woods_tilt(p) * wk;
 			nrm = normalize(wn - vec3(wt.x, 0.0, wt.y));
 		}
@@ -703,8 +720,10 @@ void fragment() {
 	rough = mix(rough, 0.22, damp);
 	col *= mix(1.0, mix(0.58, 0.7, sandy), wet);
 	rough = mix(rough, 0.42 - 0.21 * damp, wet);
-	float pool = wet * smoothstep(0.60, 0.72, 0.13 * damp + (1.0 - h) * 0.5 + n3 * 0.3 + rut * 0.4 + (1.0 - n2) * 0.2) * trail
-			* smoothstep(0.42, 0.58, n(p * 0.16 + 5.0));   // separate pools, not one stream
+	float pool = wet * smoothstep(0.60, 0.72, 0.13 * damp + (1.0 - h) * 0.5 + n3 * 0.3 + rut * 0.4 + (1.0 - n2) * 0.2) * trail;
+	if (pool > 0.0) {
+		pool *= smoothstep(0.42, 0.58, n(p * 0.16 + 5.0));   // separate pools, not one stream
+	}
 	if (pool > 0.0) {
 		vec2 rip = ripples(p, TIME) * smoothstep(30.0, 6.0, dist);
 		col = mix(col, col * 0.3, pool);

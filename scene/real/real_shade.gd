@@ -116,7 +116,21 @@ static func blobs(placed_by_biome: Dictionary, floras: Dictionary, fallback: Rea
 
 
 static func _put(out: PackedFloat32Array, x: float, z: float, r: float, v: float) -> void:
-	out.append_array(PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, x, z, r, v]))
+	# (written in place: a list and a packed copy of it for every blob added up over a chunk's plants)
+	var o := out.size()
+	out.resize(o + 12)
+	out[o] = 1.0
+	out[o + 1] = 0.0
+	out[o + 2] = 0.0
+	out[o + 3] = 0.0
+	out[o + 4] = 0.0
+	out[o + 5] = 1.0
+	out[o + 6] = 0.0
+	out[o + 7] = 0.0
+	out[o + 8] = x
+	out[o + 9] = z
+	out[o + 10] = r
+	out[o + 11] = v
 
 
 ## How a plant variant shades, from its size and kind (worked out once per variant).
@@ -310,12 +324,12 @@ func update(eye: Vector3) -> void:
 		cloud_mat.set_shader_parameter("ref_km", 0.25 + eye.y / 1000.0)
 		_cloud.render_target_update_mode = SubViewport.UPDATE_ONCE
 		RenderingServer.global_shader_parameter_set("shade_cloud_at", Vector4(cc.x, cc.y, 1.0 / cloud_size, eye.y))
-	RenderingServer.global_shader_parameter_set("shade_amount", _amount)
+	RenderingServer.global_shader_parameter_set(&"shade_amount", _amount)
 	if _debug_frames > 0:
 		_debug_frames -= 1
 		if _debug_frames == 0:
 			_save_debug()
-	RenderingServer.global_shader_parameter_set("shade_trees", Vector4(eye.x, eye.z, RealFlora.tree_far, RealFlora.tree_far_z))
+	RenderingServer.global_shader_parameter_set(&"shade_trees", Vector4(eye.x, eye.z, RealFlora.tree_far, RealFlora.tree_far_z))
 
 
 ## Preview tool (`shademaps`): the three maps as pictures in build/ (cover x0.5 in red, contact in green).

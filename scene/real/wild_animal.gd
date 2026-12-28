@@ -37,8 +37,11 @@ const MOVES := {
 ## Head carriage: [neck pitch above level, head pitch] in radians.
 const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.55, -0.6]}
 
+static var _skins: Dictionary = {}       ## species (+ "_graze") -> Skin: the binds are the same for every one of a kind
+
 var species := ""
 var state := State.IDLE
+var owed := 0.0                    ## seconds not yet stepped (Wildlife steps a far, slow one every few frames)
 var gone := false                  ## fled out of sight: the manager may remove it
 var group := 0                     ## which encounter it belongs to
 var terrain: TerrainStreamer
@@ -77,6 +80,10 @@ var _water_check := 0.0
 var _leg := 1.0
 var _last_d := INF
 var _k := 1.0                            ## its size (a fawn or kit is smaller)
+var _foot_m: Array[Vector3] = []         ## the feet in its own space (kept: _pose runs every frame)
+var _ground_sent := NAN                  ## the last `ground_y` handed to the shader
+var _rest_at := Vector3.INF              ## where it stood, and how turned, when every foot was last found under its hip
+var _rest_yaw := NAN
 
 
 ## Build it standing at pos facing yaw0 (variant "buck" for antlers; size < 1 for young).
@@ -98,22 +105,14 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 	add_child(_skel)
 	_mesh = MeshInstance3D.new()
 	_mesh.mesh = AnimalGen.mesh(sp_id, variant, biome)
-	var skin := Skin.new()
-	var binds := AnimalGen.binds(sp_id)        # identity: a code-built part's vertices are in its bone's own space
-	for i in AnimalGen.BONES:
-		skin.add_bind(i, binds[i])
-	_mesh.skin = skin
+	_mesh.skin = _skin(sp_id, "")
 	_skel.add_child(_mesh)
 	_mesh.skeleton = NodePath("..")
 	var gm := AnimalGen.grazing(sp_id)
 	if gm != null:
 		_graze_mesh = MeshInstance3D.new()
 		_graze_mesh.mesh = gm
-		var gskin := Skin.new()
-		var gb := AnimalGen.binds(sp_id, "_graze")
-		for i in AnimalGen.BONES:
-			gskin.add_bind(i, gb[i])
-		_graze_mesh.skin = gskin
+		_graze_mesh.skin = _skin(sp_id, "_graze")
 		_skel.add_child(_graze_mesh)
 		_graze_mesh.skeleton = NodePath("..")
 	var reach := float(_sh.len) + float(_sh.tail[0]) + float(_sh.neck[0]) + float(_sh.head[0])
@@ -136,6 +135,18 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 	_choose_idle()
 	_neck = Vector2(float(POSES.graze[0]) if _action in ["graze", "forage"] else 0.0, 0.0)
 	_pose()
+
+
+## One skin a kind (and one for its grazing self), shared by every animal of it.
+static func _skin(sp_id: String, of: String) -> Skin:
+	var key := sp_id + of
+	if not _skins.has(key):
+		var skin := Skin.new()
+		var binds := AnimalGen.binds(sp_id, of)    # identity: a code-built part's vertices are in its bone's own space
+		for i in AnimalGen.BONES:
+			skin.add_bind(i, binds[i])
+		_skins[key] = skin
+	return _skins[key]
 
 
 ## A deer bursting across the trail: from where it stands to `to` on the far side.
@@ -179,6 +190,7 @@ func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 			_idle(delta)
 			if noticed:
 				state = State.ALERT
+				_calm = 0.0
 				_timer = _rng.randf_range(0.8, 2.5)
 				_want_speed = 0.0
 		State.ALERT:
@@ -197,6 +209,8 @@ func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 					_calm = 0.0
 					state = State.IDLE
 					_choose_idle()
+			else:
+				_calm = 0.0          # (only an unbroken quiet spell settles it)
 		State.MOVE_OFF:
 			_flee_heading(rider, 0.6)
 			_want_speed = float(_mv.away)
@@ -206,6 +220,7 @@ func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 				_fled = 0.0
 			elif d > float(sp.move_off) * 1.8:
 				state = State.ALERT
+				_calm = 0.0
 				_timer = 3.0
 		State.FLEE:
 			_flee_heading(rider, 1.0)
@@ -218,6 +233,7 @@ func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 			if _fled > 45.0 and d > float(sp.notice) * 1.1:
 				if species == "deer":
 					state = State.ALERT                      # stops and looks back
+					_calm = 0.0
 					_timer = 4.0
 				else:
 					gone = true
@@ -394,7 +410,10 @@ func _step_feet(delta: float) -> void:
 				if _sw_t[i] >= 1.0:
 					_feet[i] = _sw_to[i]
 					_sw_t[i] = -1.0
-		if not stepping:
+		# (not looked at again until it moves or turns: four heights of the land a frame otherwise)
+		if not stepping and not (position == _rest_at and yaw == _rest_yaw):
+			_rest_at = position
+			_rest_yaw = yaw
 			for i in AnimalGen.LEGS:
 				var rest := _rest_foot(i, position, yaw)
 				if _feet[i].distance_to(rest) > 0.12 * _leg * _k:
@@ -402,6 +421,7 @@ func _step_feet(delta: float) -> void:
 					_sw_to[i] = rest
 					_sw_t[i] = 0.0
 					_sw_rate[i] = 4.0
+					_rest_yaw = NAN          # one at a time: look again once this one is down
 					break
 	for i in AnimalGen.LEGS:
 		if _sw_t[i] >= 0.0:
@@ -415,12 +435,13 @@ func _pose() -> void:
 	var inv := transform.affine_inverse()
 	var g: Dictionary = GAITS[gait]
 	var R := float(_sh.r)
-	var foot_m: Array[Vector3] = []
+	var foot_m := _foot_m
+	foot_m.resize(AnimalGen.LEGS)
 	var fore_y := 0.0
 	var hind_y := 0.0
 	for i in AnimalGen.LEGS:
 		var f := inv * _feet[i]
-		foot_m.append(f)
+		foot_m[i] = f
 		if i < 2:
 			fore_y += f.y * 0.5
 		else:
@@ -457,24 +478,25 @@ func _pose() -> void:
 		_bone(b + 2, _seg(ankle, toe))
 	# Neck and head.
 	var nb := tb * (_sh.neck_at as Vector3)
-	var side := Basis(Vector3.UP, _neck.y) * Vector3.RIGHT
+	var turn := Basis(Vector3.UP, _neck.y)
+	var side := turn * Vector3.RIGHT
 	var hb: Vector3
 	if _sh.has("feet"):
 		# A fitted model's neck in two, bending along its length.
 		var bend := neck_bend(_neck.x, float(_sh.neck_up))
 		var half := float(_sh.neck[0]) * 0.5
-		var d1 := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(bend.x), cos(bend.x))
-		var d2 := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(bend.y), cos(bend.y))
+		var d1 := turn * Vector3(0.0, sin(bend.x), cos(bend.x))
+		var d2 := turn * Vector3(0.0, sin(bend.y), cos(bend.y))
 		_bone(AnimalGen.NECK, _seg_dir(nb, d1, side))
 		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, side))
 		hb = nb + d1 * half + d2 * half
 	else:
-		var ndir := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(_neck.x), cos(_neck.x))
+		var ndir := turn * Vector3(0.0, sin(_neck.x), cos(_neck.x))
 		_bone(AnimalGen.NECK, _seg_dir(nb, ndir, side))
 		_bone(AnimalGen.NECK2, _seg_dir(nb, ndir, side))
 		hb = nb + ndir * float(_sh.neck[0])
 	var hp := _neck.x * 0.35 + _head
-	var hdir := Basis(Vector3.UP, _neck.y) * Vector3(0.0, sin(hp), cos(hp))
+	var hdir := turn * Vector3(0.0, sin(hp), cos(hp))
 	var th := _seg_dir(hb, hdir, side)
 	_bone(AnimalGen.HEAD, th)
 	for e in 2:
@@ -486,14 +508,17 @@ func _pose() -> void:
 		_bone(AnimalGen.EAR_L + e, _seg_dir(th * at, edir, th.basis * Vector3(0.0, 0.0, -1.0) * s))
 	var tdir := Vector3(0.0, sin(_tail), -cos(_tail))
 	_bone(AnimalGen.TAIL, _seg_dir(tb * (_sh.tail_at as Vector3), tb.basis * tdir, Vector3.RIGHT))
-	if _mesh != null:
-		_mesh.set_instance_shader_parameter("ground_y", position.y)
+	var moved := position.y != _ground_sent       # (true the first time: nothing equals NAN)
+	_ground_sent = position.y
+	if _mesh != null and moved:
+		_mesh.set_instance_shader_parameter(&"ground_y", position.y)
 	if _graze_mesh != null:
 		# Head down past halfway to grazing: show it as drawn grazing.
 		var down := _neck.x < (float(_sh.neck_up) + float(_sh.graze_neck)) * 0.5
 		_graze_mesh.visible = down
 		_mesh.visible = not down
-		_graze_mesh.set_instance_shader_parameter("ground_y", position.y)
+		if moved:
+			_graze_mesh.set_instance_shader_parameter(&"ground_y", position.y)
 
 
 ## A two-part neck's pitches (lower, upper) for an overall pitch: away from
@@ -510,7 +535,16 @@ func _head_for(pose: String, neck: float) -> float:
 		return float(POSES[pose][1])
 	var drawn := float(_sh.head_rest) + 0.35 * float(_sh.neck_up)
 	var grazing := float(_sh.get("graze_head", -1.35))
-	var level: float = {"graze": grazing, "sniff": lerpf(drawn, grazing, 0.6), "alert": drawn + 0.1, "run": drawn - 0.15}.get(pose, drawn)
+	var level := drawn
+	match pose:
+		"graze":
+			level = grazing
+		"sniff":
+			level = lerpf(drawn, grazing, 0.6)
+		"alert":
+			level = drawn + 0.1
+		"run":
+			level = drawn - 0.15
 	return level - 0.35 * neck
 
 

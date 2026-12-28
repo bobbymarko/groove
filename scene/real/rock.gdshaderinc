@@ -169,7 +169,10 @@ void rock_surface(vec3 p, vec3 dpx, vec3 dpy, vec3 n0, float dist, vec3 tint, ve
 	// Moss on faces that look up, thickest in the hollows, in patches a hand
 	// to an arm across with bare stone between (not one cap over the whole top:
 	// the patches come from noise at two sizes, weighing as much as the slope does).
-	float mp = vnoise(p.xz * 2.6 + p.y * 1.9) * 0.6 + vnoise(p.xz * 8.5 - p.y * 6.0 + 3.7) * 0.4;
+	float mp = 0.0;
+	if (moss >= 0.01) {
+		mp = vnoise(p.xz * 2.6 + p.y * 1.9) * 0.6 + vnoise(p.xz * 8.5 - p.y * 6.0 + 3.7) * 0.4;
+	}
 	float alg = smoothstep(0.6, 0.72, n0.y * 0.55 + (mp - 0.5) * 1.15 + 0.2 + (B.c - 0.5) * 0.4 + (0.5 - hgt) * 0.3 + (moss - 0.6) * 0.3)
 			* step(0.01, moss) * smoothstep(0.1, 0.35, n0.y);
 	alb = mix(alb, vec3(0.06, 0.1, 0.025) * (0.6 + 0.8 * B.h), alg * 0.92);

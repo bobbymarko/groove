@@ -16,7 +16,6 @@ uniform float stars = 0.0;                      // 0 by day, 1 at full night
 uniform float exposure = 4.0;
 uniform float haze = 0.78;
 uniform vec3 ground_albedo = vec3(0.6);
-uniform float frame = 0.0;                      // 0..63 (not used: the march's dither is a fixed pattern, see sky_color)
 
 uniform float cloud_density = 0.19;
 uniform float erosion = 0.45;
@@ -230,6 +229,8 @@ void march_clouds(vec3 W0, vec3 rd, float jit, out vec3 col, out float T, out fl
 	int clear_run = 0;
 	int lit_run = 0;
 	float od = 0.0;
+	vec3 sun_tr = vec3(1.0);
+	float sw = mix(1.0, 0.03, pow(sharp, 0.6));     // (the same for every sample)
 	for (int i = 0; i < 256; i++) {
 		if (t >= t1 || T < 0.01) break;
 		vec3 W = W0 + rd * t;
@@ -246,16 +247,19 @@ void march_clouds(vec3 W0, vec3 rd, float jit, out vec3 col, out float T, out fl
 		if (base > 0.0) {
 			clear_run = 0;
 			float dens0 = cloud_detail(W, hf, base, mix(1.0, 0.25, smoothstep(4.0, 18.0, t)));
-			float sw = mix(1.0, 0.03, pow(sharp, 0.6));
 			float dens = sat((dens0 - sharp * 0.05) / sw);
 			dens *= 1.0 - smoothstep(cloud_far * 0.6, cloud_far, t);
 			if (dens > 0.002) {
 				float sE = dens * sigma;
 				// The light reaching here changes slowly along the ray: its own
 				// march (the costly part of a sample) is made every third sample.
-				if (lit_run == 0) od = light_od(W, wt, sigma);
+				// (so is the air's own toll on the sun up to here, which changes over kilometres)
+				if (lit_run == 0) {
+					od = light_od(W, wt, sigma);
+					sun_tr = trans_to_light(W + vec3(0.0, Rg, 0.0));
+				}
 				lit_run = (lit_run + 1) % 3;
-				vec3 sun_l = light_illum * trans_to_light(W + vec3(0.0, Rg, 0.0));
+				vec3 sun_l = light_illum * sun_tr;
 				float beer = ph0 * exp(-od) + 0.5 * ph1 * exp(-od * 0.5) + 0.25 * ph2 * exp(-od * 0.25);
 				// Light scattered many times inside: most of what makes a sunlit cloud
 				// white. It has lost its direction and reaches far deeper than the beam.

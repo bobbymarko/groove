@@ -25,6 +25,8 @@ var _age := PackedFloat32Array()
 var _az := PackedFloat32Array()          ## each tile's middle, compass (radians)
 var _el := PackedVector2Array()          ## each tile's lowest and highest elevation (radians)
 var _fill := true                        ## the first frame marches every tile
+var _seen := PackedByteArray()           ## kept from frame to frame, not made anew
+var _shown: Array[int] = []              ## the tiles marched last frame: the only ones to hide again
 
 
 func _init() -> void:
@@ -62,13 +64,23 @@ func refill() -> void:
 	_fill = true
 
 
-## Every frame: march the tiles that most need it for this view.
+## Every frame: march the tiles that most need it for this view (with no camera
+## yet, `cam` null: simply the stalest).
 func update(cam: Camera3D) -> void:
 	if _fill:
 		_fill = false
 		for i in _rects.size():
 			_rects[i].visible = true
 			_age[i] = 0.0
+		_shown.assign(range(_rects.size()))
+		return
+	if cam == null:
+		var none := _seen
+		none.resize(_rects.size())
+		none.fill(0)
+		for i in _rects.size():
+			_age[i] += 1.0
+		_show(choose(_age, none, PER_FRAME))
 		return
 	var fwd := -cam.global_basis.z
 	var az_c := atan2(fwd.z, fwd.x)
@@ -77,19 +89,24 @@ func update(cam: Camera3D) -> void:
 	var vp := cam.get_viewport().get_visible_rect().size
 	var half_h := atan(tan(half_v) * vp.x / maxf(vp.y, 1.0))
 	var tile_half := PI / float(SIZE.x / TILE.x)
-	var seen := PackedByteArray()
+	var seen := _seen
 	seen.resize(_rects.size())
 	for i in _rects.size():
 		_age[i] += 1.0
 		var el: Vector2 = _el[i]
 		seen[i] = int(absf(wrapf(_az[i] - az_c, -PI, PI)) < half_h + tile_half + MARGIN \
 			and el.x < el_c + half_v + MARGIN and el.y > el_c - half_v - MARGIN)
-	var pick := choose(_age, seen, PER_FRAME)
-	for r in _rects:
-		r.visible = false
+	_show(choose(_age, seen, PER_FRAME))
+
+
+## March these tiles this frame, and no longer the last frame's.
+func _show(pick: Array[int]) -> void:
+	for i in _shown:
+		_rects[i].visible = false
 	for i in pick:
 		_rects[i].visible = true
 		_age[i] = 0.0
+	_shown = pick
 
 
 ## The `n` tiles to march: the stalest, a tile in view (`seen`) counting

@@ -38,6 +38,9 @@ var _birds: Array[Dictionary] = []     ## {pos, vel, yaw, mode ("ground" "fly" "
 var _centre := Vector3.ZERO
 var _level := 0.0                      ## water level (ducks)
 var _flushed := false
+var _flushes := false                  ## a kind that goes up when the rider comes (on the ground or the water)
+var _flush_at := 0.0                   ## how near the rider comes before they go (rolled once)
+var _was_busy := true                  ## a bird moved last step: its place still needs writing
 var _t := 0.0
 
 
@@ -49,6 +52,7 @@ func setup(sp_id: String, t: TerrainStreamer, at: Vector3, n: int, away: Vector3
 	_rng.seed = seed_value
 	_centre = at
 	_level = water_level
+	_flushes = kind == "ground_birds" or kind == "water_birds"
 	var mmi := MultiMeshInstance3D.new()
 	_mm = MultiMesh.new()
 	_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -56,7 +60,8 @@ func setup(sp_id: String, t: TerrainStreamer, at: Vector3, n: int, away: Vector3
 	_mm.mesh = mesh(sp_id)
 	_mm.instance_count = n
 	mmi.multimesh = _mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind != "v" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# (no shadows from geese high overhead, nor from songbirds: 14 cm, a shadow of a few pixels)
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind != "v" and sp_id != "songbird" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mmi = mmi
 	add_child(mmi)
 	var heading := atan2(away_dir.x, away_dir.z)
@@ -73,10 +78,12 @@ func setup(sp_id: String, t: TerrainStreamer, at: Vector3, n: int, away: Vector3
 				b.pos = Vector3(p.x, _level, p.z)
 				b.mode = "swim"
 			"soar":
-				b.pos = at + Vector3(40.0, _rng.randf_range(28.0, 45.0), 0.0)
+				# (on its circle from the start: step() puts it at this angle and radius)
+				var up := _rng.randf_range(28.0, 45.0)
+				b.radius = _rng.randf_range(32.0, 50.0)
+				b.pos = at + Vector3(float(b.radius), up, 0.0)
 				b.mode = "fly"
 				b.angle = 0.0
-				b.radius = _rng.randf_range(32.0, 50.0)
 				b.life = _rng.randf_range(80.0, 140.0)
 			"v":
 				# In a V behind the leader, crossing the trail.
@@ -90,6 +97,8 @@ func setup(sp_id: String, t: TerrainStreamer, at: Vector3, n: int, away: Vector3
 				b.mode = "fly"
 		b.flush_at = INF
 		_birds.append(b)
+	# (rolled here, once: rolled anew every frame they all but always went at the far end of it)
+	_flush_at = float(WildSpecies.SPECIES[sp_id].bolt) * _rng.randf_range(0.9, 1.3)
 	_write(0.0)
 
 
@@ -113,15 +122,19 @@ static func material() -> ShaderMaterial:
 
 func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 	_t += delta
-	var sp: Dictionary = WildSpecies.SPECIES[species]
 	var sh: Dictionary = SHAPES[species]
 	var alive := 0
+	var busy := false
 	# Flush: once the nearest is within bolt range, each goes up in turn, nearest first.
-	if not _flushed and kind in ["ground_birds", "water_birds"] and rider_moving:
-		var order: Array = range(_birds.size())
-		order.sort_custom(func(a: int, b: int) -> bool: return (_birds[a].pos as Vector3).distance_to(rider) < (_birds[b].pos as Vector3).distance_to(rider))
-		if (_birds[order[0]].pos as Vector3).distance_to(rider) < float(sp.bolt) * _rng.randf_range(0.9, 1.3):
+	if not _flushed and _flushes and rider_moving:
+		var nearest := INF
+		for b in _birds:
+			nearest = minf(nearest, (b.pos as Vector3).distance_squared_to(rider))
+		if nearest < _flush_at * _flush_at:
 			_flushed = true
+			# (sorted only now, the once it is needed)
+			var order: Array = range(_birds.size())
+			order.sort_custom(func(a: int, b: int) -> bool: return (_birds[a].pos as Vector3).distance_to(rider) < (_birds[b].pos as Vector3).distance_to(rider))
 			for k in order.size():
 				_birds[order[k]].flush_at = _t + k * 0.09 + _rng.randf_range(0.0, 0.05)
 	for b in _birds:
@@ -145,6 +158,7 @@ func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 					else:
 						b.peck = 0.25
 					b.timer = _rng.randf_range(0.3, 1.6) * (1.0 if species == "songbird" else 2.0)
+					busy = true
 				b.peck = maxf(float(b.peck) - delta, 0.0)
 				b.hop = maxf(float(b.get("hop", 0.0)) - delta, 0.0)
 				if _t >= float(b.flush_at):
@@ -196,9 +210,15 @@ func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 							b.mode = "gone"
 		b.pos = p
 		b.phase = fposmod(float(b.phase) + delta * float(sh.hz) * (1.0 if b.mode == "fly" else 0.0), 1.0)
+		if b.mode != "ground" or float(b.peck) > 0.0 or float(b.get("hop", 0.0)) > 0.0:
+			busy = true
 	if alive == 0:
 		gone = true
-	_write(delta)
+	# (birds sitting still on the ground are where they were last written; one more
+	# write after the last of them moved, to leave its hop or peck finished)
+	if busy or _was_busy:
+		_write(delta)
+	_was_busy = busy
 
 
 func _take_off(b: Dictionary, rider: Vector3) -> void:

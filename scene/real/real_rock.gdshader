@@ -27,16 +27,19 @@ void vertex() {
 	}
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	float a = hash21(o.xz) * TAU;
+	// (hash_cell, on the 12 cm square it lies in: hash21 of metres along the trail loses its fraction far into a ride)
+	vec2 lot = floor(o.xz * 8.0);
+	float a = hash_cell(lot) * TAU;
 	float sz = length(MODEL_MATRIX[1].xyz);
 	above = wp.y - o.y - 0.25 * sz;
 	size = 2.0 * sz;
-	bed = normalize(vec3(cos(a), 2.2 + hash21(o.zx + 3.0) * 2.0, sin(a)));
+	bed = normalize(vec3(cos(a), 2.2 + hash_cell(lot + vec2(37.0, 91.0)) * 2.0, sin(a)));
 }
 
 void fragment() {
-	vec3 dpx = dFdx(wp);
-	vec3 dpy = dFdy(wp);
+	// (from the eye's own small numbers, turned to the world: wp's steps far into a ride are as big as a pixel, see real_ground)
+	vec3 dpx = mat3(INV_VIEW_MATRIX) * dFdx(VERTEX);
+	vec3 dpy = mat3(INV_VIEW_MATRIX) * dFdy(VERTEX);
 	if (lod_drop(plant_d, gone, dither_moving(FRAGCOORD.xy, TIME, PROJECTION_MATRIX[3][3] > 0.5))) {
 		discard;
 	}

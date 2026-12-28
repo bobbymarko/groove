@@ -51,7 +51,8 @@ vec3 canyon_stone(vec3 p, vec3 nn, float dist, out vec3 bump) {
 	bump = vec3(0.0);
 	float r = 0.0;
 	float streak = 0.0;
-	if (w.x > 0.03) {
+	// (all of the relief is weighed by `steep`: level ground skips its forty-odd samples)
+	if (steep > 0.0 && w.x > 0.03) {
 		vec2 q = p.zy;
 		float r0 = canyon_relief(q);
 		vec2 d = vec2(canyon_relief(q + vec2(e, 0.0)), canyon_relief(q + vec2(0.0, e))) - r0;
@@ -59,7 +60,7 @@ vec3 canyon_stone(vec3 p, vec3 nn, float dist, out vec3 bump) {
 		r += r0 * w.x;
 		streak += cn(vec2(p.z * 0.011 + 0.4, p.y * 0.0008)) * w.x;
 	}
-	if (w.y > 0.03) {
+	if (steep > 0.0 && w.y > 0.03) {
 		vec2 q = p.xy;
 		float r0 = canyon_relief(q);
 		vec2 d = vec2(canyon_relief(q + vec2(e, 0.0)), canyon_relief(q + vec2(0.0, e))) - r0;

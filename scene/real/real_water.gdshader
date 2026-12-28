@@ -43,7 +43,7 @@ void vertex() {
 }
 
 float scene_dist(vec2 uv, mat4 inv_proj) {
-	float d = texture(depth_tex, uv).r;
+	float d = textureLod(depth_tex, uv, 0.0).r;     // (called in a loop that breaks: no screen derivatives there)
 	vec4 v = inv_proj * vec4(uv * 2.0 - 1.0, d, 1.0);
 	return -v.z / v.w;
 }
@@ -98,6 +98,13 @@ void fragment() {
 	float broken = max(rap, wake);
 	float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-vdir, nv), 0.0, 1.0), 5.0);
 	int steps = rapids_on ? int(mix(22.0, 7.0, broken)) : 30;
+	// Looking steeply down into the water the mirror's share is 2 or 3 parts in
+	// a hundred: the march (up to 30 looks at the depth) is not made for that.
+	// Eased in just above, so no line shows where it starts.
+	float mirror = smoothstep(0.03, 0.05, fres);
+	if (mirror <= 0.0) {
+		steps = 0;
+	}
 	vec3 pos = VERTEX;
 	float stepl = 0.35;
 	for (int i = 0; i < steps; i++) {
@@ -114,7 +121,7 @@ void fragment() {
 		float sd = scene_dist(uv, INV_PROJECTION_MATRIX);
 		if (-pos.z > sd && -pos.z - sd < stepl * 1.5 + 0.4) {
 			float edge = smoothstep(0.0, 0.08, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-			refl = mix(refl, textureLod(screen_tex, uv, 0.0).rgb, edge);
+			refl = mix(refl, textureLod(screen_tex, uv, 0.0).rgb, edge * mirror);
 			break;
 		}
 	}

@@ -133,7 +133,7 @@ class Maker:
 			_porch(half, eave, fall, porch)
 		if look == 3 and not o.has("entry"):
 			# Its long roof comes down on great leaning timbers.
-			var k := int(half.x * 2.0 / 5.0)
+			var k := maxi(int(half.x * 2.0 / 5.0), 1)      # (a hall under 5 m still gets its two end timbers)
 			for i in k + 1:
 				var x := lerpf(-half.x + 0.8, half.x - 0.8, float(i) / k)
 				for s: float in [-1.0, 1.0]:
@@ -146,7 +146,7 @@ class Maker:
 				var x := lerpf(-half.x, half.x, (i + 0.5) / n)
 				var face := half.y * 0.7
 				var y := eave + fall * (half.y - face)
-				var deep := 2.7 / fall
+				var deep := 2.7 / maxf(fall, 0.05)       # (a flat roof has no fall to divide by)
 				xf = home * Transform3D(Basis(Vector3(0, 0, s), Vector3.UP, Vector3(-s, 0, 0)), Vector3(x, y, s * (face - deep * 0.5)))
 				_dormer(deep * 0.5)
 		xf = home
@@ -244,7 +244,7 @@ class Maker:
 				y += 2.9
 
 	func _porch(half: Vector2, eave: float, fall: float, s: float) -> void:
-		var k := int(half.x * 2.0 / 3.6)
+		var k := maxi(int(half.x * 2.0 / 3.6), 1)       # (a short porch is one bay)
 		var span := half.x * 2.0 / k
 		for i in k + 1:
 			var x := -half.x + 0.3 + i * (span - 0.6 / k)
@@ -285,7 +285,7 @@ class Maker:
 		quad([Vector3(x, low, 0), Vector3(x, low, w), Vector3(x, e, w), Vector3(x, t, 0)], [Vector2(0, 0), Vector2(w, 0), Vector2(w, e - low), Vector2(0, t - low)], GLASS, out)
 		for i in range(-3, 4):
 			var z := w * i / 3.0
-			var top := lerpf(t, e, absf(z) / w)
+			var top := lerpf(t, e, absf(z) / maxf(w, 0.05))
 			box(Vector3(x, (low + top) * 0.5, z), Vector3(0.14, (top - low) * 0.5, 0.13), LOG)
 		var y := low
 		while y < t - 1.5:

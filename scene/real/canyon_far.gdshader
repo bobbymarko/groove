@@ -37,8 +37,8 @@ void fragment() {
 		float snow = alpine_snow(wpos, a);
 		wall *= 1.0 - snow;
 		float grown = texture(plants_near, un).r * smoothstep(0.0, 0.03, min(m.x, m.y));
-		vec3 rub = alpine_rubble(wpos.xz, dist);
 		float loose = (1.0 - snow) * (1.0 - smoothstep(0.1, 0.25, grown)) * smoothstep(1700.0, 1900.0, wpos.y);
+		vec3 rub = loose > 0.0 ? alpine_rubble(wpos.xz, dist) : vec3(0.0, 0.0, 1.0);
 		col = mix(mix(alpine_land(a, wpos.y) * mix(1.0, rub.z, loose), stone, wall * 0.75), alpine_white(wpos, a), snow);
 		n = normalize(n - vec3(rub.x, 0.0, rub.y) * loose);
 		vec2 uf = (wpos.xz - air_far_box.xy) * air_far_box.zw;

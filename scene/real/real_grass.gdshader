@@ -125,28 +125,31 @@ void vertex() {
 	for (int l = grid; l > 0; l--) {
 		cell = cell * 2 + heir(cell, l);
 	}
-	// The furthest ring this tuft stands in: how many levels up it is the heir.
-	int reach = 0;
-	ivec2 up = cell;
-	for (int l = 1; l < levels; l++) {
-		ivec2 parent = up >> 1;
-		if (parent * 2 + heir(parent, l) != up) {
-			break;
-		}
-		reach = l;
-		up = parent;
-	}
 	uint h0 = hash_u(uvec2(cell));
 	float r1 = hf(h0);
 	float r2 = hf(hash_u(uvec2(h0, 1u)));
-	float r3 = hf(hash_u(uvec2(h0, 2u)));
 	float r4 = hf(hash_u(uvec2(h0, 3u)));
-	float r5 = hf(hash_u(uvec2(h0, 4u)));
-	float r6 = hf(hash_u(uvec2(h0, 7u)));
 	vec2 root = (vec2(cell - ivec2(1 << 20)) + 0.5 + (vec2(r1, r2) - 0.5) * 0.95) * pitch;
 	// Thinning: each tuft has a rank; it stands while its kind's fade (and, below, the density) is over
 	// it, and is drawn by the one ring whose stretch it is in.
 	float d = distance(root, eye_pos.xz);
+	// Plainly outside this ring's stretch, whatever its reach (the tests below
+	// bring `ring` to 0 for it): its reach is not worked out.
+	float band = max(card_band, 0.0);
+	bool outside = d >= ring_out[level] + band || d < (level > 0 ? ring_out[level - 1] - band : -1.0);
+	// The furthest ring this tuft stands in: how many levels up it is the heir.
+	int reach = 0;
+	if (!outside) {
+		ivec2 up = cell;
+		for (int l = 1; l < levels; l++) {
+			ivec2 parent = up >> 1;
+			if (parent * 2 + heir(parent, l) != up) {
+				break;
+			}
+			reach = l;
+			up = parent;
+		}
+	}
 	float ring = 1.0 - smoothstep(ring_out[reach] - ring_fade[reach], ring_out[reach], d);
 	float ring_lo = level > 0 ? ring_out[level - 1] : -1.0;
 	float ring_hi = ring_out[level];
@@ -170,17 +173,22 @@ void vertex() {
 	// near ring, a quarter of a second at speed) still read as popping in
 	// (Bob, 2026-12-05).
 	float stand = smoothstep(0.0, 1.0, clamp((ring - r4 * 0.25) / 0.75, 0.0, 1.0)) * handover;
-	vec4 nearest_field = texelFetch(field, ivec2(mod(floor(root + 0.5), field_size)), 0);
-	int biome = int(nearest_field.a + 0.5);
-	// A flower's stalk and head are only on the tufts chosen for one.
-	if (COLOR.b > 0.25) {
-		float rank = hf(hash_u(uvec2(h0, 5u)));
-		float share = flower_share[biome];
-		if (flower_count[biome] < 0.5 || rank >= share * (sparse_flowers ? 4.0 : 1.0)) {
-			stand = 0.0;
-		} else if (rank >= share) {
-			// Extra close flowers disappear with the fine blades.
-			stand *= 1.0 - smoothstep(ring_out[0] - ring_fade[0], ring_out[0], d);
+	// (the field is read, and a flower chosen, only for a tuft that may stand)
+	vec4 nearest_field = vec4(0.0);
+	int biome = 0;
+	if (stand > 0.0) {
+		nearest_field = texelFetch(field, ivec2(mod(floor(root + 0.5), field_size)), 0);
+		biome = int(nearest_field.a + 0.5);
+		// A flower's stalk and head are only on the tufts chosen for one.
+		if (COLOR.b > 0.25) {
+			float rank = hf(hash_u(uvec2(h0, 5u)));
+			float share = flower_share[biome];
+			if (flower_count[biome] < 0.5 || rank >= share * (sparse_flowers ? 4.0 : 1.0)) {
+				stand = 0.0;
+			} else if (rank >= share) {
+				// Extra close flowers disappear with the fine blades.
+				stand *= 1.0 - smoothstep(ring_out[0] - ring_fade[0], ring_out[0], d);
+			}
 		}
 	}
 	// Most vertices are of tufts not standing here or flowers not shown: those stop
@@ -198,6 +206,9 @@ void vertex() {
 	if (stand <= 0.0) {
 		VERTEX = vec3(0.0);
 	} else {
+		float r3 = hf(hash_u(uvec2(h0, 2u)));
+		float r5 = hf(hash_u(uvec2(h0, 4u)));
+		float r6 = hf(hash_u(uvec2(h0, 7u)));
 		// The ground here.
 		vec2 fuv = (root + 0.5) / field_size;
 		vec4 f = textureLod(field, fuv, 0.0);
