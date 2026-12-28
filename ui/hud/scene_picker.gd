@@ -431,13 +431,10 @@ func _leave() -> void:
 
 ## "~38 km at your pace", and what happens past the route's end when that is further.
 static func route_fit(w: Workout, r: Route) -> String:
-	var est := WorkoutSummary.estimates(w, App.ftp)
-	var avg_w := float(est.kj) * 1000.0 / maxf(w.total_duration(), 1.0)
-	var km := RidePhysics.steady_speed(maxf(avg_w, 60.0), 0.0, App.weight_kg + App.BIKE_KG,
-		RidePhysics.GRAVEL_CRR, RidePhysics.GRAVEL_CDA) * w.total_duration()
+	var g := Geo.for_route(r)
+	var loop := g.to_local(r.latlon_at(0.0)).distance_to(g.to_local(r.latlon_at(r.length))) < 60.0
+	var km := Course.distance_at(r, w, w.total_duration(), App.ftp, App.weight_kg + App.BIKE_KG, true, loop)
 	var text := "~%s %s at your pace" % [App.distance_text(km), App.distance_unit().to_lower()]
 	if km > r.length:
-		var g := Geo.for_route(r)
-		var loop := g.to_local(r.latlon_at(0.0)).distance_to(g.to_local(r.latlon_at(r.length))) < 60.0
 		text += ", carrying on round" if loop else ", turning back at the end"
 	return text

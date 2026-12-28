@@ -163,7 +163,8 @@ static func plan_for(w: Workout, ftp: float, mass: float) -> Array[Dictionary]:
 ## targets (free blocks at 60 %) on the course's own grades, with the ride's
 ## physics. Skipping a block
 ## on a course jumps the rider here, so the climbs still meet the intervals.
-static func distance_at(r: Route, w: Workout, t: float, ftp: float, mass: float) -> float:
+## `on`: past the route's end they carry on, round a loop or back the way they came.
+static func distance_at(r: Route, w: Workout, t: float, ftp: float, mass: float, on := false, loop := false) -> float:
 	var ph := RidePhysics.new()
 	ph.grade_effect = 1.0
 	ph.crr = RidePhysics.GRAVEL_CRR
@@ -172,12 +173,15 @@ static func distance_at(r: Route, w: Workout, t: float, ftp: float, mass: float)
 	var d := 0.0
 	var at := 0.0
 	const DT := 0.5
-	while at < t and d < r.length:
+	while at < t and (on or d < r.length):
 		var f := w.target_fraction_at(at)
 		var dt := minf(DT, t - at)
-		d += ph.step(maxf((f if f > 0.0 else 0.6) * ftp, 60.0), r.grade_at(d), dt) * dt
+		var lap := int(d / r.length)
+		var along := d - lap * r.length
+		var grade := r.grade_at(along) if loop or lap % 2 == 0 else -r.grade_at(r.length - along)
+		d += ph.step(maxf((f if f > 0.0 else 0.6) * ftp, 60.0), grade, dt) * dt
 		at += dt
-	return minf(d, r.length)
+	return d if on else minf(d, r.length)
 
 
 ## Speed (m/s) at a power on a grade (%) for a course ride: gravel rolling and
