@@ -69,6 +69,7 @@ var _block_dur_l: Label
 var _rows: Array[PanelContainer] = []
 var _groups: Array[Dictionary] = []      # {first, last, ...} segment index ranges
 var _start_distance := -1.0
+var _shown_speed := 0.0         ## what the speed readout last said, m/s
 var _elev_gain := 0.0
 var _last_h := NAN
 var _controls: HBoxContainer
@@ -194,6 +195,11 @@ func _process(delta: float) -> void:
 	if _scene.others:
 		# Paused, our legs are still here, so they are for the others too, pedalling or not.
 		Group.report(_scene.distance, _scene.physics.speed if _scene.riding else 0.0, 0.0 if _scene.paused else float(_cadence), _scene.riding)
+	if _scene.paused and _scene.physics.speed != _shown_speed:   # no ticks now, but the bike is still rolling to a stop
+		_show_trip()
+		if _free and _groove:
+			_groove.remain_parts = [_speed_l.text, App.speed_unit().to_lower()]
+			_groove.refresh()
 	if _map:
 		_map.set_at(clampf(_scene.distance - _scene.route_start, 0.0, App.route.length))
 	var show := _controls_idle < CONTROLS_HIDE_AFTER or _runner.state != WorkoutRunner.State.RUNNING or _tuning.visible or _side.is_open()
@@ -340,10 +346,7 @@ func _on_tick(snap: Dictionary) -> void:
 		_effort_shot_done = true
 		_capture_screenshot("effort")
 	# Trip numbers from the scene: speed, distance ridden, climbing.
-	_speed_l.text = App.speed_text(_scene.physics.speed)
-	if _start_distance < 0.0:
-		_start_distance = _scene.distance
-	_dist_l.text = App.distance_text(_scene.distance - _start_distance)
+	_show_trip()
 	var h := _scene.trail.h_at(_scene.distance)
 	if not is_nan(_last_h) and snap.state == WorkoutRunner.State.RUNNING and h > _last_h:
 		_elev_gain += h - _last_h
@@ -357,6 +360,15 @@ func _on_tick(snap: Dictionary) -> void:
 		_total_kj += _actual_power / 1000.0
 		_graph.add_heart_rate(snap.elapsed, _bpm)
 		_graph.add_power(snap.elapsed, _actual_power / maxf(float(App.ftp), 1.0))
+
+
+## Speed and distance ridden, from the scene.
+func _show_trip() -> void:
+	_shown_speed = _scene.physics.speed
+	_speed_l.text = App.speed_text(_shown_speed)
+	if _start_distance < 0.0:
+		_start_distance = _scene.distance
+	_dist_l.text = App.distance_text(_scene.distance - _start_distance)
 
 
 func _on_segment(i: int, s: WorkoutSegment) -> void:
