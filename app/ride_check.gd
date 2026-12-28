@@ -53,7 +53,21 @@ func _showcase() -> void:
 		if scene.distance < before + 5.0:
 			_fail("%s: the rider did not move" % r.name)
 			return
-		print("[ridecheck] ok: %s, %.0f m ridden, %d tiles of ground" % [r.name, scene.distance - before, land._tiles.size()])
+		var ridden := scene.distance - before
+		# Pause: the bike rolls to a stop, and the readout says so.
+		var pause := _button(rs, "Pause")
+		if pause == null:
+			_fail("%s: no Pause button" % r.name)
+			return
+		pause.pressed.emit()
+		var until := Time.get_ticks_msec() + 15000
+		while scene.physics.speed > 0.0 and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+		await _frames(2)
+		if scene.physics.speed > 0.0 or rs._speed_l.text != App.speed_text(0.0):
+			_fail("%s: paused, but still at %.1f m/s, showing %s" % [r.name, scene.physics.speed, rs._speed_l.text])
+			return
+		print("[ridecheck] ok: %s, %.0f m ridden, %d tiles of ground, stopped when paused" % [r.name, ridden, land._tiles.size()])
 	get_tree().quit(0)
 
 
