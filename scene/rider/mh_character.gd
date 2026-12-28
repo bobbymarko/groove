@@ -21,6 +21,10 @@ const LAYER_BIAS := {"shoes": 0.012, "bottom": 0.016, "top": 0.022, "gloves": 0.
 const HIP_BIAS := 0.07
 ## Long trousers over the shoes: the hem stays in front of the laces and the heel.
 const FOOT_BIAS := 0.05
+## Eyes, brows and lashes are each a few centimetres: under a pixel long before a rider up
+## the road (drawn out to 260 m) is this far off, so past it they are not drawn. Glasses are wider.
+const FACE_SEEN := 50.0
+const GLASSES_SEEN := 80.0
 ## How far a part's covered vertices tuck in. Not a waistband: as the rider leans the top
 ## rides up, and tucked bits would show as notches with skin between them.
 const TUCK := {"bottom": 0.0}
@@ -33,6 +37,27 @@ var _top: ShaderMaterial     ## the top worn now; it is told where the hips are
 var ground_offset := 0.0    ## how far the skeleton's origin is above the soles, in metres
 
 static var _textures: Dictionary = {}
+static var _warming: Dictionary = {}      # picture path -> true: asked for in the background (warm), not yet taken
+static var _eye_mats: Dictionary = {}     # eyes id -> their material: the same for every rider with those eyes
+static var _card_mats: Dictionary = {}    # [picture, colour, grey] -> a lash material, likewise
+
+# The bones the clothes are told about each frame, found once a build, and where each
+# was when the materials last heard: a rider standing still (or unseen) costs nothing.
+const SIDES: Array[String] = ["l", "r"]
+const FOOT_PARAM: Array[StringName] = [&"foot_l", &"foot_r"]
+const DOWN_PARAM: Array[StringName] = [&"down_l", &"down_r"]
+const BALL_PARAM: Array[StringName] = [&"ball_l", &"ball_r"]
+var _found := false
+var _pelvis := -1
+var _foot := PackedInt32Array([-1, -1])
+var _calf := PackedInt32Array([-1, -1])
+var _ball := PackedInt32Array([-1, -1])
+var _shod := false
+var _was_hips := Vector3.INF
+var _was_foot: Array[Vector3] = [Vector3.INF, Vector3.INF]     # as the skin heard it
+var _was_calf: Array[Vector3] = [Vector3.INF, Vector3.INF]
+var _was_ball: Array[Vector3] = [Vector3.INF, Vector3.INF]
+var _was_hem: Array[Vector3] = [Vector3.INF, Vector3.INF]      # as the trousers heard it
 
 
 ## Build (or rebuild) for a look. False if the parts are missing.
@@ -45,6 +70,14 @@ func build(new_look: Dictionary) -> bool:
 	_top = null
 	_bottom = null
 	_skin = null
+	_found = false
+	_shod = false
+	_was_hips = Vector3.INF
+	for i in 2:
+		_was_foot[i] = Vector3.INF
+		_was_calf[i] = Vector3.INF
+		_was_ball[i] = Vector3.INF
+		_was_hem[i] = Vector3.INF
 	var info := CharacterLook.body_info(look.body)
 	var scene := load(CharacterLook.DIR + str(info.get("file", ""))) as PackedScene if not info.is_empty() else null
 	if scene == null:
@@ -71,11 +104,16 @@ func build(new_look: Dictionary) -> bool:
 				_dress_body(mi, worn, deep)
 			"eyes":
 				mi.material_override = _eye_material()
+				mi.visibility_range_end = FACE_SEEN
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF      # (inside the head)
 			"eyebrows":
 				mi.material_override = _brow_material(hair_color)
+				mi.visibility_range_end = FACE_SEEN
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			"eyelashes":
 				mi.material_override = _card_material(CharacterLook.catalog().face.eyelashes, Color(0.08, 0.06, 0.05), false)
+				mi.visibility_range_end = FACE_SEEN
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for slot: String in CharacterLook.SLOTS:
 		var id := str(look.parts[slot].id)
 		if id != "":
@@ -84,27 +122,92 @@ func build(new_look: Dictionary) -> bool:
 
 
 func _process(_delta: float) -> void:
-	if _top and skeleton:
-		var b := skeleton.find_bone("pelvis")
-		if b >= 0:
-			_top.set_shader_parameter("hips", skeleton.get_bone_global_pose(b).origin)
-	if _skin and skeleton:
-		for side: String in ["l", "r"]:
-			var foot := skeleton.find_bone("foot_" + side)
-			var calf := skeleton.find_bone("calf_" + side)
-			if foot >= 0 and calf >= 0:
-				var at := skeleton.get_bone_global_pose(foot).origin
-				_skin.set_shader_parameter("foot_" + side, at)
-				_skin.set_shader_parameter("down_" + side, (at - skeleton.get_bone_global_pose(calf).origin).normalized())
-				var ball := skeleton.find_bone("ball_" + side)
-				if ball >= 0:
-					_skin.set_shader_parameter("ball_" + side, skeleton.get_bone_global_pose(ball).origin)
-				_skin.set_shader_parameter("shod", true)
-	if _bottom and skeleton:
-		for foot: String in ["foot_l", "foot_r"]:
-			var f := skeleton.find_bone(foot)
-			if f >= 0:
-				_bottom.set_shader_parameter(foot, skeleton.get_bone_global_pose(f).origin)
+	if skeleton == null or (_top == null and _skin == null and _bottom == null) or not is_visible_in_tree():
+		return
+	if not _found:
+		_found = true
+		_pelvis = skeleton.find_bone("pelvis")
+		for i in 2:
+			_foot[i] = skeleton.find_bone("foot_" + SIDES[i])
+			_calf[i] = skeleton.find_bone("calf_" + SIDES[i])
+			_ball[i] = skeleton.find_bone("ball_" + SIDES[i])
+	if _top and _pelvis >= 0:
+		var hips := skeleton.get_bone_global_pose(_pelvis).origin
+		if hips != _was_hips:
+			_was_hips = hips
+			_top.set_shader_parameter(&"hips", hips)
+	for i in 2:
+		if _foot[i] < 0:
+			continue
+		var at := skeleton.get_bone_global_pose(_foot[i]).origin
+		if _skin and _calf[i] >= 0:
+			var calf := skeleton.get_bone_global_pose(_calf[i]).origin
+			var ball := skeleton.get_bone_global_pose(_ball[i]).origin if _ball[i] >= 0 else Vector3.INF
+			if at != _was_foot[i] or calf != _was_calf[i] or ball != _was_ball[i]:
+				_was_foot[i] = at
+				_was_calf[i] = calf
+				_was_ball[i] = ball
+				_skin.set_shader_parameter(FOOT_PARAM[i], at)
+				_skin.set_shader_parameter(DOWN_PARAM[i], (at - calf).normalized())
+				if _ball[i] >= 0:
+					_skin.set_shader_parameter(BALL_PARAM[i], ball)
+			if not _shod:
+				_shod = true
+				_skin.set_shader_parameter(&"shod", true)
+		if _bottom and at != _was_hem[i]:
+			_was_hem[i] = at
+			_bottom.set_shader_parameter(FOOT_PARAM[i], at)
+
+
+## Lets go of the pictures no rider wears any more (each skin is some 22 MB of video memory).
+## For when riders have gone: what is still worn stays, so nothing is loaded twice.
+## `awaited`: pictures warmed for riders who are still on their way (skin_paths); they stay
+## too, or the rider they were loaded for would load them again, on the frame they appear.
+## `wait`: a warm-up nobody waits for and still loading is waited for and let go, not left
+## with the loader (the end of a ride). Returns true while one is still with the loader.
+static func forget_unused(awaited: PackedStringArray = PackedStringArray(), wait := false) -> bool:
+	# Warmed and loaded: taken from the loader (which would hold them for good), and let go below unless awaited.
+	var loading := false
+	for path: String in _warming.keys():
+		var busy := ResourceLoader.load_threaded_get_status(CharacterLook.DIR + path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
+		if busy and (awaited.has(path) or not wait):
+			loading = loading or not awaited.has(path)
+			continue
+		_warming.erase(path)
+		_textures[path] = ResourceLoader.load_threaded_get(CharacterLook.DIR + path)
+	for path: String in _textures.keys():
+		if awaited.has(path):
+			continue
+		# Off the list: a picture nobody else holds is gone at once, and one still worn goes back on.
+		# (Counting its holders here did not work: this function's own workings were among them, so
+		# the count never came down to "only ours" and nothing was ever let go.)
+		var weak := _take(path)
+		if weak != null and weak.get_ref() != null:
+			_textures[path] = weak.get_ref()
+	return loading
+
+
+## Takes a picture off the list and hands back a weak hold on it (null if there was no picture).
+## A function of its own, so that when it has returned nothing of ours holds the picture.
+static func _take(path: String) -> WeakRef:
+	if _textures[path] == null:
+		return null
+	var weak: WeakRef = weakref(_textures[path])
+	_textures.erase(path)
+	return weak
+
+
+## The pictures of a look's skin: what warm() loads ahead of time.
+static func skin_paths(of_look: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	for s: Dictionary in CharacterLook.skins(str(of_look.get("body", ""))):
+		if s.id != of_look.get("skin"):
+			continue
+		for key: String in ["tex", "normal", "detail", "orm"]:
+			var path := str(s.get(key, ""))
+			if path != "":
+				out.append(path)
+	return out
 
 
 ## The body in the chosen skin, with the skin under what is worn tucked in (mh_skin.gdshader).
@@ -141,7 +244,10 @@ func _dress_body(mi: MeshInstance3D, worn: int, deep: int) -> void:
 
 
 func _eye_material() -> StandardMaterial3D:
+	if _eye_mats.has(look.eyes):
+		return _eye_mats[look.eyes]
 	var m := StandardMaterial3D.new()
+	_eye_mats[look.eyes] = m
 	for e: Dictionary in CharacterLook.eyes():
 		if e.id == look.eyes:
 			m.albedo_texture = _tex(e.tex)
@@ -167,7 +273,11 @@ func _brow_material(hair_color: Color) -> ShaderMaterial:
 
 ## Lashes are cards with see-through gaps.
 func _card_material(tex_path: String, color: Color, grey_tex: bool) -> StandardMaterial3D:
+	var key := [tex_path, color, grey_tex]
+	if _card_mats.has(key):
+		return _card_mats[key]
 	var m := StandardMaterial3D.new()
+	_card_mats[key] = m
 	m.albedo_texture = _tex(tex_path)
 	m.albedo_color = color if grey_tex else Color.WHITE
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -250,6 +360,12 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		mi.skin = skin
 		mi.skeleton = NodePath("..")
 		mi.material_override = m
+		# A beard is up to 98,000 triangles of hairs a pixel wide, and glasses a pane of
+		# see-through card: neither throws a shadow worth drawing them again for.
+		if slot == "beard" or slot == "glasses":
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if slot == "glasses":
+			mi.visibility_range_end = GLASSES_SEEN
 	root.free()
 
 
@@ -257,5 +373,19 @@ static func _tex(path: String) -> Texture2D:
 	if path == "":
 		return null
 	if not _textures.has(path):
-		_textures[path] = load(CharacterLook.DIR + path)
+		if _warming.erase(path):
+			_textures[path] = ResourceLoader.load_threaded_get(CharacterLook.DIR + path)    # (waits, if it is not in yet)
+		else:
+			_textures[path] = load(CharacterLook.DIR + path)
 	return _textures[path]
+
+
+## A rider with this look is about to come into view: its skin's pictures (some
+## 20 MB each, most of what building a rider waits for) start loading in the
+## background, so the frame that builds the rider finds them there.
+static func warm(look: Dictionary) -> void:
+	for path: String in skin_paths(look):
+		if _textures.has(path) or _warming.has(path) or not ResourceLoader.exists(CharacterLook.DIR + path):
+			continue
+		if ResourceLoader.load_threaded_request(CharacterLook.DIR + path) == OK:
+			_warming[path] = true

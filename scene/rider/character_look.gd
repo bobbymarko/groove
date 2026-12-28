@@ -38,10 +38,13 @@ static var mod_bikes: Dictionary = {}
 static var mod_people: Dictionary = {}
 
 static var _catalog: Dictionary = {}
+static var _there := -1          # is the catalog there? Asked of the disk once (it is asked a dozen times a rider)
 
 
 static func available() -> bool:
-	return FileAccess.file_exists(CATALOG_PATH)
+	if _there < 0:
+		_there = 1 if FileAccess.file_exists(CATALOG_PATH) else 0
+	return _there == 1
 
 
 static func catalog() -> Dictionary:

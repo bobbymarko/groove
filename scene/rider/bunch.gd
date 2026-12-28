@@ -13,7 +13,7 @@ const BESIDE := 6.0              ## with nobody this near we ride in the middle
 const CLOSING := 5.0             ## a rider this near on our side is one to change sides for
 const BETTER := 1.0              ## metres more room it takes to change sides
 
-var spots := {}                  ## id -> {side: 1 right or -1 left, aside, shift: metres}
+var spots := {}                  ## id -> {side: 1 left (+X) or -1 right, aside, shift: metres}
 
 
 ## at: id -> metres along the trail, US among them.

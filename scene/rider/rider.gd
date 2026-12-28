@@ -16,7 +16,7 @@ const THIGH := 0.46
 const SHIN := 0.46
 
 var crank_angle := 0.0
-var lean := 0.0              # radians, positive leans right
+var lean := 0.0              # radians, positive tips toward +X (the rider's left); rotation.z is its negative
 ## The fat bike (built from primitives) in place of the city bike, as in Winter. Set before
 ## _ready. Mod loaders read it to pick where a mod's bike shows.
 var fat_bike := false
@@ -67,12 +67,20 @@ var lean_amount := 0.75   # torso lean in radians (debug-tunable)
 ## An empty look is the default rider.
 var look: Dictionary = {}
 var mod_bike: Node3D          ## a mod's bike or ride standing in for the game's (CharacterLook.mod_bikes)
+## A rider nobody can see (first person) is not posed: its wheels and cranks still turn.
+## Set this to pose it all the same, every frame (for whoever reads its bones while it is hidden).
+var force_pose := false
+## No person on the bike until the rider is first shown (a backdrop's rider never is). Set before _ready.
+var bare := false
+var _whole: Dictionary = {}   ## `look` made whole (CharacterLook.sanitize), worked out once
+var _kit: Node                ## the BMX's parts while the bike is being built
+var _rolls := 0               ## turns of the wheels since they were last trued (_roll_wheels)
 
 
 func _ready() -> void:
 	_body = Node3D.new()
 	add_child(_body)
-	var bike_id := str(CharacterLook.sanitize(look).bike) if CharacterLook.available() else CharacterLook.DEFAULT_BIKE
+	var bike_id := str(_whole_look().bike) if CharacterLook.available() else CharacterLook.DEFAULT_BIKE
 	if bike_id == "fat":
 		fat_bike = true        # picked in the Character screen; the city bike follows the scene (fat in the snow)
 	var drop := _saddle_drop()
@@ -88,6 +96,7 @@ func _ready() -> void:
 	_headlight.spot_attenuation = 1.6
 	_headlight.light_color = Color(1.0, 0.95, 0.85)
 	_headlight.light_energy = 0.0
+	_headlight.visible = false        # until set_headlight: only ours is ever lit, and a dark light still costs
 	_headlight.shadow_enabled = false
 	add_child(_headlight)
 	if not city:
@@ -99,8 +108,10 @@ func _ready() -> void:
 	_pedal_r = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
 	if bmx:
 		_dress_bmx_cranks()
+	_free_kit()
 	if RiderBody.available():
-		_build_mixamo_body()
+		if not bare:
+			_build_mixamo_body()
 		_build_mod_bike(bike_id)
 		return
 	# Block rider fallback: torso leans forward from hips to shoulders, arms bend
@@ -126,6 +137,46 @@ func _ready() -> void:
 	_update_legs()
 
 
+func _notification(what: int) -> void:
+	# A bare rider gets its person the first time anyone could see it.
+	if what == NOTIFICATION_VISIBILITY_CHANGED and bare and _body != null and _mixamo == null and is_visible_in_tree() and RiderBody.available():
+		bare = false
+		_build_mixamo_body()
+
+
+## `look` with nothing missing or unknown in it.
+func _whole_look() -> Dictionary:
+	if _whole.is_empty():
+		_whole = CharacterLook.sanitize(look)
+	return _whole
+
+
+static var _paints: Dictionary = {}    # [colour, the snow's, linear] -> the paint in it: one for all riders
+
+## Bike paint in a colour (MeshLib.cel_material). Shared, so nobody changes one: OtherRiders swaps it for another.
+static func _paint(col: Color, linear := false) -> ShaderMaterial:
+	var key := [col, Palette.PINE_SNOW, linear]
+	if not _paints.has(key):
+		var m := MeshLib.cel_material(false, col)
+		if linear:
+			m.set_meta("linear", true)
+		_paints[key] = m
+	return _paints[key]
+
+
+## The BMX's parts, taken out once for all of a bike's building.
+func _bmx_kit() -> Node:
+	if _kit == null:
+		_kit = (load(BMX) as PackedScene).instantiate()
+	return _kit
+
+
+func _free_kit() -> void:
+	if _kit != null:
+		_kit.free()
+		_kit = null
+
+
 ## The fat bike: round tubes on two fat tyres, with a bar and saddle to the same
 ## measure as the other bikes', so the same riders fit it.
 func _build_fat_bike(drop: float) -> void:
@@ -134,14 +185,14 @@ func _build_fat_bike(drop: float) -> void:
 	_rear_wheel = _wheel(rear)
 	_front_wheel = _wheel(front)
 	var seat := Vector3(0.0, SADDLE_TOP - drop - 0.06, -0.12)
-	var kit: Node = (load(BMX) as PackedScene).instantiate() if ResourceLoader.exists(BMX) else null
+	var kit: Node = _bmx_kit() if ResourceLoader.exists(BMX) else null
 	if kit:
 		# The BMX's saddle, where riders sit on that.
 		var bb := _turned((kit.find_child("frame__bb", true, false) as Node3D).position)
 		var tube := (_turned((kit.find_child("frame__seat", true, false) as Node3D).position) - bb).normalized()
 		seat = bb + tube * ((seat.y - bb.y) / tube.y)
 		_bmx_part(kit, "saddle", self).position = seat + Vector3(0.0, 0.0, 0.03)
-		kit.free()
+		_free_kit()
 	else:
 		_box(seat, Vector3(0.14, 0.05, 0.26), Palette.HELMET)
 	var head := Vector3(0.0, 0.9, 0.46)            # top of the head tube
@@ -178,7 +229,7 @@ func _tube(a: Vector3, b: Vector3, radius: float, col: Color) -> MeshInstance3D:
 	cyl.radial_segments = 12
 	cyl.rings = 1
 	mi.mesh = cyl
-	mi.material_override = MeshLib.cel_material(false, col)
+	mi.material_override = _paint(col)
 	mi.position = (a + b) * 0.5
 	mi.basis = Basis(Quaternion(Vector3.UP, (b - a).normalized()))
 	add_child(mi)
@@ -208,7 +259,7 @@ func _build_city_bike(drop: float) -> bool:
 	add_child(root)
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
-			mi.set_surface_override_material(i, _city_material(mi.mesh.surface_get_material(i)))
+			mi.set_surface_override_material(i, _city_paint(mi.mesh.surface_get_material(i)))
 	_front_wheel = front
 	_rear_wheel = rear
 	# Slimming the model left only the knobs of its tyres, with gaps between them:
@@ -222,7 +273,7 @@ func _build_city_bike(drop: float) -> bool:
 		var tyre := MeshInstance3D.new()
 		tyre.name = "Tyre"
 		tyre.mesh = rubber
-		tyre.material_override = MeshLib.cel_material(false, Color(0.02, 0.02, 0.022))
+		tyre.material_override = _paint(Color(0.02, 0.02, 0.022))
 		tyre.rotation.z = PI * 0.5
 		wheel.add_child(tyre)
 	_bb = CITY_BB
@@ -235,12 +286,12 @@ func _build_city_bike(drop: float) -> bool:
 func _build_bmx(drop: float) -> bool:
 	if not ResourceLoader.exists(BMX):
 		return false
-	var kit := (load(BMX) as PackedScene).instantiate()
+	var kit := _bmx_kit()
 	var at := {}
 	for socket in ["axle_front", "axle_rear", "bb", "grip_l", "seat"]:
 		var n := kit.find_child("frame__" + socket, true, false) as Node3D
 		if n == null:
-			kit.free()
+			_free_kit()
 			return false
 		at[socket] = _turned(n.position)
 	var root := Node3D.new()
@@ -268,8 +319,7 @@ func _build_bmx(drop: float) -> bool:
 	_bar_at = Vector3(0.0, at.grip_l.y, at.grip_l.z)
 	_grip_x = absf(at.grip_l.x) - 0.02   # the whole hand on the grip, none past its end
 	_wheel_r = at.axle_rear.y
-	kit.free()
-	return true
+	return true           # (the kit is kept for the cranks: _ready frees it)
 
 
 static var _slim: ArrayMesh   # the BMX's frame with grips a hand fits round
@@ -308,15 +358,13 @@ func _bmx_part(kit: Node, part: String, parent: Node3D) -> MeshInstance3D:
 	mi.name = part.capitalize()
 	mi.mesh = src.mesh
 	mi.rotation.y = -PI * 0.5
-	var paint := Color.from_string(str(CharacterLook.sanitize(look).bike_color), Color(CharacterLook.DEFAULT_PAINT))
+	var paint := Color.from_string(str(_whole_look().bike_color), Color(CharacterLook.DEFAULT_PAINT))
 	for i in src.mesh.get_surface_count():
 		var m := src.mesh.surface_get_material(i) as BaseMaterial3D
 		var col := m.albedo_color
 		if m.resource_name in ["frame", "accent"]:
 			col = paint
-		var cel := MeshLib.cel_material(false, col.srgb_to_linear())
-		cel.set_meta("linear", true)
-		mi.set_surface_override_material(i, cel)
+		mi.set_surface_override_material(i, _paint(col.srgb_to_linear(), true))
 	parent.add_child(mi)
 	return mi
 
@@ -332,7 +380,7 @@ func _bmx_wheel(kit: Node, axle: Vector3) -> MeshInstance3D:
 
 ## The BMX's own crank and pedals on the game's, which stay as what turns (now unseen).
 func _dress_bmx_cranks() -> void:
-	var kit := (load(BMX) as PackedScene).instantiate()
+	var kit := _bmx_kit()
 	_crank_l.mesh = null
 	_crank_r.mesh = null
 	_bmx_crank = Node3D.new()
@@ -342,7 +390,6 @@ func _dress_bmx_cranks() -> void:
 	for pedal: MeshInstance3D in [_pedal_l, _pedal_r]:
 		pedal.mesh = null
 		_bmx_part(kit, "pedal", pedal)
-	kit.free()
 
 
 ## How far this rider's saddle is slid down its post: riders sit at the same height
@@ -352,7 +399,7 @@ func _saddle_drop() -> float:
 		return 0.0
 	if not CharacterLook.person_to_build(look).is_empty():
 		return 0.05                # a mod's person: as for most of the game's
-	var l := CharacterLook.sanitize(look)
+	var l := _whole_look()
 	var bottom := CharacterLook.part(str(l.parts.bottom.id))
 	return float(((bottom.get("bodies", {}) as Dictionary).get(l.body, {}) as Dictionary).get("saddle_down_m", 0.0))
 
@@ -375,6 +422,16 @@ static func _lower_saddle(mesh: Mesh, drop: float) -> Mesh:
 			res.surface_set_material(s, mesh.surface_get_material(s))
 		_lowered[key] = res
 	return _lowered[key]
+
+
+static var _city_paints: Dictionary = {}    # [the model's material, the snow's colour] -> its paint, one for all riders
+
+## _city_material for the game's own bike, whose materials are the same ones for every rider.
+static func _city_paint(src: Material) -> ShaderMaterial:
+	var key := [src, Palette.PINE_SNOW]
+	if not _city_paints.has(key):
+		_city_paints[key] = _city_material(src)
+	return _city_paints[key]
 
 
 static func _city_material(src: Material) -> ShaderMaterial:
@@ -411,6 +468,10 @@ func _build_mixamo_body() -> void:
 func _pose_mixamo() -> void:
 	if _mixamo == null or not _mixamo.is_ready():
 		return
+	if force_pose:
+		_mixamo.forget_pose()       # every frame, seen or not, whatever else moved the bones
+	elif not is_visible_in_tree():
+		return                      # nobody sees it (first person): the bones stay as they were
 	# Rig "Left" is +X, so it takes the +X pedal and grip. When stopped that
 	# foot comes off the pedal and rests on the ground.
 	var pedal_px := _bb + _pedal_offset(crank_angle + PI, 0.16)
@@ -447,7 +508,7 @@ func animate(cadence_rpm: float, speed_mps: float, delta: float) -> void:
 	var standing := cadence_rpm < 5.0 and speed_mps < 0.3
 	_stopped = move_toward(_stopped, 1.0 if standing else 0.0, delta * 2.5)
 	_roll_wheels(speed_mps * delta)
-	if _mixamo:
+	if _mixamo or _thigh_l == null:      # (no block legs: a rigged rider, or a bare one with nobody on it yet)
 		_update_cranks()
 		_pose_mixamo()
 	else:
@@ -461,6 +522,12 @@ func _roll_wheels(metres: float) -> void:
 	if not front_still:
 		_front_wheel.rotate_x(metres / _wheel_r)
 	_rear_wheel.rotate_x(metres / _wheel_r)
+	# Thousands of small turns one on another leave a wheel a little out of true: square it up now and then.
+	_rolls += 1
+	if _rolls >= 600:
+		_rolls = 0
+		for wheel: Node3D in [_front_wheel, _rear_wheel]:
+			wheel.basis = wheel.basis.orthonormalized() * Basis.from_scale(wheel.basis.get_scale().abs())
 
 
 ## Pedal position relative to the bottom bracket: angle 0 is top dead centre and
@@ -511,7 +578,6 @@ func _place(seg: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 	var mid := (a + b) * 0.5
 	var len := maxf(a.distance_to(b), 0.01)
 	seg.position = mid
-	seg.scale = Vector3(1.0, len, 1.0)
 	var up := (b - a).normalized()
 	var right := up.cross(Vector3.FORWARD).normalized()
 	if right.length() < 0.01:
@@ -520,34 +586,39 @@ func _place(seg: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 	seg.basis = Basis(right, up, fwd) * Basis().scaled(Vector3(1.0, len, 1.0))
 
 
+static var _fat_tyre: TorusMesh      # the fat bike's wheel parts: the same for every wheel
+static var _fat_hub: CylinderMesh
+static var _fat_spoke: BoxMesh
+
 func _wheel(pos: Vector3) -> MeshInstance3D:
 	# Fat-bike tyre: a torus about 12 cm wide (4.7 in) on a 26-inch rim.
 	var mi := MeshInstance3D.new()
-	var tyre := TorusMesh.new()
-	tyre.inner_radius = WHEEL_R - 0.115
-	tyre.outer_radius = WHEEL_R
-	tyre.rings = 20
-	tyre.ring_segments = 10
-	mi.mesh = tyre
-	mi.material_override = MeshLib.cel_material(false, Palette.TIRE)
+	if _fat_tyre == null:
+		_fat_tyre = TorusMesh.new()
+		_fat_tyre.inner_radius = WHEEL_R - 0.115
+		_fat_tyre.outer_radius = WHEEL_R
+		_fat_tyre.rings = 20
+		_fat_tyre.ring_segments = 10
+		_fat_hub = CylinderMesh.new()
+		_fat_hub.top_radius = 0.045
+		_fat_hub.bottom_radius = 0.045
+		_fat_hub.height = 0.1
+		_fat_hub.radial_segments = 8
+		_fat_spoke = BoxMesh.new()
+		_fat_spoke.size = Vector3((WHEEL_R - 0.09) * 2.0, 0.012, 0.012)
+	mi.mesh = _fat_tyre
+	mi.material_override = _paint(Palette.TIRE)
 	mi.position = pos
 	mi.rotation = Vector3(0.0, 0.0, PI * 0.5)   # torus axis (Y) becomes the axle (X)
 	# Hub and spokes so rotation reads. Always dark, whatever the scene palette.
-	var dark := MeshLib.cel_material(false, SPOKE)
+	var dark := _paint(SPOKE)
 	var hub := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.045
-	cyl.bottom_radius = 0.045
-	cyl.height = 0.1
-	cyl.radial_segments = 8
-	hub.mesh = cyl
+	hub.mesh = _fat_hub
 	hub.material_override = dark
 	mi.add_child(hub)
-	var spoke := BoxMesh.new()
-	spoke.size = Vector3((WHEEL_R - 0.09) * 2.0, 0.012, 0.012)
 	for i in SPOKES:
 		var s := MeshInstance3D.new()
-		s.mesh = spoke
+		s.mesh = _fat_spoke
 		s.material_override = dark
 		s.rotation = Vector3(0.0, PI * float(i) / SPOKES, 0.0)   # spokes lie in the wheel plane (local XZ)
 		mi.add_child(s)
@@ -555,16 +626,12 @@ func _wheel(pos: Vector3) -> MeshInstance3D:
 	return mi
 
 
-func _bar(a: Vector3, b: Vector3, thickness: float, col: Color) -> MeshInstance3D:
-	return _segment(a, b, thickness, col, self)
-
-
 func _segment(a: Vector3, b: Vector3, thickness: float, col: Color, parent: Node3D) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = Vector3(thickness, 1.0, thickness)
 	mi.mesh = box
-	mi.material_override = MeshLib.cel_material(false, col)
+	mi.material_override = _paint(col)
 	parent.add_child(mi)
 	_place(mi, a, b)
 	return mi
@@ -578,7 +645,7 @@ func _sphere(center: Vector3, radius: float, col: Color, parent: Node3D) -> Mesh
 	sp.radial_segments = 8
 	sp.rings = 5
 	mi.mesh = sp
-	mi.material_override = MeshLib.cel_material(false, col)
+	mi.material_override = _paint(col)
 	mi.position = center
 	parent.add_child(mi)
 	return mi
@@ -589,7 +656,7 @@ func _box(center: Vector3, size: Vector3, col: Color, parent: Node3D = self) -> 
 	var box := BoxMesh.new()
 	box.size = size
 	mi.mesh = box
-	mi.material_override = MeshLib.cel_material(false, col)
+	mi.material_override = _paint(col)
 	mi.position = center
 	parent.add_child(mi)
 	return mi
