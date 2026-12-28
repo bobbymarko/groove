@@ -40,7 +40,7 @@ func update(s: Dictionary, now: float) -> void:
 	if not fresh:
 		fresh = true
 		aside = _aside
-		distance = s.distance
+		distance = _last.distance
 		speed = s.speed
 
 

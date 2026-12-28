@@ -605,7 +605,7 @@ func _free_ride_tick(snap: Dictionary) -> void:
 		_runner.complete()
 
 
-## V: first person, second (from in front, looking back at you), third (from behind).
+## V: first person, second (from in front, looking back at you), third (from behind), side, drone.
 func next_view() -> void:
 	if _scene.real == null:
 		return                       # the pixel looks have the one view
@@ -616,7 +616,7 @@ func next_view() -> void:
 
 func _show_view(id: String) -> void:
 	_scene.set_view(id)
-	_view_btn.text = {"first": "1st person", "second": "2nd person", "third": "3rd person"}[id]
+	_view_btn.text = {"first": "1st person", "second": "2nd person", "third": "3rd person", "side": "Side", "drone": "Drone"}[id]
 
 
 ## H: hide every bit of the HUD to just look at the world; H again brings it back.

@@ -174,14 +174,15 @@ func _place_tag(s: Dictionary, r: Rider, gap: float) -> void:
 	var tag: Control = s.tag
 	var cam := _scene.camera
 	var at := r.global_position + Vector3.UP * HEAD
-	# (Second person looks back: there the names wanted are those behind us.)
-	if cam.is_position_behind(at) or (absf(gap) if _scene.view == "second" else gap) < 1.5 or gap > TAG_END:
+	# (These two see riders behind us as well: their names fade out where they do.)
+	var both: bool = _scene.view in ["second", "side"]
+	if cam.is_position_behind(at) or (absf(gap) if both else gap) < 1.5 or gap > TAG_END:
 		tag.visible = false
 		return
 	tag.reset_size()
 	var p := cam.unproject_position(at) / Vector2(_scene.view_size()) * _tags.size
 	tag.position = (p - Vector2(tag.size.x * 0.5, tag.size.y)).round()
-	tag.modulate.a = 1.0 - smoothstep(TAG_FADE, TAG_END, gap)
+	tag.modulate.a = 1.0 - (smoothstep(TAG_FADE, TAG_END, gap) if gap > 0.0 else smoothstep(SEE_BACK * 0.6, SEE_BACK, -gap))
 
 
 ## Bunched riders' names stack upward, the nearest rider's lowest.

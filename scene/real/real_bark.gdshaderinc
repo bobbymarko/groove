@@ -47,7 +47,9 @@ void vertex() {
 
 void fragment() {
 #ifndef BAKE
-	if (lod_drop(plant_d, gone, dither_moving(FRAGCOORD.xy, TIME, PROJECTION_MATRIX[3][3] > 0.5))) {
+	bool still = PROJECTION_MATRIX[3][3] > 0.5;
+	float h = dither_moving(FRAGCOORD.xy, TIME, still);
+	if (lod_drop(plant_d, gone, h) || in_the_way((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, h, still)) {
 		discard;
 	}
 #endif

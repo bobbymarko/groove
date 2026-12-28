@@ -180,7 +180,8 @@ func ask_name(then: Callable) -> void:
 		App.set_rider_name(field.text)
 		if App.rider_name == "":
 			field.grab_focus()
-		else:
+		elif field.editable:             # once, however often Next is pressed
+			field.editable = false
 			then.call()
 	field.text_submitted.connect(func(_t: String) -> void: next.call())
 	HudStyle.button(v, "Next", 14, next, "primary")

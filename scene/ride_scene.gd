@@ -23,6 +23,7 @@ var real: RealLook               ## the realistic look's sky and lighting, only 
 var fpv := false                 ## first-person camera (the realistic look, unless another view is picked)
 var view := "first"              ## the realistic look's camera (App.RIDE_VIEWS); set with set_view
 const LAMP_AT := Vector3(0.0, -0.45, -0.3)     ## the bars, below and ahead of the eyes
+const SEE_THROUGH := {"drone": 6.0}      ## metres of leaves opened up in front of the camera (in_the_way); 1.6 in the others
 const LOOK_BACK_CHUNKS := 12     ## ground kept behind the rider while the camera looks that way
 var _lamp: SpotLight3D           ## first person: the bar light, carried by the camera
 var camera_yaw := 0.0            ## tooling: turn the first-person head (radians, + = left)
@@ -392,8 +393,13 @@ func _rain_target() -> float:
 	return (0.6 + 0.4 * float(hash(window) % 100) / 100.0) if roll < chance else 0.0
 
 
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("see_rider", Vector4.ZERO)      # the campsite's trees are drawn the same way
+
+
 ## The realistic look's camera: "first" (the rider's eyes), "second" (in front, looking
-## back at the rider) or "third" (behind them). The other looks have one view.
+## back at the rider), "third" (behind them), "side" or "drone" (high behind). The other
+## looks have one view.
 func set_view(id: String) -> void:
 	if real == null:
 		return
@@ -401,7 +407,8 @@ func set_view(id: String) -> void:
 	fpv = id == "first"
 	rider.visible = not fpv
 	camera.cut()
-	terrain.look_back(LOOK_BACK_CHUNKS if id == "second" else TerrainStreamer.BEHIND)
+	RenderingServer.global_shader_parameter_set("see_rider", Vector4.ZERO)      # set each frame in the views from outside
+	terrain.look_back(LOOK_BACK_CHUNKS if id in ["second", "side"] else TerrainStreamer.BEHIND)
 	# The bar light stays on the bars, whoever is looking.
 	_lamp.reparent(camera if fpv else rider, false)
 	_lamp.position = LAMP_AT if fpv else Vector3(0.0, 1.03, 0.6)
@@ -647,7 +654,9 @@ func _process(raw_delta: float) -> void:
 			camera.global_position = rider.global_position + Vector3(2.4, 1.3, -2.6)
 			camera.look_at(rider.global_position + Vector3(0.0, 0.9, 0.0), Vector3.UP)
 	elif real and not fpv:
-		camera.update_chase(rider.global_position, trail.heading_at(distance), view == "second", raw_delta)
+		camera.update_view(view, rider.global_position, trail.heading_at(distance), raw_delta)
+		var seen := rider.global_position + Vector3.UP
+		RenderingServer.global_shader_parameter_set("see_rider", Vector4(seen.x, seen.y, seen.z, SEE_THROUGH.get(view, 1.6)))
 	elif fpv:
 		var flat := trail.heading_at(distance)
 		flat = Vector3(flat.x, 0.0, flat.z).normalized()

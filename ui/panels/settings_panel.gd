@@ -37,6 +37,7 @@ func save() -> void:
 	App.ftp = clampi(int(_ftp.text), 50, 600)
 	_ftp.text = str(App.ftp)
 	_save_weight()
+	_save_name()
 	App.save_settings()
 	var key := _key.text.strip_edges()
 	if key != App.get_secret("intervals_api_key"):
