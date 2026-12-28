@@ -172,7 +172,7 @@ func join(address: String) -> void:
 func ask_name(then: Callable) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	_side.header(v, "Your name")
+	_side.header(v, "Display name")
 	var field := HudStyle.input(v, "")
 	field.name = "RiderName"
 	field.max_length = GroupProtocol.MAX_NAME

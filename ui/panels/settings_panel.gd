@@ -173,7 +173,7 @@ func _build_ui() -> void:
 	# --- Rider & sync ---
 	var rider := _page()
 	var r := HudStyle.section(rider, "Rider")
-	_name = HudStyle.input(HudStyle.row(r, "Name"), App.rider_name)
+	_name = HudStyle.input(HudStyle.row(r, "Display name"), App.rider_name)
 	_name.max_length = GroupProtocol.MAX_NAME
 	_name.text_submitted.connect(func(_t: String) -> void: _save_name())
 	_name.focus_exited.connect(_save_name)
