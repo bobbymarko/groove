@@ -21,11 +21,14 @@ const FILES := [   # [name, bytes, sha256 or "" for the small text files]
 	["model.q8.gguf", 64512352, "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"],
 ]
 const DEFAULT_VOICE := "Trevor"
+const STALL_AFTER := 20.0           ## s without a new byte: the download is given up (as Updates does)
 
 var error := ""                     ## why the last download failed, for Settings
 var _http: HTTPRequest
 var _index := -1                    ## the file downloading; -1 when idle
 var _done_bytes := 0
+var _got_bytes := 0                 ## of the file downloading, and how long since that last grew
+var _quiet_for := 0.0
 
 
 func _ready() -> void:
@@ -77,7 +80,7 @@ func download() -> void:
 	if _http == null:
 		_http = HTTPRequest.new()
 		_http.download_chunk_size = 1 << 20     # (on a thread it often could not connect: see Updates)
-		_http.timeout = 600.0
+		_http.timeout = 0.0                     # none: it would be on the whole 64 MB, however well it was coming (see _process)
 		_http.request_completed.connect(_on_file)
 		add_child(_http)
 	_done_bytes = 0
@@ -109,10 +112,12 @@ func _next() -> void:
 		return
 	var name: String = FILES[_index][0]
 	var dest := DIR.path_join(name)
-	if FileAccess.file_exists(dest) and FileAccess.get_file_as_bytes(dest).size() == int(FILES[_index][1]):
+	if FileAccess.file_exists(dest) and _size_of(dest) == int(FILES[_index][1]):
 		_done_bytes += int(FILES[_index][1])
 		_next.call_deferred()
 		return
+	_got_bytes = 0
+	_quiet_for = 0.0
 	_http.download_file = ProjectSettings.globalize_path(dest + ".part")
 	var url := "https://huggingface.co/%s/resolve/%s/%s" % [REPO, COMMIT, name]
 	var err := _http.request(url, PackedStringArray(["User-Agent: Groove/" + str(ProjectSettings.get_setting("application/config/version", ""))]))
@@ -131,20 +136,46 @@ func _on_file(result: int, code: int, _headers: PackedStringArray, _body: Packed
 	if str(f[2]) != "" and FileAccess.get_sha256(part) != str(f[2]):
 		_fail("The download did not match its checksum")
 		return
+	if str(f[2]) == "" and _size_of(part) != int(f[1]):      # the small files have no checksum: their length at least
+		_fail("The download was cut short")
+		return
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(part), ProjectSettings.globalize_path(DIR.path_join(f[0])))
 	_done_bytes += int(f[1])
 	_next()
 
 
-func _process(_delta: float) -> void:
-	if downloading() and _http.get_http_client_status() == HTTPClient.STATUS_BODY:
-		progress.emit(float(_done_bytes + _http.get_downloaded_bytes()) / float(total_bytes()))
+func _process(delta: float) -> void:
+	if not downloading() or _http.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
+		return
+	var bytes := _http.get_downloaded_bytes()
+	if bytes != _got_bytes:
+		_got_bytes = bytes
+		_quiet_for = 0.0
+		if _http.get_http_client_status() == HTTPClient.STATUS_BODY:
+			progress.emit(float(_done_bytes + bytes) / float(total_bytes()))
+		return
+	# A line gone dead mid-file: without this the download would sit there for good.
+	_quiet_for += minf(delta, 0.5)
+	if _quiet_for > STALL_AFTER:
+		_http.cancel_request()
+		_fail("Download stalled")
+
+
+## A file's length without reading it in (the model is 64 MB). -1 when it cannot be opened.
+static func _size_of(file: String) -> int:
+	var f := FileAccess.open(file, FileAccess.READ)
+	return f.get_length() if f != null else -1
 
 
 func _fail(message: String) -> void:
 	error = message
 	_index = -1
-	_remove_dir(DIR)
+	# Only the file that failed goes. The ones before it were checked and put in
+	# place, and _next passes over them: trying again must not start from nothing.
+	var abs := ProjectSettings.globalize_path(DIR)
+	for f in DirAccess.get_files_at(abs):
+		if f.ends_with(".part"):
+			DirAccess.remove_absolute(abs.path_join(f))
 	changed.emit()
 
 

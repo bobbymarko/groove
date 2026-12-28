@@ -67,6 +67,8 @@ If the domain has an IPv6 (AAAA) record, the web server must listen on IPv6 too 
 ./groove-server unban Sam
 ```
 
+`list` shows each rider as `Sam #7`. When two riders share a name, kick or ban by the number: `./groove-server kick 7` (or `kick id 7`). Written as `#7` it needs quotes, `kick "#7"`, because the shell takes an unquoted `#` as the start of a comment. `unban` goes by name. If two banned riders share a name, `list` shows each with a few letters after it, `Sam (3fa9c1)`, and `unban 3fa9c1` lets only that one back in.
+
 With Docker, put `docker exec groove-server` in front and leave out the `./`. With systemd, put `sudo -u groove /opt/groove-server/` in front.
 
 You can only ban someone who is riding. A ban follows their copy of Groove, not their name, but a determined person can get round it. To be sure who gets in, set a password.
