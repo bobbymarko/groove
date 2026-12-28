@@ -19,6 +19,13 @@ const STATE_BYTES := 16
 const ENTRY_BYTES := 18          ## a state with its rider's id in front
 const MAX_SPEED := 40.0          ## m/s
 const MAX_DISTANCE := 1.0e6
+## A rider who steers (with a mod: the game itself has no steering) has their place across the trail
+## inside their distance: that keeps to 1/256 m, and the digits below hold a mark and the place. So
+## servers pass it on as they are, and a Groove that doesn't look for it sees a plain distance.
+const ASIDE_GRID := 256.0        ## steps in a metre
+const ASIDE_FINE := 4194304.0    ## finer steps in each: 14 bits of mark, 8 of place
+const ASIDE_MARK := 0x2B5D
+const MAX_ASIDE := 1.2           ## metres to either side
 
 
 ## time_ms is the sender's own clock; it lets the receiver undo network jitter.
@@ -43,6 +50,15 @@ static func read_state(b: PackedByteArray, at := 0) -> Dictionary:
 		return {}
 	return {"time": b.decode_u32(at) / 1000.0, "distance": d, "speed": v,
 		"cadence": float(b.decode_u8(at + 14)), "riding": b.decode_u8(at + 15) == 1}
+
+
+## Metres to the right of their lane that a rider steers, from their distance; NAN when they don't.
+static func aside_in(distance: float) -> float:
+	var steps := distance * ASIDE_GRID
+	var n := roundi((steps - floorf(steps)) * ASIDE_FINE)
+	if n >> 8 != ASIDE_MARK:
+		return NAN
+	return clampf(((n & 0xFF) - 128) / 100.0, -1.0, 1.0) * MAX_ASIDE
 
 
 ## {id: state} for everyone, from the server's snapshot.
