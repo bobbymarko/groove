@@ -72,7 +72,7 @@ const PROFILES := {
 		"neck_base": 1.5, "neck_top": 1.05, "cheek": 0.92, "muzzle": [0.78, 0.55], "drop": 0.2, "eye": [0.62, 0.66, 0.3, 0.15], "nose": 0.1,
 		"ear": [0.45, 0.95, 1.0, 0.8, 0.25], "fore": 1.45, "hind": 1.5, "shoulder": 1.5, "haunch": 2.3, "paw": 1.1, "paw_wide": 1.15},
 	"raccoon": {"girth": [0.92, 1.15, 1.18, 1.08, 0.98, 0.86], "deep": [1.0, 1.05, 1.08, 1.05, 1.0, 1.0], "arch": [0.0, 0.25, 0.36, 0.28, 0.1, 0.0],
-		"neck_base": 1.6, "neck_top": 1.1, "cheek": 1.3, "muzzle": [0.52, 0.3], "drop": 0.25, "eye": [0.7, 0.6, 0.28, 0.1], "nose": 0.14,
+		"neck_base": 1.6, "neck_top": 1.1, "cheek": 1.3, "muzzle": [0.52, 0.3], "drop": 0.25, "eye": [0.7, 0.6, 0.28, 0.1], "nose": 0.09,
 		"ear": [0.9, 1.0, 0.95, 0.7, 0.2], "fore": 1.55, "hind": 1.8, "shoulder": 1.5, "haunch": 1.8, "paw": 1.25, "paw_wide": 1.3},
 }
 
@@ -447,7 +447,7 @@ class Parts:
 					var mask := smoothstep(0.38, 0.44, t) * (1.0 - smoothstep(0.56, 0.64, t)) * smoothstep(-0.75, -0.35, up) * (1.0 - 0.6 * smoothstep(0.9, 1.0, up))
 					col = col.lerp(dark, mask)                                                            # the black mask across the eyes
 					col = col.lerp(pale, 0.75 * smoothstep(0.6, 0.68, t) * (1.0 - smoothstep(0.8, 0.9, t)) * (1.0 - 0.8 * smoothstep(0.5, 0.9, up)))   # pale muzzle, a dark stripe down the nose
-					col = col.lerp(dark, 0.6 * smoothstep(0.84, 0.92, t))
+					col = col.lerp(dark, 0.3 * smoothstep(0.84, 0.92, t))
 					col = col.lerp(dark, smoothstep(0.96, 1.0, t))
 				elif bone == TAIL:
 					col = col.lerp(dark, 1.0 if fposmod(t * 5.0, 1.0) >= 0.5 else 0.0)                               # ringed
