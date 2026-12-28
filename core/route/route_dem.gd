@@ -16,17 +16,6 @@ var crossings: Array = []       ## where the trail meets them: {at: Vector2, hal
 var _tiles: Dictionary = {}     ## Vector3i(zoom, x, y) -> PackedByteArray (256 * 256 RGB), decoded per sample
 
 
-static func decode(img: Image) -> PackedFloat32Array:
-	var out := PackedFloat32Array()
-	out.resize(256 * 256)
-	var data := img.get_data()
-	var stride := 4 if img.get_format() == Image.FORMAT_RGBA8 else 3
-	for i in 256 * 256:
-		var k := i * stride
-		out[i] = data[k] * 256.0 + data[k + 1] + data[k + 2] / 256.0 - 32768.0
-	return out
-
-
 ## All cached tiles for the route at gpx_path (none yet: every height is 0).
 static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 	var dem := RouteDem.new()
@@ -47,16 +36,33 @@ static func load_for(gpx_path: String, g: Geo) -> RouteDem:
 	var d := DirAccess.open(dir)
 	if d == null:
 		return dem
+	var names := PackedStringArray()
 	for f in d.get_files():
-		if not f.ends_with(".png"):
-			continue
-		var img := Image.load_from_file(ProjectSettings.globalize_path(dir.path_join(f)))
-		if img == null or img.get_width() != 256:
-			continue
+		if f.ends_with(".png"):
+			names.append(f)
+	if names.is_empty():
+		return dem
+	# A long route has a few hundred tiles: read them on every core at once
+	# (each into its own slot; nothing else sees them until all are in).
+	var folder := ProjectSettings.globalize_path(dir)
+	var read := []
+	read.resize(names.size())
+	var job := WorkerThreadPool.add_group_task(func(i: int) -> void:
+		var img := Image.load_from_file(folder.path_join(names[i]))
+		# (a tile cut short on its way down is left out too: every sample reads 256 rows of 256)
+		if img == null or img.get_width() != 256 or img.get_height() != 256:
+			return
 		if img.get_format() != Image.FORMAT_RGB8:
 			img.convert(Image.FORMAT_RGB8)
-		var parts := f.get_basename().split("_")
-		dem._tiles[Vector3i(int(parts[0]), int(parts[1]), int(parts[2]))] = img.get_data()
+		read[i] = img.get_data(), names.size())
+	WorkerThreadPool.wait_for_group_task_completion(job)
+	for i in names.size():
+		if read[i] == null:
+			continue
+		var parts := names[i].get_basename().split("_")
+		if parts.size() != 3:
+			continue                   # (not one of ours: tiles are zoom_x_y.png)
+		dem._tiles[Vector3i(int(parts[0]), int(parts[1]), int(parts[2]))] = read[i]
 	return dem
 
 
@@ -106,12 +112,27 @@ func _sample(ll: Vector2, zoom: int) -> Variant:
 	var py := floorf(t.y)
 	var fx := t.x - px
 	var fy := t.y - py
-	var h00: Variant = _px(zoom, int(px), int(py))
+	var ix := posmod(int(px), 256 << zoom)      # (longitude runs on past 180° on a route by the date line)
+	var iy := int(py)
+	if (ix & 255) < 255 and (iy & 255) < 255:
+		# All four pixels lie in one tile (255 times in 256): look it up once.
+		var tile: Variant = _tiles.get(Vector3i(zoom, ix >> 8, iy >> 8))
+		if tile == null:
+			return null
+		var b := tile as PackedByteArray
+		var k := ((iy & 255) * 256 + (ix & 255)) * 3
+		var a00 := b[k] * 256.0 + b[k + 1] + b[k + 2] / 256.0 - 32768.0
+		var a10 := b[k + 3] * 256.0 + b[k + 4] + b[k + 5] / 256.0 - 32768.0
+		var a01 := b[k + 768] * 256.0 + b[k + 769] + b[k + 770] / 256.0 - 32768.0
+		var a11 := b[k + 771] * 256.0 + b[k + 772] + b[k + 773] / 256.0 - 32768.0
+		return lerpf(lerpf(a00, a10, fx), lerpf(a01, a11, fx), fy)
+	var h00: Variant = _px(zoom, ix, iy)
 	if h00 == null:
 		return null
-	var h10: Variant = _px(zoom, int(px) + 1, int(py))
-	var h01: Variant = _px(zoom, int(px), int(py) + 1)
-	var h11: Variant = _px(zoom, int(px) + 1, int(py) + 1)
+	var ix1 := posmod(ix + 1, 256 << zoom)
+	var h10: Variant = _px(zoom, ix1, iy)
+	var h01: Variant = _px(zoom, ix, iy + 1)
+	var h11: Variant = _px(zoom, ix1, iy + 1)
 	if h10 == null: h10 = h00
 	if h01 == null: h01 = h00
 	if h11 == null: h11 = h10

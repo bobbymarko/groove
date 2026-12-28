@@ -31,7 +31,10 @@ static func for_route(r: Route) -> Geo:
 
 ## Vector2(lat, lon) -> Vector2(x, z) metres.
 func to_local(ll: Vector2) -> Vector2:
-	return Vector2((ll.y - lon0) * _kx, -(ll.x - lat0) * M_PER_DEG_LAT)
+	var east := ll.y - lon0
+	if absf(east) > 180.0:           # the other way round the world is shorter (a route by the date line)
+		east -= signf(east) * 360.0
+	return Vector2(east * _kx, -(ll.x - lat0) * M_PER_DEG_LAT)
 
 
 ## Vector2(x, z) metres -> Vector2(lat, lon).

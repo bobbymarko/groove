@@ -64,7 +64,7 @@ static func _add_range(out: Array[Vector3i], seen: Dictionary, zoom: int, sw: Ve
 	var b := Geo.tile_xy(Vector2(sw.x, ne.y), zoom)
 	for tx in range(int(a.x), int(b.x) + 1):
 		for ty in range(int(a.y), int(b.y) + 1):
-			var key := Vector3i(zoom, tx, ty)
+			var key := Vector3i(zoom, posmod(tx, 1 << zoom), ty)    # (past the date line the columns start again)
 			if not seen.has(key):
 				seen[key] = true
 				out.append(key)
@@ -112,13 +112,40 @@ func _on_completed(result: int, code: int, _headers: PackedStringArray, body: Pa
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		_retry()
 		return
-	var f := FileAccess.open(_file(_todo[0]), FileAccess.WRITE)
-	if f:
-		f.store_buffer(body)
-		f.close()
+	# Only a real tile, safely written, counts: anything else would be marked
+	# done and leave a hole in this route's ground for good.
+	var png := body.size() > 8 and body[0] == 0x89 and body[1] == 0x50 and body[2] == 0x4E and body[3] == 0x47
+	if not png:
+		_retry()
+		return
+	# The tile is here: when it cannot be saved, asking the server for it again
+	# does not help (and "the server is not answering" would be untrue).
+	if not save_tile(_file(_todo[0]), body):
+		_finish(false, "could not save it (disk full, or a file in use)")
+		return
 	_todo.pop_front()
 	_fails = 0
 	_next()
+
+
+## Writes one tile's bytes to `file`, true when it is safely there. Written
+## under another name first, then renamed: closed part-way through, the app
+## leaves no half tile under the real name for the next fetch to take as done.
+static func save_tile(file: String, body: PackedByteArray) -> bool:
+	var part := file + ".part"
+	var f := FileAccess.open(part, FileAccess.WRITE)
+	if f == null:
+		return false
+	var written := f.store_buffer(body)
+	f.close()
+	var to := ProjectSettings.globalize_path(file)
+	if written:
+		if FileAccess.file_exists(to):
+			DirAccess.remove_absolute(to)       # (a rename onto a file that is there fails on Windows)
+		if DirAccess.rename_absolute(ProjectSettings.globalize_path(part), to) == OK:
+			return true
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(part))
+	return false
 
 
 func _retry() -> void:

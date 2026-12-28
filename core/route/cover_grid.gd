@@ -10,6 +10,7 @@ extends RefCounted
 const CELL := 20.0
 const BLOCK := 64
 const BLOCK_M := CELL * BLOCK
+const LAKE_FALL := 6.0     ## m: "water" whose ground falls further than this end to end is a river, whatever the map calls it
 const VERSION := 1
 
 ## Cell kinds (one byte each).
@@ -41,8 +42,12 @@ static func is_forest(k: int) -> bool:
 
 ## Which kind wins where shapes overlap: water over everything (a lake in a
 ## wood is a lake), then woods, scrub, rock, fields.
+const RANKS: Array[int] = [0, 2, 6, 6, 6, 4, 3, 7, 9, 8]     # (kept here: written inside rank() the list is made anew for every cell painted)
+const AROUND: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+
+
 static func rank(k: int) -> int:
-	return [0, 2, 6, 6, 6, 4, 3, 7, 9, 8][k]
+	return RANKS[k]
 
 
 func is_empty() -> bool:
@@ -109,11 +114,37 @@ func fill_polygon(edges: PackedVector2Array, k: int, clip: Rect2) -> void:
 	var cz1 := floori(box.end.y / CELL)
 	var cx0 := floori(box.position.x / CELL)
 	var cx1 := floori(box.end.x / CELL)
+	# Each row only looks at the edges that can cross it (a big wood has ten
+	# thousand, a row meets a handful): list them by row first, in edge order.
+	var rows := cz1 - cz0 + 1
+	var first := PackedInt32Array()           # row -> where its edges start in by_row
+	first.resize(rows + 1)
+	var by_row := PackedInt32Array()
+	var at := PackedInt32Array()
+	for pass_i in 2:                          # count, then fill
+		if pass_i == 1:
+			for row in rows:
+				first[row + 1] += first[row]
+			by_row.resize(first[rows])
+			at = first.duplicate()
+		for i in range(0, edges.size(), 2):
+			var ay := edges[i].y
+			var by := edges[i + 1].y
+			if ay == by:
+				continue
+			# (a row too many at either end costs nothing: the crossing test below decides)
+			for cz in range(maxi(floori(minf(ay, by) / CELL - 0.5), cz0), mini(ceili(maxf(ay, by) / CELL - 0.5), cz1) + 1):
+				if pass_i == 0:
+					first[cz - cz0 + 1] += 1
+				else:
+					by_row[at[cz - cz0]] = i
+					at[cz - cz0] += 1
 	var xs := PackedFloat32Array()
 	for cz in range(cz0, cz1 + 1):
 		var y := (cz + 0.5) * CELL
 		xs.clear()
-		for i in range(0, edges.size(), 2):
+		for s in range(first[cz - cz0], first[cz - cz0 + 1]):
+			var i := by_row[s]
 			var a := edges[i]
 			var b := edges[i + 1]
 			if (a.y > y) != (b.y > y):
@@ -193,8 +224,11 @@ func compute_levels(height: Callable) -> void:
 	var ground := {}
 	for key in _blocks:
 		var b: PackedByteArray = _blocks[key]
+		if b.find(LAKE) < 0 and b.find(RIVER) < 0:
+			continue                   # (most blocks are dry: one quick look instead of 4096 questions)
 		for i in b.size():
-			if is_water(b[i]):
+			var v := b[i]
+			if v == LAKE or v == RIVER:
 				var c := Vector2i(key.x * BLOCK + (i & 63), key.y * BLOCK + (i >> 6))
 				ground[c] = float(height.call((c.x + 0.5) * CELL, (c.y + 0.5) * CELL))
 	var seen := {}
@@ -207,25 +241,39 @@ func compute_levels(height: Callable) -> void:
 			var cells: Array[Vector2i] = []
 			seen[c] = true
 			var low := INF
+			var high := -INF
 			while not stack.is_empty():
 				var q: Vector2i = stack.pop_back()
 				cells.append(q)
 				low = minf(low, float(ground[q]))
-				for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				high = maxf(high, float(ground[q]))
+				for n in AROUND:
 					var m: Vector2i = q + n
 					if not seen.has(m) and kind(m) == LAKE:
 						seen[m] = true
 						stack.append(m)
-			for q in cells:
-				_levels[q] = low
+			if high - low > LAKE_FALL:
+				# No lake falls this far: it is a river drawn as plain water (a
+				# riverbank with no tag saying so). Flat at its lowest ground it
+				# would sit at the bottom of a trench as deep as the fall.
+				for q in cells:
+					_levels[q] = _valley_level(ground, q, LAKE)
+			else:
+				for q in cells:
+					_levels[q] = low
 		else:
-			var low := float(ground[c])
-			for dz in range(-2, 3):
-				for dx in range(-2, 3):
-					var g: Variant = ground.get(c + Vector2i(dx, dz))
-					if g != null and kind(c + Vector2i(dx, dz)) == RIVER:
-						low = minf(low, float(g))
-			_levels[c] = low - 0.3
+			_levels[c] = _valley_level(ground, c, RIVER)
+
+
+## A river cell's level: just under the lowest ground of its own kind close by.
+func _valley_level(ground: Dictionary, c: Vector2i, k: int) -> float:
+	var low := float(ground[c])
+	for dz in range(-2, 3):
+		for dx in range(-2, 3):
+			var g: Variant = ground.get(c + Vector2i(dx, dz))
+			if g != null and kind(c + Vector2i(dx, dz)) == k:
+				low = minf(low, float(g))
+	return low - 0.3
 
 
 ## Every water cell (with a level) inside the box.
@@ -280,8 +328,9 @@ static func load_from(path: String) -> CoverGrid:
 		var bx := _signed(f.get_32())
 		var bz := _signed(f.get_32())
 		var b := f.get_buffer(BLOCK * BLOCK)
-		if b.size() == BLOCK * BLOCK:
-			g._blocks[Vector2i(bx, bz)] = b
+		if b.size() != BLOCK * BLOCK:
+			break                      # the file ends here, whatever count a damaged one claims
+		g._blocks[Vector2i(bx, bz)] = b
 	return g
 
 
