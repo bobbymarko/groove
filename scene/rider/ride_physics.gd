@@ -20,7 +20,7 @@ const GRADE_EFFECT := 0.0
 const GRAVEL_CRR := 0.008   ## route rides (R41/R42)
 const GRAVEL_CDA := 0.4
 var speed := 0.0            # m/s; nobody rolls until they pedal
-## Per ride: a free ride on a real route (R41) feels its hills (grade_effect 1)
+## Per ride: any ride on a route (R41) feels its hills (grade_effect 1)
 ## on a gravel bike's tyres and position instead of the fat bike on snow.
 var grade_effect := GRADE_EFFECT
 var crr := CRR
@@ -35,7 +35,12 @@ func step(power_w: float, grade_percent: float, delta: float, riding := true) ->
 	var f_grade := mass * G * (grade_percent * grade_effect / 100.0)
 	var f_prop := power_w / v
 	var accel := (f_prop - f_drag - f_roll - f_grade) / mass
+	var before := speed
 	speed = clampf(speed + accel * delta, MIN_SPEED if riding else 0.0, MAX_SPEED)
+	# The 0.5 above keeps the push finite from a standstill, and would leave few watts on a
+	# steep climb standing: they creep up it, as slowly as the work takes.
+	if f_grade > 0.0 and power_w >= 1.0:
+		speed = maxf(speed, minf(minf(power_w / (f_roll + f_grade), 0.5), before + 0.5 * delta))
 	if power_w < 1.0 and speed < 0.3:
 		speed = 0.0   # rolling resistance stops a coasting bike; do not creep
 	return speed
