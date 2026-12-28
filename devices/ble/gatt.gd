@@ -9,6 +9,7 @@ const FTMS_INDOOR_BIKE_DATA := "00002ad2-0000-1000-8000-00805f9b34fb"
 const FTMS_CONTROL_POINT := "00002ad9-0000-1000-8000-00805f9b34fb"
 const FTMS_STATUS := "00002ada-0000-1000-8000-00805f9b34fb"
 const FTMS_POWER_RANGE := "00002ad8-0000-1000-8000-00805f9b34fb"
+const FTMS_FEATURE := "00002acc-0000-1000-8000-00805f9b34fb"
 
 const HEART_RATE_SERVICE := "0000180d-0000-1000-8000-00805f9b34fb"
 const HEART_RATE_MEASUREMENT := "00002a37-0000-1000-8000-00805f9b34fb"
@@ -98,7 +99,7 @@ static func parse_indoor_bike_data(d: PackedByteArray) -> Dictionary:
 		i += 2
 	if flags & (1 << 6):                   # instantaneous power, sint16 W
 		if i + 2 <= d.size():
-			out["power_w"] = d.decode_s16(i)
+			out["power_w"] = maxi(d.decode_s16(i), 0)   # signed on the wire; nobody pedals below zero, and the sums must not either
 		i += 2
 	if flags & (1 << 7):                   # average power
 		i += 2
@@ -140,10 +141,14 @@ static func result_name(code: int) -> String:
 
 # --- Heart rate ----------------------------------------------------------------
 
-## Heart Rate Measurement (0x2A37). Returns bpm, or -1 if malformed.
+## Heart Rate Measurement (0x2A37). Returns bpm, or -1 if malformed. A strap
+## that can tell it is off the skin and says so (flag bits 1-2 = "contact
+## sensed: no") gives 0, which is "no reading" everywhere: what it counts then is noise.
 static func parse_heart_rate(d: PackedByteArray) -> int:
 	if d.size() < 2:
 		return -1
+	if (d[0] & 0x06) == 0x04:
+		return 0
 	if d[0] & 0x01:
 		return d.decode_u16(1) if d.size() >= 3 else -1
 	return d[1]
