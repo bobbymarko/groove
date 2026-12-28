@@ -14,18 +14,31 @@ const LAYERS := [
 	[1700.0, 5200.0, 150.0, 210.0, 41],
 ]
 
-var _layers: Array[Node3D] = []
 var _mats: Array[StandardMaterial3D] = []
+var _built := false
+var _tint := Color.WHITE
 
 
+## A first-person ride in the realistic look hides the mountains for good (the
+## real hills are its horizon): they are only made if they are ever shown.
+## (At the end of the frame they are added in, before anything is drawn.)
 func _ready() -> void:
+	visibility_changed.connect(_build)
+	_build.call_deferred()
+
+
+func _build() -> void:
+	if _built or not visible:
+		return
+	_built = true
 	# Near to far: the palette's mountain tones, shaded facets a step darker,
 	# and a snow line that whitens with distance.
 	var lit := [Palette.MOUNTAIN_NEAR, Palette.MOUNTAIN_MID2, Palette.MOUNTAIN_MID, Palette.MOUNTAIN_FAR2, Palette.MOUNTAIN_FAR]
 	for i in LAYERS.size():
 		var l: Array = LAYERS[i]
 		var c: Color = lit[i]
-		_layers.append(_ridge(l[0], l[1], l[2], l[3], l[4], c, c.darkened(0.2), Palette.MOUNTAIN_SNOW.lerp(c, 0.25 - 0.06 * i)))
+		_ridge(l[0], l[1], l[2], l[3], l[4], c, c.darkened(0.2), Palette.MOUNTAIN_SNOW.lerp(c, 0.25 - 0.06 * i))
+	set_tint(_tint)
 
 
 func follow(pos: Vector3) -> void:
@@ -90,5 +103,6 @@ func _profile(st: SurfaceTool, dist: float, width: float, base_h: float, amp: fl
 
 ## Unshaded ridges take the time of day as a multiplier (night blue, dusk warm).
 func set_tint(c: Color) -> void:
+	_tint = c
 	for m in _mats:
 		m.albedo_color = c

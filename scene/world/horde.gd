@@ -18,6 +18,7 @@ var rider: Node3D
 var height_fn: Callable
 var trail: Trail
 var weapon_tier := 0
+var lit := false                 ## the realistic look: the floating weapon gets plain lit paint, as the bikes do (OtherRiders.light_bike)
 var _budget := 0.0
 var _zombies: Array[Zombie] = []
 var _pickup: Pickup
@@ -35,6 +36,8 @@ func update(delta: float, rider_pos: Vector3, rider_speed: float, rider_power: f
 	while _budget >= 1.0 and _zombies.size() < MAX_ZOMBIES:
 		_budget -= 1.0
 		spawn(distance)
+	if _zombies.size() >= MAX_ZOMBIES:
+		_budget = minf(_budget, 1.0)     # full: one more is ready for the next gap, no backlog pouring out through the recovery
 	var fast := effort >= 0.9
 	var i := 0
 	while i < _zombies.size():
@@ -85,6 +88,8 @@ func drop_pickup(distance: float) -> void:
 	_pickup = Pickup.new()
 	_pickup.tier = weapon_tier + 1
 	add_child(_pickup)
+	if lit:
+		OtherRiders.light_bike(_pickup)
 	var p := trail.position_at(distance + 22.0)
 	_pickup.global_position = Vector3(p.x, float(height_fn.call(p.x, p.z)) + 1.1, p.z)
 
@@ -93,3 +98,6 @@ func clear() -> void:
 	for z in _zombies:
 		z.queue_free()
 	_zombies.clear()
+	if _pickup:
+		_pickup.queue_free()
+		_pickup = null

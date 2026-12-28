@@ -27,10 +27,17 @@ const MODE_NAMES := ["Live", "Morning", "Noon", "Sunset", "Night"]
 
 ## World hour right now: local wall-clock time, four times faster, wrapped to a day.
 static func live_hour() -> float:
-	var t := Time.get_time_dict_from_system()
-	var secs := float(t.hour) * 3600.0 + float(t.minute) * 60.0 + float(t.second)
-	var frac := fmod(Time.get_unix_time_from_system(), 1.0)
-	return fmod((secs + frac) * DAY_SPEED / 3600.0, 24.0)
+	# Asked every frame: the clock as one number plus the time zone (looked up
+	# again each minute, for the night the clocks change), not a dictionary a call.
+	var now := Time.get_unix_time_from_system()
+	if absf(now - _zone_at) > 60.0:
+		_zone_at = now
+		_zone_secs = float(Time.get_time_zone_from_system().bias) * 60.0
+	return fmod(fposmod(now + _zone_secs, 86400.0) * DAY_SPEED / 3600.0, 24.0)
+
+
+static var _zone_secs := 0.0     ## local time is this many seconds ahead of UTC
+static var _zone_at := -INF
 
 
 static func hour_for_mode(mode: String) -> float:
