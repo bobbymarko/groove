@@ -54,7 +54,7 @@ const FIELDS := {
 		[5, 1, T_ENUM], [6, 1, T_ENUM], [7, 4, T_UINT32], [8, 4, T_UINT32], [9, 4, T_UINT32],
 		[11, 2, T_UINT16], [16, 1, T_UINT8], [17, 1, T_UINT8], [18, 1, T_UINT8], [20, 2, T_UINT16],
 		[21, 2, T_UINT16], [25, 2, T_UINT16], [26, 2, T_UINT16], [28, 1, T_ENUM], [34, 2, T_UINT16],
-		[35, 2, T_UINT16], [36, 2, T_UINT16], [101, 2, T_UINT16]],
+		[35, 2, T_UINT16], [36, 2, T_UINT16], [45, 2, T_UINT16]],
 	MSG_ACTIVITY: [[253, 4, T_UINT32], [0, 4, T_UINT32], [1, 2, T_UINT16], [2, 1, T_ENUM], [3, 1, T_ENUM], [4, 1, T_ENUM], [5, 4, T_UINT32]],
 }
 const LOCAL := {MSG_FILE_ID: 0, MSG_FILE_CREATOR: 1, MSG_DEVICE_INFO: 2, MSG_EVENT: 3, MSG_RECORD: 4, MSG_LAP: 5, MSG_SESSION: 6, MSG_ACTIVITY: 7, RECORD_GPS: 8}
@@ -124,7 +124,7 @@ static func encode(meta: Dictionary, samples: Array, metrics: Dictionary, virtua
 		0, fit_time(end_unix), 8, 1, fit_time(start_unix),
 		SPORT_CYCLING, SUB_SPORT_VIRTUAL_ACTIVITY if virtual_ride else SUB_SPORT_INDOOR_CYCLING,
 		elapsed_ms, timer_ms, int(round(dist_m * 100.0)),
-		int(round(float(metrics.get("kj", 0.0)))),
+		int(round(RideMetrics.kcal_from_kj(float(metrics.get("kj", 0.0))))),     # total_calories is kcal, not kJ
 		avg_hr if avg_hr > 0 else 0xFF, max_hr if max_hr > 0 else 0xFF,
 		int(metrics.get("avg_cadence", 0)), int(metrics.get("avg_power", 0)), int(metrics.get("max_power", 0)),
 		0, 1, 0,
@@ -133,7 +133,11 @@ static func encode(meta: Dictionary, samples: Array, metrics: Dictionary, virtua
 		int(round(float(metrics.get("intensity_factor", 0.0)) * 1000.0)),
 		ftp,
 	])
-	_msg(b, defined, MSG_ACTIVITY, [fit_time(end_unix), timer_ms, 1, 0, 26, 1, fit_time(end_unix)])
+	# local_timestamp is wall-clock time where the ride was done: readers take
+	# the time zone from its difference to the timestamp. Rides saved before
+	# "tz" existed fall back to this computer's zone today.
+	var tz_min := int(meta.get("tz", Time.get_time_zone_from_system().bias))
+	_msg(b, defined, MSG_ACTIVITY, [fit_time(end_unix), timer_ms, 1, 0, 26, 1, fit_time(end_unix) + tz_min * 60])
 
 	var data := b.data_array
 	var header := StreamPeerBuffer.new()

@@ -12,6 +12,13 @@ const MSG_WORKOUT_STEP := 27
 const DURATION_TIME := 0
 const DURATION_OPEN := 5
 const DURATION_REPEAT := 6
+## "Repeat until" a time, a distance, calories, a heart rate or a power is
+## reached (7 to 13 in the FIT profile, right after "repeat N times"). These
+## are not steps to ride. How often their block should run depends on the ride,
+## so it is run once and the step itself left out (as a step it became five
+## minutes of free ride that no workout asked for).
+const DURATION_REPEAT_UNTIL_FIRST := 7
+const DURATION_REPEAT_UNTIL_LAST := 13
 const TARGET_CADENCE := 3
 const TARGET_POWER := 4
 const INTENSITY_ACTIVE := 0
@@ -20,6 +27,11 @@ const INTENSITY_WARMUP := 2
 const INTENSITY_COOLDOWN := 3
 const INTENSITY_RECOVERY := 4
 const OPEN_STEP_S := 300.0        # a "press lap" step has no length; give it five minutes
+const INVALID_U32 := 0xFFFFFFFF   # FIT's "no value" for a 32-bit field
+## A file asking for more than this is broken, not a workout: unchecked, an
+## empty repeat count (INVALID_U32) would loop four billion times.
+const MAX_REPEATS := 200
+const MAX_STEPS := 5000
 ## Coggan power zones as FTP fractions [low, high], used when a step targets a zone.
 const ZONES := [[0.4, 0.55], [0.56, 0.75], [0.76, 0.9], [0.91, 1.05], [1.06, 1.2], [1.21, 1.5], [1.5, 2.0]]
 
@@ -52,11 +64,14 @@ static func parse(bytes: PackedByteArray, ftp: int, fallback_name := "Workout") 
 	for m in FitReader.of_type(decoded, MSG_WORKOUT):
 		if str(m.get(8, "")) != "":
 			w.name = str(m.get(8))
+	var start := 0.0                 # where the next segment begins
 	for entry in _expand(steps):
 		var st: Dictionary = entry.step
 		var s := WorkoutSegment.new()
 		var dtype := int(st.get(1, DURATION_TIME))
-		s.duration = float(int(st.get(2, 0))) / 1000.0 if dtype == DURATION_TIME else OPEN_STEP_S
+		var ms := int(st.get(2, 0))
+		# A time step with no time given is an open one, not 1,193 hours.
+		s.duration = float(ms) / 1000.0 if dtype == DURATION_TIME and ms != INVALID_U32 else OPEN_STEP_S
 		var intensity := int(st.get(7, INTENSITY_ACTIVE))
 		if int(st.get(3, 0)) == TARGET_POWER:
 			var tv := int(st.get(4, 0))
@@ -91,9 +106,6 @@ static func parse(bytes: PackedByteArray, ftp: int, fallback_name := "Workout") 
 			s.cadence = _rpm(int(st.get(20, 0)), int(st.get(21, 0)), int(st.get(22, 0)))
 		if s.duration <= 0.0:
 			continue
-		var start := 0.0
-		for prev in w.segments:
-			start += prev.duration
 		# Step notes, else the step name, become a coach line at the segment start (first rep only).
 		var note := str(st.get(8, ""))
 		if note == "":
@@ -101,6 +113,7 @@ static func parse(bytes: PackedByteArray, ftp: int, fallback_name := "Workout") 
 		if note != "" and int(entry.rep) <= 1:
 			w.text_events.append({"time": start, "message": note})
 		w.segments.append(s)
+		start += s.duration
 	if w.segments.is_empty():
 		last_error = "No usable steps (time-based steps needed)"
 		return null
@@ -137,16 +150,21 @@ static func _expand(steps: Array[Dictionary]) -> Array[Dictionary]:
 		marks.append(out.size())
 		if int(st.get(1, 0)) == DURATION_REPEAT:
 			var from := clampi(int(st.get(2, 0)), 0, i)
-			var count := maxi(int(st.get(4, 1)), 1)
+			var count := int(st.get(4, 1))
+			count = clampi(count, 1, MAX_REPEATS) if count != INVALID_U32 else 1
 			var block := out.slice(marks[from])
 			out = out.slice(0, marks[from])
 			for r in count:
+				if out.size() + block.size() > MAX_STEPS:
+					break
 				for e in block:
 					var copy: Dictionary = e.duplicate()
 					if int(copy.rep_count) == 0:
 						copy.rep = r + 1
 						copy.rep_count = count
 					out.append(copy)
+		elif int(st.get(1, 0)) >= DURATION_REPEAT_UNTIL_FIRST and int(st.get(1, 0)) <= DURATION_REPEAT_UNTIL_LAST:
+			pass                     # the block before it stands, once
 		else:
 			out.append({"step": st, "rep": 0, "rep_count": 0})
 	return out

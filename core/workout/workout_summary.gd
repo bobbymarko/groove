@@ -26,6 +26,10 @@ static func rows(w: Workout, ftp: int) -> Array[Dictionary]:
 			var last := i
 			var off: WorkoutSegment = null
 			while last + 1 < w.segments.size() and w.segments[last + 1].kind in [WorkoutSegment.Kind.INTERVAL_ON, WorkoutSegment.Kind.INTERVAL_OFF] and w.segments[last + 1].rep_count == s.rep_count:
+				# The count starting over is the next set (5 x 30 s, then 5 x 60 s), with a row of its own.
+				# (<=: two sets of one repeat each both count "1", and are two rows.)
+				if w.segments[last + 1].kind == WorkoutSegment.Kind.INTERVAL_ON and w.segments[last + 1].rep <= w.segments[last].rep:
+					break
 				last += 1
 				if off == null and w.segments[last].kind == WorkoutSegment.Kind.INTERVAL_OFF:
 					off = w.segments[last]
