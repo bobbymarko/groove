@@ -232,12 +232,48 @@ func test_password_kick_and_ban() -> void:
 	assert_true(s.riders() == 0)
 	a.join(url, "Sam", "pedal", "sams-secret")
 	assert_true(_until([s, a], func() -> bool: return a.joined()) and a.title == "Club", "the right one gets in")
-	assert_true(h._obey("list", "") == "1 of 50 riders: Sam", h._obey("list", ""))
+	assert_true(h._obey("list", "").begins_with("1 of 50 riders: Sam #"), h._obey("list", ""))
+	assert_true(h._obey("kick", "#9999").begins_with("Nobody"), "a number nobody has")
 	assert_true(h._obey("kick", "nobody").begins_with("Nobody"))
 	h._obey("kick", "sam")
 	assert_true(_until([s, a], func() -> bool: return a.problem == "You were removed from that ride"), "kicked, and does not come straight back")
 	a.join(url, "Sam", "pedal", "sams-secret")
 	assert_true(_until([s, a], func() -> bool: return a.joined()), "a kick is not a ban")
+	# By the number `list` shows, in the forms a shell passes on unquoted.
+	var num := int(h._obey("list", "").get_slice("#", 1))
+	assert_true(num > 0, h._obey("list", ""))
+	assert_true(h._obey("kick", "Bob #%d" % num).begins_with("Nobody"), "the number of a Sam does not kick for another name")
+	assert_true(a.joined(), "still here")
+	assert_eq(h._obey("kick", str(num)), "Kicked: Sam #%d" % num, "a bare number, and the reply names who went")
+	assert_true(_until([s, a], func() -> bool: return a.problem == "You were removed from that ride"), "kicked by number")
+	a.join(url, "Sam", "pedal", "sams-secret")
+	assert_true(_until([s, a], func() -> bool: return a.joined()), "back in")
+	num = int(h._obey("list", "").get_slice("#", 1))
+	assert_eq(h._obey("kick", "id %d" % num), "Kicked: Sam #%d" % num, "id and a number")
+	assert_true(_until([s, a], func() -> bool: return a.problem == "You were removed from that ride"), "kicked by id")
+	a.join(url, "Sam", "pedal", "sams-secret")
+	assert_true(_until([s, a], func() -> bool: return a.joined()), "back in again")
+	num = int(h._obey("list", "").get_slice("#", 1))
+	assert_eq(h._obey("kick", "sam #%d" % num), "Kicked: Sam #%d" % num, "name and number")
+	assert_true(_until([s, a], func() -> bool: return a.problem == "You were removed from that ride"), "kicked by name and number")
+	a.join(url, "Sam", "pedal", "sams-secret")
+	assert_true(_until([s, a], func() -> bool: return a.joined()), "and back")
+	# A rider NAMED with Sam's number is the one a bare number sends away (a name
+	# is tried first); the reply must say so, or the owner thinks Sam went.
+	num = int(h._obey("list", "").get_slice("#", 1))
+	var b: Node = Client.new()
+	b.join(url, str(num), "pedal", "another-secret")
+	assert_true(_until([s, a, b], func() -> bool: return b.joined()), "a rider called by Sam's number")
+	var reply := h._obey("kick", str(num))
+	assert_true(reply.begins_with("Kicked: %d #" % num) and not reply.contains("Sam"), reply)
+	assert_true(_until([s, a, b], func() -> bool: return b.problem == "You were removed from that ride") and a.joined(), "the named one went, Sam stayed")
+	b.free()
+	assert_eq(GroupServer._number(" #7 "), [7, ""])
+	assert_eq(GroupServer._number("7"), [7, ""])
+	assert_eq(GroupServer._number("ID 7"), [7, ""])
+	assert_eq(GroupServer._number("Sam #7"), [7, "Sam"])
+	assert_eq(GroupServer._number("Sam"), [0, ""])
+	assert_eq(GroupServer._number("-7"), [0, ""], "no such number")
 	h._obey("ban", "Sam")
 	assert_true(_until([s, a], func() -> bool: return a.problem == "You can't join that server"), "banned")
 	s.stop()
@@ -256,6 +292,45 @@ func test_password_kick_and_ban() -> void:
 	same.server.stop()
 	for n in [a, h, again, same]:
 		n.free()
+
+
+func test_two_bans_under_one_name_are_lifted_one_at_a_time() -> void:
+	var s := GroupServer.new()
+	s.bans = {"aaaaaa-first-key": "Sam", "bbbbbb-second-key": "sam", "cccccc-third": "Bob"}
+	assert_eq(s.banned(), ["Sam (aaaaaa)", "sam (bbbbbb)", "Bob"] as Array[String], "only a name banned twice shows its key")
+	assert_eq(s.unban("bbbbbb"), 1, "by the key shown")
+	assert_true(s.bans.has("aaaaaa-first-key") and not s.bans.has("bbbbbb-second-key"), "the other Sam stays out")
+	assert_eq(s.unban("bbb"), 0, "too short to be a key")
+	assert_eq(s.banned(), ["Sam", "Bob"] as Array[String])
+	assert_eq(s.unban("SAM"), 1, "and by name as before")
+	s.free()
+
+
+func test_many_leave_in_one_step() -> void:
+	# The server walks its list backwards while dropping; nobody may be skipped
+	# and those who stay must each hear of every one who left.
+	var s := GroupServer.new()
+	assert_true(s.listen(18795, "127.0.0.1") == OK)
+	var all: Array[Node] = []
+	for i in 5:
+		var c: Node = Client.new()
+		c.join("ws://127.0.0.1:18795", "R%d" % i)
+		all.append(c)
+	var nodes: Array = [s]
+	nodes.append_array(all)
+	assert_true(_until(nodes, func() -> bool: return s.riders() == 5 and all[4].riders.size() == 4), "five riding")
+	for i in [0, 2, 3]:
+		s._peers[i].quiet = GroupServer.QUIET_SECONDS + 1.0
+	var staying: Array[String] = ["%s #%d" % [s._peers[1].name, s._peers[1].id], "%s #%d" % [s._peers[4].name, s._peers[4].id]]
+	s.step(0.0)
+	assert_eq(s.listing(), staying, "the three silent ones went, in one step, and the others kept their order")
+	for i in [0, 2, 3]:
+		all[i].leave()               # (or they would be back by themselves)
+	assert_true(_until(nodes, func() -> bool: return all[1].riders.size() == 1 and all[4].riders.size() == 1), "and the two who stayed heard of all three")
+	s.stop()
+	for c in all:
+		c.free()
+	s.free()
 
 
 func test_options() -> void:
@@ -359,3 +434,52 @@ func test_stand_ins_are_told_apart() -> void:
 		assert_eq(look.parts.hair.id, CharacterLook.sanitize(look).parts.hair.id)
 		tops[look.parts.top.color] = true
 	assert_eq(tops.size(), 8, "a jersey colour each")
+
+
+## A line that stalls lets go of its positions all at once: old news to pass
+## over, not a rider to send away. A flood of messages still is, and a rider
+## sent away for that mid-ride comes back by itself.
+func test_a_burst_after_a_stall_is_survived() -> void:
+	var s := GroupServer.new()
+	assert_true(s.listen(0, "127.0.0.1") == OK)
+	var a: Node = Client.new()
+	a.join("ws://127.0.0.1:%d" % s.port(), "Sam")
+	assert_true(_until([s, a], func() -> bool: return a.joined()))
+	for i in 45:
+		a._ws.send(GroupProtocol.state(i, 100.0 + i, 7.0, 90.0, true))
+	for i in 20:
+		_until([s, a], func() -> bool: return true)
+	assert_true(a.state == Client.State.JOINED and s.riders() == 1, "old positions are passed over")
+	for i in 45:
+		a._ws.send_text("{}")
+	assert_true(_until([s, a], func() -> bool: return a.state == Client.State.LOST), "a flood of messages is still sent away")
+	assert_true(a.joined() and a.problem == "", "which on a ride is a line lost, not the ride")
+	assert_true(_until([s, a], func() -> bool: return a.state == Client.State.JOINED), "and back by itself")
+	a.leave()
+	s.stop()
+	for n in [a, s]:
+		n.free()
+
+
+## A server that goes quiet without hanging up (Wi-Fi gone) is noticed; one that
+## has nobody riding still says so five times a second, and is not.
+func test_a_silent_server_is_noticed() -> void:
+	var s := GroupServer.new()
+	assert_true(s.listen(0, "127.0.0.1") == OK)
+	var a: Node = Client.new()
+	a.join("ws://127.0.0.1:%d" % s.port(), "Sam")
+	assert_true(_until([s, a], func() -> bool: return a.joined()))
+	var stayed := true
+	for i in 700:                    # fourteen seconds in the menus
+		s.step(0.02)
+		a.step(0.02)
+		stayed = stayed and a.state == Client.State.JOINED
+		OS.delay_msec(1)
+	assert_true(stayed, "an empty trail is not a dead line")
+	for i in 12:                     # the server says nothing more
+		a.step(1.0)
+	assert_true(a.state == Client.State.LOST, "silence is a line lost")
+	a.leave()
+	s.stop()
+	for n in [a, s]:
+		n.free()

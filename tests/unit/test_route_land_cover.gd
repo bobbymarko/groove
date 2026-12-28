@@ -94,3 +94,156 @@ func test_an_unmapped_road_takes_the_land_around_it() -> void:
 		{"lat": 45.03, "lon": 7.0015}, {"lat": 44.99, "lon": 7.0015}]}
 	var samples := RouteLandCover.classify(route, [west, east], 0.0, route.length)
 	assert_eq(samples[5].kind, "forest_mixed")
+
+
+func test_an_answer_is_read_whole_or_not_at_all() -> void:
+	# What the lookup hands its worker: the same samples and squares as the two steps on their own.
+	var body := FileAccess.get_file_as_bytes("res://tests/fixtures/overpass_sample.json")
+	var cur: Dictionary = RouteLandCover.stretches_for(route)[0]
+	var geo := Geo.for_route(route)
+	var grid := CoverGrid.new()
+	var got := RouteLandCover.digest(body, route, grid, geo, cur)
+	assert_eq(got.problem, "")
+	assert_eq(got.samples, RouteLandCover.classify(route, elements, 0.0, route.length))
+	var direct := CoverGrid.new()
+	RouteLandCover.rasterize(direct, elements, geo, RouteLandCover.local_box(geo, cur.bbox))
+	assert_false(grid.is_empty())
+	assert_eq(grid._blocks, direct._blocks)
+	# A server that ran out of time paints nothing and adds no samples.
+	var none := CoverGrid.new()
+	var late := RouteLandCover.digest('{"elements": [], "remark": "runtime error: Query timed out"}'.to_utf8_buffer(), route, none, geo, cur)
+	assert_eq(late.problem, RouteLandCover.RAN_OUT)
+	assert_false(late.has("samples"))
+	assert_true(none.is_empty())
+
+
+func _date_line_route() -> Route:
+	var r := Route.new()         # Taveuni, Fiji: 4 km east across the 180° line
+	for i in 41:
+		var lon := 179.98 + i * 0.001
+		r.lats.append(-16.8)
+		r.lons.append(lon if lon <= 180.0 else lon - 360.0)
+		r.eles.append(20.0)
+	r.finish()
+	return r
+
+
+func test_a_route_across_the_date_line_stays_one_line() -> void:
+	var r := _date_line_route()
+	assert_near(r.length, 40.0 * 0.001 * 111320.0 * cos(deg_to_rad(16.8)), 60.0)
+	var geo := Geo.for_route(r)
+	var a := geo.to_local(r.latlon_at(0.0))
+	var b := geo.to_local(r.latlon_at(r.length))
+	assert_near(b.x - a.x, r.length, 30.0)               # 4 km wide, not the width of the world
+	assert_near(geo.to_local(Vector2(-16.8, -179.99)).x, geo.to_local(Vector2(-16.8, 180.01)).x, 0.01)   # a map point given the usual way lands in the same place
+	var tiles := RouteElevation.tiles_for(r)
+	assert_true(tiles.size() < 200, str(tiles.size()))    # not a band of tiles right round the world
+	for t in tiles:
+		assert_true(t.y >= 0 and t.y < (1 << t.x), str(t))
+	var st := RouteLandCover.stretches_for(r)
+	var q := RouteLandCover.query_for(st[0].bbox)
+	assert_true(q.contains(",180.000000)") and q.contains(",-180.000000,"), q.left(200))
+
+
+## A route that crosses the line and carries on: its later stretches lie wholly
+## past 180° as the route counts (180.3), and the map's shapes come back the
+## usual way round (-179.7).
+func test_a_stretch_wholly_past_the_date_line() -> void:
+	var r := Route.new()         # 60 km east along 16.8° S, from 179.9°
+	for i in 601:
+		var lon := 179.9 + i * 0.001
+		r.lats.append(-16.8)
+		r.lons.append(lon if lon <= 180.0 else lon - 360.0)
+		r.eles.append(20.0)
+	r.finish()
+	var st := RouteLandCover.stretches_for(r)
+	var last: Dictionary = st[-1]
+	assert_true((last.bbox as Rect2).position.x > 180.0, str(last.bbox))
+	var q := RouteLandCover.query_for(last.bbox)
+	assert_eq(q.count("out geom"), 1, q.left(200))                  # one ordinary box, not two halves
+	assert_false(q.contains(",18"), q.left(200))                     # no longitude past 180
+	assert_true(q.contains(",-179."), q.left(200))
+	# A wood over that stretch, given as the map gives it.
+	var b: Rect2 = last.bbox
+	var wood := []
+	for c: Array in [[b.position.y, b.position.x], [b.position.y, b.end.x], [b.end.y, b.end.x], [b.end.y, b.position.x], [b.position.y, b.position.x]]:
+		wood.append({"lat": c[0], "lon": c[1] - 360.0})
+	var samples := RouteLandCover.classify(r, [{"type": "way", "tags": {"natural": "wood"}, "geometry": wood}], float(last.from), float(last.to))
+	assert_true(samples.size() > 10)
+	for s in samples:
+		assert_eq(s.kind, "forest_mixed")
+
+
+## cover_from_samples as it was: after every join it started over from the
+## first run and walked the whole list again. Kept here only to be compared with.
+func _cover_before(samples: Array[Dictionary], length: float) -> Array[Dictionary]:
+	var runs: Array[Dictionary] = []
+	for s in samples:
+		var a := maxf(float(s.d) - RouteLandCover.SAMPLE * 0.5, 0.0)
+		var b := minf(float(s.d) + RouteLandCover.SAMPLE * 0.5, length)
+		if not runs.is_empty() and runs[-1].kind == s.kind:
+			runs[-1].to = b
+			runs[-1].wet += (b - a) * (1.0 if s.water else 0.0)
+		else:
+			runs.append({"from": a, "to": b, "kind": s.kind, "wet": (b - a) * (1.0 if s.water else 0.0)})
+	var merged := true
+	while merged and runs.size() > 1:
+		merged = false
+		for i in runs.size():
+			var r: Dictionary = runs[i]
+			if r.to - r.from >= RouteLandCover.MIN_RUN:
+				continue
+			var j := i - 1 if i > 0 else i + 1
+			if i > 0 and i < runs.size() - 1:
+				var left: Dictionary = runs[i - 1]
+				var right: Dictionary = runs[i + 1]
+				j = i - 1 if left.to - left.from >= right.to - right.from else i + 1
+			var into: Dictionary = runs[j]
+			into.from = minf(into.from, r.from)
+			into.to = maxf(into.to, r.to)
+			into.wet += r.wet
+			runs.remove_at(i)
+			merged = true
+			break
+		var k := 1
+		while k < runs.size():
+			if runs[k].kind == runs[k - 1].kind:
+				runs[k - 1].to = runs[k].to
+				runs[k - 1].wet += runs[k].wet
+				runs.remove_at(k)
+			else:
+				k += 1
+	var out: Array[Dictionary] = []
+	for r in runs:
+		out.append({"from": r.from, "to": r.to, "kind": r.kind, "water": r.wet > 0.3 * (r.to - r.from)})
+	if not out.is_empty():
+		out[0].from = 0.0
+		out[-1].to = length
+	return out
+
+
+func test_patchy_country_merges_as_it_did() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var kinds := ["open", "forest_mixed", "scrub", "unknown", "barren"]
+	for round in 300:
+		var n := rng.randi_range(1, 400)
+		var samples: Array[Dictionary] = []
+		var kind: String = kinds[0]
+		for i in n:
+			if rng.randf() < [0.1, 0.4, 0.8][round % 3]:
+				kind = kinds[rng.randi() % kinds.size()]
+			samples.append({"d": (i + 0.5) * RouteLandCover.SAMPLE, "kind": kind, "water": rng.randf() < 0.3})
+		var length := n * RouteLandCover.SAMPLE - rng.randf() * 40.0
+		var got := RouteLandCover.cover_from_samples(samples, length)
+		var was := _cover_before(samples, length)
+		if got != was:
+			assert_eq(got, was, "round %d" % round)
+			return
+	assert_true(true)
+
+
+func test_no_connection_is_not_called_busy() -> void:
+	assert_true(RouteLandCover.retry_text(true, 16).begins_with("No connection"))
+	assert_true(RouteLandCover.retry_text(true, 16).contains("16 s"))
+	assert_true(RouteLandCover.retry_text(false, 8).begins_with("OpenStreetMap is busy"))

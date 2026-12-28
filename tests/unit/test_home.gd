@@ -59,3 +59,57 @@ func test_every_scenery_has_a_picture_and_a_backdrop() -> void:
 	for id: String in ScenePreset.PRESETS:
 		assert_true(RidePlace.picture(id) != null, "no picture of " + id)
 		assert_eq(MenuBackdrop.card_for(id).preset, id)
+
+
+## The Library's cards and Today's suggestion read each workout once, not at
+## every build of the page; each FTP asked for keeps its own.
+func test_a_workout_is_read_once_for_its_card() -> void:
+	var path := "res://workouts/threshold_3x10.zwo"
+	var a := LibraryPage.shown_workout(path, 200)
+	assert_true(a != null)
+	assert_true(LibraryPage.shown_workout(path, 200) == a, "the same one again")
+	var b := LibraryPage.shown_workout(path, 250)
+	assert_true(b != a, "another FTP is another reading")
+	assert_true(LibraryPage.shown_workout(path, 200) == a, "and does not push the first out")
+	assert_true(LibraryPage.shown_workout("res://workouts/none.zwo", 200) == null)
+
+
+## The ride's clocks past the hour read 1:15:00, not 75:00.
+func test_ride_clock_past_the_hour() -> void:
+	var ride: Control = load("res://ui/screens/ride_screen.gd").new()
+	assert_eq(ride._fmt(59.2), "1:00")
+	assert_eq(ride._fmt(3599.0), "59:59")
+	assert_eq(ride._fmt(4500.0), "1:15:00")
+	assert_eq(ride._fmt(3661.0), "1:01:01")
+	ride.free()
+
+
+## A workout file brought in under a name already kept sits beside it (it used
+## to replace it without a word).
+func test_free_path_keeps_both_files() -> void:
+	var dir := "user://test_free_path"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var first := dir.path_join("sweet spot.zwo")
+	for f in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(f))
+	assert_eq(App.free_path(first), first)
+	FileAccess.open(first, FileAccess.WRITE).store_string("a")
+	assert_eq(App.free_path(first), dir.path_join("sweet spot (2).zwo"))
+	FileAccess.open(dir.path_join("sweet spot (2).zwo"), FileAccess.WRITE).store_string("b")
+	assert_eq(App.free_path(first), dir.path_join("sweet spot (3).zwo"))
+	assert_eq(FileAccess.get_file_as_string(first), "a")
+	for f in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(f))
+	DirAccess.remove_absolute(dir)
+
+
+## Climbing is said in feet to a rider on miles (it stayed in metres).
+func test_climb_follows_the_units() -> void:
+	var was: String = App.units
+	App.units = "imperial"
+	assert_eq(App.climb_unit(), "FT")
+	assert_eq(int(round(App.climb(1000.0))), 3281)
+	App.units = "metric"
+	assert_eq(App.climb_unit(), "M")
+	assert_eq(int(round(App.climb(1000.0))), 1000)
+	App.units = was

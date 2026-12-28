@@ -63,3 +63,10 @@ func test_saved_rider_round_trips() -> void:
 	assert_true((back.colours.glow as Color).is_equal_approx(original.colours.glow), "colour survives")
 	assert_near(float(back.size.leg), float(original.size.leg))
 	assert_true((back.bike.frame as Color).is_equal_approx(original.bike.frame), "bike colour survives")
+
+
+func test_a_name_that_looks_like_a_colour_stays_a_name() -> void:
+	var back: Dictionary = CampSave._decode({"name": "#c0ffee", "pet": "#Fuzzy1", "colours": {"glow": "#33f0ff"}})
+	assert_true(back.name is String, "a name is not a colour")
+	assert_true(back.pet is String, "nor is a word that only starts like one")
+	assert_true(back.colours.glow is Color, "a colour still is")

@@ -57,10 +57,13 @@ func test_field_values() -> void:
 	assert_eq(session[6], 58)                                  # virtual_activity
 	assert_eq(session[8], 60000)                               # timer time ms
 	assert_eq(session[20], metrics.avg_power)
-	assert_eq(session[101], 250)                               # threshold power
+	assert_eq(session[45], 250)                               # threshold power
 	assert_eq(session[26], 1)                                  # one lap
 	var activity: Dictionary = FitReader.of_type(d, FitEncoder.MSG_ACTIVITY)[0]
 	assert_eq(activity[1], 1)                                  # one session
+	var chicago := {"started_at": 1756800000, "ftp": 250, "tz": -300}
+	var a2: Dictionary = FitReader.of_type(FitReader.read(FitEncoder.encode(chicago, samples, metrics, true)), FitEncoder.MSG_ACTIVITY)[0]
+	assert_eq(int(a2[5]) - int(a2[253]), -300 * 60)            # local time = time stamp + the ride's own zone
 
 
 func test_missing_heart_rate_is_invalid_marker() -> void:
@@ -95,3 +98,14 @@ func test_route_rides_carry_position_altitude_and_route_distance() -> void:
 	assert_eq(r[7], samples[10].p)
 	var session: Dictionary = FitReader.of_type(d, FitEncoder.MSG_SESSION)[0]
 	assert_eq(session[9], 31900)                               # total distance = the route distance ridden
+
+
+## The session's total_calories (field 11) is food energy in kcal, not the kJ of work.
+func test_calories_are_kcal_not_kilojoules() -> void:
+	var samples := _ride(60)
+	var metrics := RideMetrics.compute(samples, 250)
+	metrics["kj"] = 2000.0
+	var d := FitReader.read(FitEncoder.encode({"started_at": 1756800000, "ftp": 250}, samples, metrics, true))
+	var session: Dictionary = FitReader.of_type(d, FitEncoder.MSG_SESSION)[0]
+	assert_eq(session[11], int(round(RideMetrics.kcal_from_kj(2000.0))))
+	assert_eq(session[11], 1992)

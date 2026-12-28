@@ -240,3 +240,91 @@ func test_complete_finishes_as_completed() -> void:
 	assert_eq(finished_with, [true])
 	r.complete()
 	assert_eq(finished_with, [true])                 # only once
+
+
+# --- the clock, the recorder and the bike keep the same time ----------------------
+
+## One frame as the ride runs it: the runner, then the bike, on the same delta
+## (RideScene._process does the bike's half).
+func _frame(delta: float, bike: RidePhysics, ridden: Array) -> void:
+	r._process(delta)
+	var paused := r.state != WorkoutRunner.State.RUNNING
+	var v := bike.roll_out(delta * r.time_scale) if paused else bike.step(200.0, 0.0, delta * r.time_scale)
+	ridden[0] += v * delta * r.time_scale
+
+
+## Metres the samples add up to, as RideMetrics and the FIT file count them.
+static func _recorded_metres(rec: RideRecorder) -> float:
+	var m := 0.0
+	for s in rec.samples:
+		m += float(s.v) / 3.6
+	return m
+
+
+## A frame that really took 3 s (a scene loading, the window dragged) reaches
+## _process as about 0.13 s: the engine shortens it. The clock on screen, the
+## seconds in the ride file and the metres ridden must all still agree after
+## it. (With the clock alone jumping by the real time, the file had
+## fewer seconds than the screen showed, and the bike had not moved for them.)
+func test_a_three_second_frame_keeps_clock_recorder_and_distance_together() -> void:
+	var rec := RideRecorder.new()
+	var bike := RidePhysics.new()
+	bike.speed = RidePhysics.steady_speed(200.0, 0.0)
+	rec.speed_fn = func() -> float: return bike.speed * 3.6
+	rec.attach_runner(r)
+	rec.on_power(200)
+	r.auto_pause = false
+	r.start()
+	var ridden := [0.0]
+	var given := 0.0                       # the frame time the engine handed out, summed
+	for i in 300:                          # 5 s at 60 fps
+		_frame(1.0 / 60.0, bike, ridden)
+		given += 1.0 / 60.0
+	OS.delay_msec(3000)                    # the hitch itself, in real time
+	_frame(8.0 / 60.0, bike, ridden)       # what the engine hands out for it
+	given += 8.0 / 60.0
+	for i in 300:
+		_frame(1.0 / 60.0, bike, ridden)
+		given += 1.0 / 60.0
+	assert_near(r.elapsed, given, 0.001, "the clock moved by the frame time, as the bike did")
+	assert_eq(rec.samples.size(), int(floor(r.elapsed)) + 1, "one sample for every second the clock showed")
+	for i in rec.samples.size():
+		assert_eq(int(rec.samples[i].e), i, "no second missing from the file")
+	# The file's distance is one speed reading a second: within one second's worth of the bike's.
+	assert_near(_recorded_metres(rec), ridden[0], bike.speed * 1.05, "file and screen agree on the distance")
+	assert_near(ridden[0], bike.speed * r.elapsed, 0.5, "and the bike rode for as long as the clock ran")
+	rec.free()
+
+
+## The same three in step through a pause, a Skip and a fast-forward.
+func test_clock_recorder_and_distance_agree_through_pause_skip_and_fast_forward() -> void:
+	var rec := RideRecorder.new()
+	var bike := RidePhysics.new()
+	bike.speed = RidePhysics.steady_speed(200.0, 0.0)
+	var cruise := bike.speed
+	rec.speed_fn = func() -> float: return bike.speed * 3.6
+	rec.attach_runner(r)
+	rec.on_power(200)
+	r.auto_pause = false
+	r.start()
+	var ridden := [0.0]
+	for i in 150:                          # 2.5 s ridden
+		_frame(1.0 / 60.0, bike, ridden)
+	r.pause()
+	for i in 240:                          # 4 s paused: the bike rolls to a stop, no seconds pass
+		_frame(1.0 / 60.0, bike, ridden)
+	var at_pause := rec.samples.size()
+	assert_eq(at_pause, 3, "seconds 0, 1 and 2")
+	r.skip_segment()                       # Skip while paused: a jump, not a second ridden
+	assert_eq(rec.samples.size(), at_pause, "a Skip while paused records nothing")
+	assert_eq(r.state, WorkoutRunner.State.PAUSED)
+	var jumped := r.elapsed
+	r.resume()
+	bike.speed = cruise
+	r.time_scale = 20.0                    # dev fast-forward: clock and bike both 20 times as fast
+	for i in 59:                           # just under 1 s of frames, just under 20 s of ride
+		_frame(1.0 / 60.0, bike, ridden)
+	r.time_scale = 1.0
+	assert_near(r.elapsed - jumped, 59.0 / 3.0, 0.01)
+	assert_eq(rec.samples.size(), at_pause + 20, "a sample for each of the 20 fast seconds")
+	rec.free()

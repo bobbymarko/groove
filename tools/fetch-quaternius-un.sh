@@ -19,9 +19,13 @@ if [ ! -f "$ZIP" ]; then
   UPLOAD=$(echo "$PAGE" | grep -oE 'Ultimate Nature Pack by Quaternius\.zip' >/dev/null && echo 1588309)
   URL=$(curl -sL -b "$C" -c "$C" -X POST "$GAME/file/$UPLOAD?source=view_game&as_props=1" --data-urlencode "csrf_token=$CSRF" \
         | python3 -c 'import sys,json; print(json.load(sys.stdin)["url"])')
-  curl -sL -o "$ZIP" "$URL"
+  # (To a .part name, and -f: a failed download must not be kept as the cached zip.)
+  curl -sfL -o "$ZIP.part" "$URL"
+  mv "$ZIP.part" "$ZIP"
 fi
-if [ ! -d "$DIR/OBJ" ]; then rm -rf "$DIR" && mkdir -p "$DIR" && (cd "$DIR" && unzip -q "$ZIP"); fi
+if [ ! -d "$DIR/OBJ" ]; then
+  unzip -tq "$ZIP" >/dev/null || { rm -f "$ZIP"; echo "The cached zip was broken and has been deleted: run this again."; exit 1; }
+  rm -rf "$DIR" && mkdir -p "$DIR" && (cd "$DIR" && unzip -q "$ZIP"); fi
 if [ $# -eq 0 ]; then
   echo "Available models:"; ls "$DIR/OBJ" | grep '\.obj$' | sed 's/\.obj$//' | column -c 120; exit 0
 fi

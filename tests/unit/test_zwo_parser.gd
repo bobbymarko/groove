@@ -162,3 +162,86 @@ func test_cadence_targets_and_ranges() -> void:
 	assert_eq(int(rows[2].on_rpm), 110)
 	assert_eq(int(rows[2].off_rpm), 85)
 	assert_false(str(rows[4].text).contains("rpm"))
+
+
+func test_cdata_description_and_capitalised_text_events() -> void:
+	var z := ZwoParser.parse("<workout_file><name>N</name><description><![CDATA[Hard & <fast>]]></description><workout>" +
+		"<SteadyState Duration=\"60\" Power=\"0.6\"><TextEvent timeoffset=\"10\" message=\"Go\"/></SteadyState></workout></workout_file>")
+	assert_true(z != null, ZwoParser.last_error)
+	assert_eq(z.description, "Hard & <fast>")
+	assert_eq(z.text_events.size(), 1)
+	assert_eq(z.text_events[0].message, "Go")
+
+
+## Writers that save an empty text as <description/> (Python's ElementTree does)
+## give no end tag: the next text in the file used to become that field.
+func test_an_empty_self_closed_field_does_not_take_the_next_text() -> void:
+	var z := ZwoParser.parse("<workout_file><name>Mine</name><author/><description/><category>Group Workouts</category>" +
+		"<sportType>bike</sportType><workout><SteadyState Duration=\"60\" Power=\"0.6\"/></workout></workout_file>")
+	assert_true(z != null, ZwoParser.last_error)
+	assert_eq(z.name, "Mine")
+	assert_eq(z.author, "")
+	assert_eq(z.description, "", "not the category")
+	z = ZwoParser.parse("<workout_file><name/><category>Group Workouts</category><description>Real</description>" +
+		"<tags><tag name=\"x\"/></tags><sportType>run</sportType><workout><SteadyState Duration=\"60\" Power=\"0.6\"/></workout></workout_file>")
+	assert_true(z == null and ZwoParser.last_error.contains("run"), "fields after an empty one are still read (sportType)")
+
+
+func test_silly_repeats_and_negative_ramps_are_bounded() -> void:
+	var z := ZwoParser.parse("<workout_file><workout>" +
+		"<IntervalsT Repeat=\"2000000000\" OnDuration=\"10\" OffDuration=\"10\" OnPower=\"1.0\" OffPower=\"0.5\"/>" +
+		"<Ramp Duration=\"60\" PowerLow=\"-0.5\" PowerHigh=\"0.5\"/></workout></workout_file>")
+	assert_true(z != null, ZwoParser.last_error)
+	assert_eq(z.segments.size(), ZwoParser.MAX_REPEATS * 2 + 1)
+	assert_eq(z.segments[-1].power_low, 0.0)
+
+
+## 5 x 30 s straight into 5 x 60 s is two sets, each with its row.
+func test_back_to_back_sets_with_the_same_count_are_two_rows() -> void:
+	var z := ZwoParser.parse("<workout_file><workout>" +
+		"<IntervalsT Repeat=\"5\" OnDuration=\"30\" OffDuration=\"30\" OnPower=\"1.2\" OffPower=\"0.5\"/>" +
+		"<IntervalsT Repeat=\"5\" OnDuration=\"60\" OffDuration=\"60\" OnPower=\"1.1\" OffPower=\"0.5\"/></workout></workout_file>")
+	var rows := WorkoutSummary.rows(z, 200)
+	assert_eq(rows.size(), 2)
+	assert_eq(int(rows[0].last), 9)
+	assert_near(float(rows[0].on_dur), 30.0)
+	assert_near(float(rows[1].on_dur), 60.0)
+	assert_eq(int(rows[1].first), 10)
+	assert_eq(int(rows[1].last), 19)
+
+
+## Two sets of one repeat each both count "1": still two rows.
+func test_back_to_back_single_repeat_sets_are_two_rows() -> void:
+	var z := ZwoParser.parse("<workout_file><workout>" +
+		"<IntervalsT Repeat=\"1\" OnDuration=\"30\" OffDuration=\"30\" OnPower=\"1.2\" OffPower=\"0.5\"/>" +
+		"<IntervalsT Repeat=\"1\" OnDuration=\"60\" OffDuration=\"60\" OnPower=\"1.1\" OffPower=\"0.5\"/></workout></workout_file>")
+	var rows := WorkoutSummary.rows(z, 200)
+	assert_eq(rows.size(), 2)
+	assert_near(float(rows[0].on_dur), 30.0)
+	assert_near(float(rows[1].on_dur), 60.0)
+	assert_eq(int(rows[1].first), 2)
+
+
+## Which block a moment falls in: on each boundary, just either side, and off both ends.
+func test_segment_index_at_every_boundary() -> void:
+	var z := ZwoParser.parse("<workout_file><workout><Warmup Duration=\"60\" PowerLow=\"0.4\" PowerHigh=\"0.7\"/>" +
+		"<IntervalsT Repeat=\"40\" OnDuration=\"30\" OffDuration=\"15\" OnPower=\"1.2\" OffPower=\"0.5\"/>" +
+		"<Cooldown Duration=\"120\" PowerLow=\"0.6\" PowerHigh=\"0.4\"/></workout></workout_file>")
+	assert_eq(z.segments.size(), 82)
+	assert_eq(z.segment_index_at(-0.1), -1)
+	assert_eq(z.segment_index_at(0.0), 0)
+	assert_eq(z.segment_index_at(z.total_duration()), -1, "the end is past the last block")
+	for i in z.segments.size():
+		var a := z.segment_start(i)
+		assert_eq(z.segment_index_at(a), i, "a block starts on its own first instant")
+		assert_eq(z.segment_index_at(a + 0.001), i)
+		assert_eq(z.segment_index_at(z.segment_end(i) - 0.001), i)
+		if i > 0:
+			assert_eq(z.segment_index_at(a - 0.001), i - 1)
+
+
+func test_signs_written_the_long_way_come_back_once() -> void:
+	# The reader already turns &amp; back into &: turning it back a second time made "&amp;lt;" a "<".
+	var x := ZwoParser.parse("<workout_file><name>Tom &amp; Sam &amp;lt;3</name><workout><SteadyState Duration=\"60\" Power=\"0.5\"><textevent timeoffset=\"0\" message=\"5 &amp;gt; 4 &amp; so on\"/></SteadyState></workout></workout_file>")
+	assert_true(x != null, ZwoParser.last_error)
+	assert_eq(x.name, "Tom & Sam &lt;3")
