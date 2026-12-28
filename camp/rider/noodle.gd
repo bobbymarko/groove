@@ -7,6 +7,11 @@ var sides := 6
 var colour_material: Material
 
 var _im := ImmediateMesh.new()
+var _built_points: Array[Vector3] = []     # what the mesh was last built from: a limb that
+var _built_radii: Array[float] = []        # has not moved is not built again
+var _built_axis := Vector3.INF
+var _built_sides := 0
+var _built_material: Material
 
 
 func _init() -> void:
@@ -16,6 +21,13 @@ func _init() -> void:
 ## points and radii are the same length. Extra rings either side of each
 ## joint keep bends chunky instead of pinched.
 func build(points: Array[Vector3], radii: Array[float], side_axis := Vector3(0, 0, 1)) -> void:
+	if points == _built_points and radii == _built_radii and side_axis == _built_axis and sides == _built_sides and colour_material == _built_material:
+		return
+	_built_points = points.duplicate()
+	_built_radii = radii.duplicate()
+	_built_axis = side_axis
+	_built_sides = sides
+	_built_material = colour_material
 	var rings: Array = []
 	for i in points.size():
 		var p: Vector3 = points[i]

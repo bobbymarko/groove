@@ -19,6 +19,10 @@ var _hr: Label
 var _clock: Label
 var _pill: PanelContainer
 var _pill_label: Label
+var _band := "?"                 # what set_band was last told: it is told every frame
+var _shown: Array[int] = [-1, -1, -1, -1, -1]      # the numbers on show, as set_numbers last put them
+var _basket_hash := 0
+var _basket_value := -1
 var _bubble: PanelContainer
 var _bubble_label: Label
 var _bubble_until := 0.0
@@ -134,6 +138,11 @@ func set_hint(t: String) -> void:
 
 
 func set_numbers(watts: float, target: float, cadence: int, bpm: int, segment_left: float) -> void:
+	# Told every frame: text is written only when a number on show changes.
+	var now: Array[int] = [int(round(watts)), int(round(target)) if target > 0 else -1, cadence, bpm, int(round(maxf(segment_left, 0.0)))]
+	if now == _shown:
+		return
+	_shown = now
 	_watts.text = "%d" % int(round(watts))
 	_target.text = "/ %d W" % int(round(target)) if target > 0 else "free ride"
 	_cadence.text = "%d rpm" % cadence if cadence > 0 else "— rpm"
@@ -142,6 +151,9 @@ func set_numbers(watts: float, target: float, cadence: int, bpm: int, segment_le
 
 
 func set_band(state: String) -> void:
+	if state == _band:
+		return               # (a new box and theme for the pill every frame otherwise)
+	_band = state
 	_pill.visible = state != "done"
 	var c: Color
 	var t: String
@@ -166,6 +178,10 @@ func set_band(state: String) -> void:
 
 
 func set_basket(basket: Dictionary, value: int) -> void:
+	if basket.hash() == _basket_hash and value == _basket_value:
+		return
+	_basket_hash = basket.hash()
+	_basket_value = value
 	for k in _counts:
 		(_counts[k] as Label).text = str(int(basket.get(k, 0)))
 	_value.text = "Worth %d coin%s" % [value, "" if value == 1 else "s"]
