@@ -49,6 +49,24 @@ bool lod_drop(float d, float gone, float h) {
 	return h < gone;
 }
 
+// Seen from outside (the drone above all), what grows between the camera and the
+// rider dissolves: see_rider is the rider and how wide the opening is at the
+// camera, 0 in first person. Not in the sun's shadow maps (`still`).
+global uniform vec4 see_rider;
+bool in_the_way(vec3 p, float h, bool still) {
+	if (see_rider.w <= 0.0 || still) {
+		return false;
+	}
+	vec3 to = see_rider.xyz - eye_pos;
+	float t = dot(p - eye_pos, to) / dot(to, to);
+	if (t > 0.97) {
+		return false;
+	}
+	float r = mix(see_rider.w, 1.6, clamp(t, 0.0, 1.0));
+	float off = length(p - eye_pos - to * max(t, 0.0));
+	return h < 1.0 - smoothstep(r * 0.6, r, off);
+}
+
 float sway_at(float d) {
 	return 1.0 - smoothstep(sway_end - 20.0, sway_end, d);
 }

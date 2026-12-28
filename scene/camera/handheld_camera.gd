@@ -101,17 +101,31 @@ const CHASE_BACK := 4.4      ## metres behind the rider in third person,
 const CHASE_UP := 2.1        ## and above the ground there
 const FACE_AHEAD := 4.0      ## metres in front in second person
 const FACE_UP := 1.6
+const SIDE_OUT := 4.6        ## metres beside the rider in the side view
+const SIDE_UP := 1.35
+const SIDE_RISE := 1.2       ## the ground there this much higher than across the trail: go over to the other side
+const SIDE_WAIT := 1.5       ## seconds it has to stay so
+const DRONE_BACK := 11.0
+const DRONE_UP := 8.0
 
-## Third person (the realistic look): just behind the rider, seeing the trail over
-## their shoulder. `front`: second person, from in front and looking back at them.
-## Like first person it eases round bends and never rolls.
-func update_chase(rider_pos: Vector3, heading: Vector3, front: bool, delta: float) -> void:
+var _side := 1.0             ## the side view is on the rider's right (1) or left (-1)
+var _swing := 1.0            ## where the camera is on its way there, by way of behind the rider
+var _side_clock := 0.0
+
+
+## The realistic look's views from outside (App.RIDE_VIEWS). Like first person they ease
+## round bends and never roll; the drone turns more slowly.
+func update_view(id: String, rider_pos: Vector3, heading: Vector3, delta: float) -> void:
 	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
+	if id == "side":
+		_pick_side(rider_pos, flat, delta)
 	if not _initialized:
 		_smooth_pos = flat
+		_swing = _side
 		_initialized = true
-	_smooth_pos = _smooth_pos.lerp(flat, 1.0 - exp(-delta / 0.3)).normalized()
-	var spot := chase_spot(rider_pos, _smooth_pos, front)
+	_smooth_pos = _smooth_pos.lerp(flat, 1.0 - exp(-delta / (0.9 if id == "drone" else 0.3))).normalized()
+	_swing = move_toward(_swing, _side, delta * 0.9)
+	var spot := view_spot(id, rider_pos, _smooth_pos, sin(_swing * PI * 0.5))
 	var at: Vector3 = spot[0]
 	at.y = maxf(at.y, _ground(at, rider_pos.y) + CLEARANCE)
 	global_position = at
@@ -119,10 +133,32 @@ func update_chase(rider_pos: Vector3, heading: Vector3, front: bool, delta: floa
 
 
 ## Where that camera stands and what it looks at, for a rider heading `flat`.
-static func chase_spot(rider_pos: Vector3, flat: Vector3, front: bool) -> Array[Vector3]:
-	if front:
-		return [rider_pos + flat * FACE_AHEAD + Vector3.UP * FACE_UP, rider_pos + Vector3.UP * 1.05]
+## side: 1 on the rider's right, -1 on the left, between them on the way round behind.
+static func view_spot(id: String, rider_pos: Vector3, flat: Vector3, side := 1.0) -> Array[Vector3]:
+	match id:
+		"second":
+			return [rider_pos + flat * FACE_AHEAD + Vector3.UP * FACE_UP, rider_pos + Vector3.UP * 1.05]
+		"side":
+			var out := flat.cross(Vector3.UP) * side - flat * sqrt(maxf(1.0 - side * side, 0.0))
+			return [rider_pos + out * SIDE_OUT + Vector3.UP * SIDE_UP, rider_pos + Vector3.UP + flat * 0.5]
+		"drone":
+			return [rider_pos - flat * DRONE_BACK + Vector3.UP * DRONE_UP, rider_pos + flat * 5.0]
 	return [rider_pos - flat * CHASE_BACK + Vector3.UP * CHASE_UP, rider_pos + Vector3.UP * 1.25 + flat * 2.0]
+
+
+## The side view keeps to the lower side of the trail, so a hillside doesn't come between.
+func _pick_side(rider_pos: Vector3, flat: Vector3, delta: float) -> void:
+	var out := flat.cross(Vector3.UP) * SIDE_OUT * _side
+	var here := rider_pos + out
+	var there := rider_pos - out
+	var rise := _ground(here, rider_pos.y) - maxf(_ground(there, rider_pos.y), rider_pos.y)
+	if rise < SIDE_RISE:
+		_side_clock = 0.0
+		return
+	_side_clock += delta
+	if not _initialized or _side_clock > SIDE_WAIT:
+		_side = -_side
+		_side_clock = 0.0
 
 
 ## The view changes: start afresh instead of easing over from the old one.

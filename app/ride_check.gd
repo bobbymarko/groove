@@ -169,11 +169,11 @@ func _run() -> void:
 		return
 	await _key(KEY_H)
 	await _key(KEY_H)
-	for id: String in ["second", "third", "first"]:
+	for id: String in App.RIDE_VIEWS.slice(1) + ["first"]:
 		await _key(KEY_V)
 		await _frames(20)
 		if rs._scene.view != id or rs._scene.rider.visible != (id != "first"):
-			_fail("V did not change to %s person" % id)
+			_fail("V did not change to the %s view" % id)
 			return
 	await _frames(10)
 	var end := _button(rs, "End")

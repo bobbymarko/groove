@@ -50,6 +50,11 @@ eye_pos={
 "value": Vector3(0, 0, 0)
 }
 
+see_rider={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 rain_wet={
 "type": "float",
 "value": 0.0
