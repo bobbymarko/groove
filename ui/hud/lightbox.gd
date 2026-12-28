@@ -7,12 +7,15 @@ var _paths: Array[String] = []
 var _index := 0
 var _image: TextureRect
 var _caption: Label
+var _textures := {}               ## index -> the shot, read once (stepping back and forth read each file again)
 
 
 ## Open on top of everything in the current scene.
 static func open(paths: Array[String], index: int) -> void:
-	var root := Engine.get_main_loop().root as Window
-	var host: Node = root.get_child(root.get_child_count() - 1)
+	var tree := Engine.get_main_loop() as SceneTree
+	var host: Node = tree.current_scene        # (not the root's last child: anything may be added there after the screen)
+	if host == null:
+		host = tree.root.get_child(tree.root.get_child_count() - 1)
 	var lb := Lightbox.new()
 	lb._paths = paths
 	lb._index = clampi(index, 0, paths.size() - 1)
@@ -41,7 +44,8 @@ func _ready() -> void:
 	_image.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# Blocky for the pixel look's shots only: a realistic one scaled to the window went jagged.
+	_image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if HudStyle.glass else CanvasItem.TEXTURE_FILTER_NEAREST
 	_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_image)
 	var bar := HBoxContainer.new()
@@ -60,7 +64,7 @@ func _ready() -> void:
 	close.offset_bottom = 60.0
 	_show()
 	gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:   # (the wheel is a button too)
 			queue_free())
 
 
@@ -72,9 +76,11 @@ func _step(d: int) -> void:
 func _show() -> void:
 	if _paths.is_empty():
 		return
-	var img := Image.load_from_file(ProjectSettings.globalize_path(_paths[_index]))
-	if img:
-		_image.texture = ImageTexture.create_from_image(img)
+	if not _textures.has(_index):
+		var img := Image.load_from_file(ProjectSettings.globalize_path(_paths[_index]))
+		if img:
+			_textures[_index] = ImageTexture.create_from_image(img)
+	_image.texture = _textures.get(_index)   # (a file that will not load shows nothing, not the shot before under its name)
 	_caption.text = "%s      %d / %d" % [_paths[_index].get_file(), _index + 1, _paths.size()]
 
 

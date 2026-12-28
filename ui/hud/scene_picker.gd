@@ -72,7 +72,7 @@ static func pick(parent: Control, w: Workout) -> ScenePicker:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP      # nothing on Home underneath is clicked
-	get_tree().call_group("menu_backdrop", "hold")   # one realistic world at a time (MenuBackdrop.hold)
+	get_tree().call_group("menu_backdrop", "hold", self)   # one realistic world at a time (MenuBackdrop.hold)
 	App.route = null          # a scene pick must not ride the last route (RideScene takes App's); Ride sets it again
 	var bg := ColorRect.new()
 	bg.color = HudStyle.SCRIM
@@ -426,6 +426,9 @@ func _keep_pick() -> void:
 func _leave() -> void:
 	_token += 1
 	left.emit()
+	# Opened from a workout sheet nobody else wakes Home's world again; deferred,
+	# so a listener that asks for a place itself (Home.choose_place) goes first.
+	get_tree().call_group_flags(SceneTree.GROUP_CALL_DEFERRED, "menu_backdrop", "resume", self)
 	queue_free()
 
 
@@ -438,6 +441,6 @@ static func route_fit(w: Workout, r: Route) -> String:
 	var text := "~%s %s at your pace" % [App.distance_text(km), App.distance_unit().to_lower()]
 	if km > r.length:
 		var g := Geo.for_route(r)
-		var loop := g.to_local(r.latlon_at(0.0)).distance_to(g.to_local(r.latlon_at(r.length))) < 60.0
+		var loop := RouteTrail.loops(r, g)      # (an out-and-back ends where it began too, and turns back)
 		text += ", carrying on round" if loop else ", turning back at the end"
 	return text

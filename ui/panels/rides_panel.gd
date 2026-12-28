@@ -2,9 +2,12 @@ class_name RidesPanel
 extends RefCounted
 ## One past ride in a side sheet, opened from Home's History.
 
+## The widest a "last try failed: …" row asks for (it still fills the room there is).
+const FAILED_MAX := 440.0
+
 
 static func _when(r: Dictionary) -> String:
-	return RideRecorder.started_text(int(r.meta.get("started_at", 0))).replace(" ", "   ")
+	return RideRecorder.started_text(int(r.meta.get("started_at", 0)), r.meta.get("tz")).replace(" ", "   ")
 
 
 ## One ride's details in the sheet.
@@ -104,6 +107,14 @@ static func _fill_sharing(body: VBoxContainer, r: Dictionary) -> void:
 		cb.button_pressed = true
 		cb.add_theme_font_override("font", HudStyle.font(500))
 		cb.add_theme_font_size_override("font_size", HudStyle.ui_size(13))
+		# A checkbox is as wide as its words, and a service's error can be very
+		# long: it pushed the sheet's content (and its close button) off the edge.
+		# A long one ends in "…" and is whole in the tooltip; a short one is as it was.
+		if status == "failed" and cb.get_combined_minimum_size().x > FAILED_MAX:
+			cb.tooltip_text = str(job.get("last_error", ""))
+			cb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			cb.clip_text = true
+			cb.custom_minimum_size.x = FAILED_MAX
 		cb.set_meta("connector", c.id())
 		cb.set_meta("job", str(job.get("id", "")))
 		body.add_child(cb)
@@ -125,7 +136,7 @@ static func _fill_sharing(body: VBoxContainer, r: Dictionary) -> void:
 
 static func _description(r: Dictionary) -> String:
 	var m := RideMetrics.compute(r.trace, int(r.meta.get("ftp", App.ftp)))
-	return "Ride: %d W avg, NP %d W, %d kJ, TSS %d" % [int(m.avg_power), int(m.normalized_power), int(m.kj), int(round(float(m.tss)))]
+	return "Groove: %d W avg, NP %d W, %d kJ, TSS %d" % [int(m.avg_power), int(m.normalized_power), int(m.kj), int(round(float(m.tss)))]
 
 
 static func _screenshots(fit: String) -> Array[String]:

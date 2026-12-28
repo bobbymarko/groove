@@ -6,6 +6,7 @@ const FILTER_LABELS := ["Any length", "Under 30 min", "30 to 60 min", "Over 60 m
 
 static var _length := 0            ## 0 any, 1 under 30 min, 2 30-60, 3 over 60 (kept while Groove is open)
 static var _source := 0            ## 0 all, 1 imported, 2 bundled
+static var _shown := {}            ## file -> [when it was read, the workout or route]: for cards and lists, read once until it changes
 
 var home: Control
 var _list: VBoxContainer
@@ -29,7 +30,7 @@ func refresh() -> void:
 	HomeUI.pill(head, "Import", home.open_import)
 	_workouts = HomeUI.grid(_list)
 	for f in App.list_workout_files():
-		var w := WorkoutLoader.load_file(f, App.ftp)
+		var w := shown_workout(f, App.ftp)
 		if w == null or not passes(w.total_duration() / 60.0, App.is_user_workout(f), _length, _source):
 			continue
 		var c := HomeCard.workout(_workouts, w)
@@ -49,6 +50,37 @@ func refresh() -> void:
 			_route(g, path)
 		HomeUI.fill(g)
 	HomeUI.space(_list, 90)
+
+
+## A workout to show (its card, its line in a list), never to ride or change:
+## whoever asks gets the same one. The page is built again each time a sheet
+## closes, and read every file again each time; now only a file that changed.
+static func shown_workout(path: String, ftp: int) -> Workout:
+	var slot := "%s:%d" % [path, ftp]          # (Today's suggestion asks at 200 W, the cards at the rider's FTP)
+	var at := changed_at(path)
+	var known: Array = _shown.get(slot, [])
+	if known.is_empty() or known[0] != at:
+		known = [at, WorkoutLoader.load_file(path, ftp)]
+		_shown[slot] = known
+	return known[1]
+
+
+## The same for a route, as it looks this month (its scenery is in the file beside it).
+static func shown_route(path: String) -> Route:
+	var key := "%d:%d:%d" % [changed_at(path), changed_at(RouteLibrary.sidecar_path(path)), int(Time.get_date_dict_from_system().month)]
+	var known: Array = _shown.get(path, [])
+	if known.is_empty() or known[0] != key:
+		known = [key, RouteLibrary.load_route(path)]
+		_shown[path] = known
+	return known[1]
+
+
+## When a file last changed; 0 for what comes with Groove (it does not change
+## while Groove runs, and inside the app's pack there is no time to ask for) or is not there.
+static func changed_at(path: String) -> int:
+	if path.begins_with("res://") or not FileAccess.file_exists(path):
+		return 0
+	return FileAccess.get_modified_time(path)
 
 
 static func passes(minutes: float, imported: bool, length: int, source: int) -> bool:
@@ -77,7 +109,7 @@ func _open_filter() -> void:
 
 ## A route: its length over its scenery, its hills along the foot.
 func _route(g: GridContainer, path: String) -> void:
-	var r := RouteLibrary.load_route(path)
+	var r := shown_route(path)
 	if r == null:
 		return
 	var c := HomeCard.new()

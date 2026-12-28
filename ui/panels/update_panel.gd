@@ -92,4 +92,4 @@ func _on_failed(message: String) -> void:
 	_bar.visible = false
 	if _install:
 		_install.disabled = false
-		_install.text = "TRY AGAIN"
+		_install.text = "Try again" if HudStyle.glass else "TRY AGAIN"

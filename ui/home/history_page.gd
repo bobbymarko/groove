@@ -31,6 +31,7 @@ func _process(_delta: float) -> void:
 		_task = -1
 		_known = _read
 		refresh()
+		set_process(false)             # the one answer is in: nothing more to wait for
 
 
 func _exit_tree() -> void:

@@ -109,17 +109,20 @@ func refresh() -> void:
 ## With nothing planned today: an easy one when the plan has rides on other
 ## days, else a different one of the library's each day (never the test).
 static func suggestion(files: Array[String], easy: bool) -> String:
-	var pool := files.filter(func(f: String) -> bool: return not f.contains("ramp_test") and WorkoutLoader.load_file(f, 200) != null)
+	var pool := files.filter(func(f: String) -> bool: return not f.contains("ramp_test") and LibraryPage.shown_workout(f, 200) != null)
 	if pool.is_empty():
 		return files[0] if not files.is_empty() else ""
 	if easy:
-		pool.sort_custom(func(a: String, b: String) -> bool: return _load(a) < _load(b))
+		var loads := {}          # worked out once each: the sort asked for both, read from their files, at every comparison
+		for f in pool:
+			loads[f] = _load(f)
+		pool.sort_custom(func(a: String, b: String) -> bool: return loads[a] < loads[b])
 		return pool[0]
 	return pool[int(Time.get_unix_time_from_datetime_string(IntervalsCalendar.today()) / 86400) % pool.size()]
 
 
 static func _load(path: String) -> float:
-	return float(WorkoutSummary.estimates(WorkoutLoader.load_file(path, 200), 200).tss)
+	return float(WorkoutSummary.estimates(LibraryPage.shown_workout(path, 200), 200).tss)
 
 
 func _fill_next(planned: Array) -> void:

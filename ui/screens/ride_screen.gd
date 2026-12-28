@@ -19,20 +19,21 @@ var _block_rpm_l: Label           # "AT 95 RPM" in the current-block box
 var _bpm := 0
 var _message_until := 0.0
 var _total_kj := 0.0
-var _last_sample_time := -1.0
+var _last_sample_time := -1.0    ## the last whole second counted, as the recorder counts them: one at 0:00, none on the final tick
 
 # UI
 var _title: Label
 var _clock: Label
 var _segment: Label
 var _countdown: Label
-var _next: Label
 var _target: Label
 var _power: Label
 var _cadence_l: Label
 var _hr_l: Label
 var _grade_l: Label
 var _fps_l: Label
+var _fps_clock := 1.0             ## s since the fps readout was last written
+var _shot_task := -1              ## the worker writing the effort screenshot's file
 var _bias_l: Label
 var _erg_l: Button                 # toggles ERG; reads "ERG on" / "ERG off"
 var _message: Label
@@ -70,6 +71,24 @@ var _rows: Array[PanelContainer] = []
 var _groups: Array[Dictionary] = []      # {first, last, ...} segment index ranges
 var _start_distance := -1.0
 var _shown_speed := 0.0         ## what the speed readout last said, m/s
+## What the readouts that change about once a second last said, so their words
+## are made again only when the number does (_on_tick runs every frame).
+var _said_grade := 1 << 30      ## whole per cent, negative downhill
+var _said_elapsed := -1         ## s
+var _said_seg_left := -1        ## s
+var _seg_left_text := ""
+var _said_left := -1            ## s
+var _left_text := ""
+var _left_parts: Array[String] = []   ## the Groove HUD's "20:38 left"
+var _said_climb := -1           ## in the rider's unit
+var _said_kj := -1
+var _said_togo := 1 << 30       ## a free ride's distance to go, in tenths of the rider's unit
+var _togo_text := ""
+var _togo_label := ""           ## the same with its unit
+var _said_ahead := 1 << 30      ## a free ride's grade ahead, whole per cent
+var _ahead_text := ""
+var _ahead_parts: Array[String] = []
+var _speed_parts: Array[String] = []  ## a free ride's "32 km/h" for the Groove HUD
 var _elev_gain := 0.0
 var _last_h := NAN
 var _controls: HBoxContainer
@@ -119,13 +138,14 @@ func _ready() -> void:
 	_recorder.name = "RideRecorder"
 	add_child(_recorder)
 	_recorder.attach_runner(_runner)
+	_recorder.speed_fn = func() -> float: return _scene.physics.speed * 3.6 if _scene != null else 0.0
 	if App.route != null:
 		var r := App.route
 		var made := r.land is CourseLand   # a made course sits in the open Pacific (Course.ORIGIN), as Zwift's worlds do
 		_recorder.position_fn = func() -> Dictionary:
 			var d := clampf(_scene.distance - _scene.route_start, 0.0, r.length)
 			var ll := r.latlon_at(d)
-			var pos := {"lat": snappedf(ll.x, 0.0000001), "lon": snappedf(ll.y, 0.0000001), "alt": snappedf(r.ele_at(d), 0.1)}
+			var pos := {"lat": snappedf(ll.x, 0.0000001), "lon": snappedf(wrapf(ll.y, -180.0, 180.0), 0.0000001), "alt": snappedf(r.ele_at(d), 0.1)}
 			if not made:   # on a course the distance stays the speed's, so a skip is not counted as ridden
 				pos["d"] = snappedf(d, 0.1)
 			return pos
@@ -206,10 +226,13 @@ func _process(delta: float) -> void:
 	var show := _controls_idle < CONTROLS_HIDE_AFTER or _runner.state != WorkoutRunner.State.RUNNING or _tuning.visible or _side.is_open()
 	_controls.modulate.a = move_toward(_controls.modulate.a, 1.0 if show else 0.0, delta * 4.0)
 	_controls.mouse_filter = Control.MOUSE_FILTER_STOP if _controls.modulate.a > 0.05 else Control.MOUSE_FILTER_IGNORE
-	if _fps_l.visible:      # live while paused too, so a view can be compared standing still
-		_fps_l.text = "%d fps  %.1f ms" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0]
+	_fps_clock += delta
+	if _fps_l.visible and _fps_clock >= 0.25:      # live while paused too, so a view can be compared standing still
+		_fps_clock = 0.0             # four times a second: new words every frame are shaped every frame, and too quick to read
+		var fps := "%d fps  %.1f ms" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0]
 		if _scene.real:   # what the frame time is buying: the render scale (the automatic render scale moves it)
-			_fps_l.text += "    %d%%" % roundi(_scene.real.render_scale() * 100.0)
+			fps += "    %d%%" % roundi(_scene.real.render_scale() * 100.0)
+		_fps_l.text = fps
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -217,6 +240,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if _side.is_open():
 		return   # the sheet owns the keyboard (Escape closes it, never the ride)
+	if event.keycode == KEY_F and not (OS.is_debug_build() or App.dry_run):
+		return   # fast-forward is for development (docs/dev-setup.md): in a release a stray F ran the ride and its recording at 20x
 	match event.keycode:
 		KEY_SPACE: _runner.toggle_pause()
 		KEY_D: open_devices()
@@ -242,6 +267,7 @@ func _bind_trainer(t: Trainer) -> void:
 	# The simulator has no pedals to stop: auto-pause is for real trainers only.
 	_runner.auto_pause = App.auto_pause and not (t is SimulatedTrainer)
 	if t == null:
+		_on_trainer_lost()
 		_refresh_connection()
 		return
 	t.power_changed.connect(_on_power)
@@ -249,6 +275,7 @@ func _bind_trainer(t: Trainer) -> void:
 	_recorder.attach_trainer(t)
 	t.connected.connect(_on_trainer_connected)
 	t.disconnected.connect(_refresh_connection)
+	t.disconnected.connect(_on_trainer_lost)
 	t.status_changed.connect(func(_s: String) -> void: _refresh_connection())
 	_on_trainer_connected()
 
@@ -256,13 +283,35 @@ func _bind_trainer(t: Trainer) -> void:
 func _bind_heart_rate(h: HeartRateSensor) -> void:
 	_hr = h
 	if h == null:
+		_on_heart_rate_lost()
 		_refresh_connection()
 		return
 	h.heart_rate_changed.connect(_on_bpm)
 	_recorder.attach_heart_rate(h)
 	h.connected.connect(_refresh_connection)
 	h.disconnected.connect(_refresh_connection)
+	h.disconnected.connect(_on_heart_rate_lost)
 	_refresh_connection()
+
+
+## The trainer dropped out or was taken away. Its last reading must not ride
+## on: 250 W stayed on the HUD, moved the bike and went into the recording until
+## it came back. At zero, auto-pause stops the ride as it does for still legs.
+func _on_trainer_lost() -> void:
+	_recorder.on_power(0)
+	_recorder.on_cadence(0)
+	_recorder.on_speed(0.0)
+	if _actual_power == 0 and _cadence == 0:
+		return               # nothing read yet (the HUD keeps its dashes), or at rest already
+	_on_power(0)
+	_on_cadence(0)
+
+
+## The same for a strap whose battery died: no heart rate, not the last one for the rest of the ride.
+func _on_heart_rate_lost() -> void:
+	_recorder.on_heart_rate(0)
+	if _bpm != 0:
+		_on_bpm(0)
 
 
 func _on_power(w: int) -> void:
@@ -286,7 +335,7 @@ func _on_cadence(c: int) -> void:
 
 func _on_bpm(b: int) -> void:
 	_bpm = b
-	_hr_l.text = "%d" % b
+	_hr_l.text = ("%d" % b) if b > 0 else "—"   # 0 is a strap that dropped out: no reading, as before one connects
 	if _groove:
 		_groove.heart = b
 		_groove.refresh()
@@ -327,10 +376,26 @@ func _on_tick(snap: Dictionary) -> void:
 	_scene.power = float(_actual_power)
 	_scene.cadence = float(_cadence)
 	var g := _scene.current_grade()
-	_grade_l.text = "%s%d%%" % ["-" if g < -0.5 else "", int(round(absf(g)))]
-	_clock.text = _fmt(snap.elapsed)
-	_countdown.text = _fmt(snap.segment_remaining)
-	_finish_l.text = _fmt(snap.remaining)
+	var grade := int(round(absf(g))) * (-1 if g < -0.5 else 1)
+	if grade != _said_grade:
+		_said_grade = grade
+		_grade_l.text = "%s%d%%" % ["-" if grade < 0 else "", absi(grade)]
+	var elapsed := int(ceil(snap.elapsed))
+	if elapsed != _said_elapsed:
+		_said_elapsed = elapsed
+		_clock.text = _fmt(elapsed)
+	var seg_left := int(ceil(snap.segment_remaining))
+	if seg_left != _said_seg_left:
+		_said_seg_left = seg_left
+		_seg_left_text = _fmt(seg_left)
+	var left := int(ceil(snap.remaining))
+	if left != _said_left:
+		_said_left = left
+		_left_text = _fmt(left)
+		_left_parts = [_left_text, "left"]
+	if not _free:                    # (a free ride says the distance to go in these two: _free_ride_tick)
+		_countdown.text = _seg_left_text
+		_finish_l.text = _left_text
 	var frac: float = float(snap.elapsed) / maxf(float(snap.total), 1.0)
 	_overall_bar.value = frac
 	_overall_bar2.value = frac
@@ -338,8 +403,9 @@ func _on_tick(snap: Dictionary) -> void:
 	_seg_bar.value = (snap.segment_elapsed / maxf(seg.duration, 1.0)) if seg else 0.0
 	_graph.set_progress(snap.elapsed, snap.bias)
 	if _groove:
-		_groove.countdown = _fmt(snap.segment_remaining) if snap.segment_index >= 0 else ""
-		_groove.remain_parts = [_fmt(snap.remaining), "left"]
+		if not _free:                # (a free ride's own two go in below: writing these first redrew the HUD every frame)
+			_groove.countdown = _seg_left_text if snap.segment_index >= 0 else ""
+			_groove.remain_parts = _left_parts
 		_groove.bias = snap.bias
 		_groove.refresh()
 	if _free:
@@ -353,10 +419,16 @@ func _on_tick(snap: Dictionary) -> void:
 	if not is_nan(_last_h) and snap.state == WorkoutRunner.State.RUNNING and h > _last_h:
 		_elev_gain += h - _last_h
 	_last_h = h
-	_elev_l.text = "%d" % int(_elev_gain)
-	_kj_l.text = "%d" % int(_total_kj)
-	# One-second bookkeeping for the summary.
-	if snap.state == WorkoutRunner.State.RUNNING and floorf(snap.elapsed) != _last_sample_time:
+	var climbed := int(App.climb(_elev_gain))     # feet for a rider on miles
+	if climbed != _said_climb:
+		_said_climb = climbed
+		_elev_l.text = "%d" % climbed
+	if int(_total_kj) != _said_kj:
+		_said_kj = int(_total_kj)
+		_kj_l.text = "%d" % _said_kj
+	# One-second bookkeeping for the summary: the recorder's own seconds, so the
+	# average said here is the summary's (the tick that ends the workout is not one more).
+	if snap.state == WorkoutRunner.State.RUNNING and float(snap.remaining) > 0.0 and floorf(snap.elapsed) != _last_sample_time:
 		_last_sample_time = floorf(snap.elapsed)
 		_power_samples.append(_actual_power)
 		_total_kj += _actual_power / 1000.0
@@ -490,7 +562,8 @@ func _on_erg(enabled: bool) -> void:
 		return
 	if _trainer:
 		if enabled:
-			_trainer.set_target_power(_runner.current_target)
+			if _runner.current_target > 0:   # none (a free block, or not started): ERG at 0 W would drop the trainer to its floor
+				_trainer.set_target_power(_runner.current_target)
 		else:
 			_trainer.set_resistance(0.35)
 
@@ -530,7 +603,11 @@ func _skip() -> void:
 	if App.route == null or not (App.route.land is CourseLand) or App.workout == null:
 		return
 	var d := Course.distance_at(App.route, App.workout, _runner.elapsed, float(App.ftp), App.weight_kg + App.BIKE_KG)
-	_scene.distance = maxf(_scene.distance, _scene.route_start + d)
+	var to := maxf(_scene.distance, _scene.route_start + d)
+	if _start_distance >= 0.0:
+		_start_distance += to - _scene.distance   # the jump is not ridden: it stays out of the distance shown
+	_last_h = NAN                                 # and out of the climbing (the next tick would add the whole height skipped)
+	_scene.distance = to
 
 
 ## The route map, top right under cadence and heart rate (R51).
@@ -584,15 +661,29 @@ func _free_ride_tick(snap: Dictionary) -> void:
 	var frac := d / maxf(App.route.length, 1.0)
 	_overall_bar.value = frac
 	_overall_bar2.value = frac
-	_countdown.text = "%s %s" % [App.distance_text(App.route.length - d), App.distance_unit().to_lower()]
-	_finish_l.text = "%s %s" % [App.distance_text(App.route.length - d), App.distance_unit().to_lower()]
+	# The words change every tenth of a kilometre or mile, not every frame.
+	var togo := roundi((App.route.length - d) / (1609.344 if App.imperial() else 1000.0) * 10.0)
+	if togo != _said_togo:
+		_said_togo = togo
+		_togo_text = App.distance_text(App.route.length - d)
+		_togo_label = "%s %s" % [_togo_text, App.distance_unit().to_lower()]
+	_countdown.text = _togo_label
+	_finish_l.text = _togo_label
 	var ahead := App.route.grade_at(d + 200.0)
-	_block_dur_l.text = "%s%d%% ahead" % ["−" if ahead < -0.5 else "", int(round(absf(ahead)))]
+	var ahead_pc := int(round(absf(ahead))) * (-1 if ahead < -0.5 else 1)
+	if ahead_pc != _said_ahead:
+		_said_ahead = ahead_pc
+		_ahead_text = "%s%d%% ahead" % ["−" if ahead_pc < 0 else "", absi(ahead_pc)]
+		_ahead_parts = [_ahead_text]
+	_block_dur_l.text = _ahead_text
 	if _groove:   # free ride: distance to go, the grade ahead, your speed
-		_groove.countdown = App.distance_text(App.route.length - d)
+		_groove.next_parts = _ahead_parts
+		_groove.countdown = _togo_text
 		_groove.countdown_unit = App.distance_unit().to_lower()
-		_groove.next_parts = [_block_dur_l.text]
-		_groove.remain_parts = [App.speed_text(_scene.physics.speed), App.speed_unit().to_lower()]
+		var speed := App.speed_text(_scene.physics.speed)
+		if _speed_parts.is_empty() or _speed_parts[0] != speed:
+			_speed_parts = [speed, App.speed_unit().to_lower()]
+		_groove.remain_parts = _speed_parts
 		_groove.refresh()
 	_grade_clock += get_process_delta_time()
 	if _trainer and _trainer.is_device_connected():
@@ -632,21 +723,25 @@ func toggle_hud() -> void:
 func _capture_screenshot(tag: String) -> void:
 	if _recorder == null or _recorder.ride_id == "":
 		return
-	var was_hud := _hud_root.visible
-	var was_coach := _coach.visible
-	var was_groove := _groove != null and _groove.visible
-	_hud_root.visible = false
-	_coach.visible = false
-	if _groove:
-		_groove.visible = false
+	# Every part H hides, not the panels alone: the groove, the map, the fps
+	# readout and the gradient under them were all in the "clean" picture.
+	var hidden: Array[CanvasItem] = []
+	for part in _hud_parts:
+		if part.visible:
+			part.visible = false
+			hidden.append(part)
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
-	_hud_root.visible = was_hud
-	_coach.visible = was_coach
-	if _groove:
-		_groove.visible = was_groove
+	for part in hidden:
+		part.visible = not _hud_hidden      # (H may have been pressed in that frame)
 	var path := RideRecorder.RIDES_DIR.path_join("%s-%s.png" % [_recorder.ride_id, tag])
-	img.save_png(ProjectSettings.globalize_path(path))
+	var abs_path := ProjectSettings.globalize_path(path)
+	if tag == "finish" or _shot_task >= 0:
+		img.save_png(abs_path)       # the ride is over, and the summary opens this file in a moment
+		return
+	# Mid-effort: packing a full window into a PNG takes long enough to see the
+	# ride stop, so a worker does it (it has only the picture and the path).
+	_shot_task = WorkerThreadPool.add_task(func() -> void: img.save_png(abs_path))
 
 
 ## Target as a fraction of FTP at a point `metres_ahead` up the trail, for the
@@ -678,13 +773,22 @@ func _finalize_ride() -> void:
 	App.last_ride_spotted = _scene.wildlife.spotted.duplicate() if _scene and _scene.wildlife else {}
 	App.prompt_upload = true
 	_coach.say(_coach.label.text + "   → Summary", 0.0)
-	get_tree().create_timer(1.5).timeout.connect(func() -> void: App.go_to("res://ui/screens/summary_screen.tscn"))
+	# A method of this screen, so it is not called once the screen has gone:
+	# Home pressed in this second and a half stays Home.
+	get_tree().create_timer(1.5).timeout.connect(_to_summary)
+
+
+func _to_summary() -> void:
+	if is_inside_tree():
+		App.go_to("res://ui/screens/summary_screen.tscn")
 
 
 # --- UI ---------------------------------------------------------------------
 
 func _fmt(seconds: float) -> String:
 	var s := int(ceil(seconds))
+	if s >= 3600:                    # past the hour: 1:15:00, not 75:00
+		return "%d:%02d:%02d" % [s / 3600, s / 60 % 60, s % 60]
 	return "%d:%02d" % [s / 60, s % 60]
 
 
@@ -710,8 +814,11 @@ func _build_ui() -> void:
 	_tuning = TuningPanel.new()
 	_tuning.scene = _scene
 	_tuning.visible = false
-	_tuning.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	_tuning.position = Vector2(size.x - 560, 80)
+	_tuning.set_anchors_preset(Control.PRESET_TOP_RIGHT)   # top right, 80 down (a position set here, out of the tree, put it a window's width off screen)
+	_tuning.offset_left = -560.0
+	_tuning.offset_right = -20.0
+	_tuning.offset_top = 80.0
+	_tuning.offset_bottom = 80.0
 	_tuning.custom_minimum_size = Vector2(540, 0)
 	_tuning.modulate = Color(1, 1, 1, 0.92)
 	add_child(_tuning)
@@ -792,9 +899,8 @@ func _build_ui() -> void:
 	_conn_l.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			open_devices())
-	# Hidden legacy labels that the runner handlers still write to.
+	# A hidden legacy label that the runner handlers still write to.
 	_segment = Label.new(); _segment.visible = false; v.add_child(_segment)
-	_next = Label.new(); _next.visible = false; v.add_child(_next)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -968,7 +1074,7 @@ func _build_telemetry_panel(parent: Control) -> PanelContainer:
 	v.add_child(trip)
 	_speed_l = _metric(trip, "0", App.speed_unit(), "gauge", HudStyle.TEAL)
 	_dist_l = _metric(trip, "0.0", App.distance_unit(), "flag", HudStyle.CYAN)
-	_elev_l = _metric(trip, "0", "M", "mountain", HudStyle.TEAL)
+	_elev_l = _metric(trip, "0", App.climb_unit(), "mountain", HudStyle.TEAL)
 	_clock = _metric(trip, "0:00", "ET")
 	_overall_bar2 = HudStyle.bar(v, 8, 4)
 
@@ -1086,25 +1192,13 @@ func _side_metric(parent: Control, value: String, unit: String, icon_name := "",
 	return val
 
 
-func _label(parent: Control, text: String, font_size: int) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_outline_color", Color(0.08, 0.09, 0.14, 0.9))
-	l.add_theme_constant_override("outline_size", maxi(int(font_size / 8), 2))
-	parent.add_child(l)
-	return l
-
-
-func _button(parent: Control, text: String, on_pressed: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.pressed.connect(on_pressed)
-	parent.add_child(b)
-	return b
-
-
 func _exit_tree() -> void:
 	Group.stop_riding()
 	HudStyle.ride = false
+	# Home pressed mid-ride: the trainer must not go on holding the last target.
+	if _runner and _runner.state != WorkoutRunner.State.FINISHED and _trainer and is_instance_valid(_trainer):
+		_trainer.set_target_power(0)
+	if _shot_task >= 0:              # every task is waited for; the file is long written by now
+		WorkerThreadPool.wait_for_task_completion(_shot_task)
+		_shot_task = -1
 

@@ -198,7 +198,6 @@ static func label(parent: Control, text: String, size: int, weight: int = 500, c
 ## boxes, not baselines; a label's box bottom sits one font descent below the
 ## baseline, so the smaller label is lifted by the difference in descents.
 static func share_baseline(row: BoxContainer, big: Label, small: Label) -> void:
-	row.alignment = row.alignment   # no-op; documents that children are bottom-aligned below
 	big.size_flags_vertical = Control.SIZE_SHRINK_END
 	var big_font := big.get_theme_font("font")
 	var small_font := small.get_theme_font("font")
@@ -362,7 +361,7 @@ static func icon(parent: Control, icon_name: String, size := 16, color := TEXT) 
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	# Sprites carry their own colours and stay crisp; SVGs are tinted.
-	t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if is_sprite(icon_name) else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	t.modulate = Color.WHITE if is_sprite(icon_name) else color
 	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	parent.add_child(t)

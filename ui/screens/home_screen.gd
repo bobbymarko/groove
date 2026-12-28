@@ -32,10 +32,14 @@ func _ready() -> void:
 	Devices.trainer_changed.connect(func(_t: Trainer) -> void: _refresh_devices())
 	Devices.heart_rate_sensor_changed.connect(func(_h: HeartRateSensor) -> void: _refresh_devices())
 	Devices.status.connect(func(_s: String) -> void: _refresh_devices())
+	resized.connect(_fit_devices)
 	_refresh_devices()
-	_recover_unfinished()
+	# Not in a dry run (the self-test, preview scripts): they share the rider's
+	# rides folder, and a ride being recorded right now looks unfinished too.
+	if not App.dry_run:
+		_recover_unfinished()
 	# A first start (no guide seen, no rides yet): the guide, once.
-	if not App.guide_seen and App.list_rides().is_empty() and not App.dry_run:
+	if not App.guide_seen and not App.has_rides() and not App.dry_run:
 		App.guide_seen = true
 		App.save_settings()
 		open_guide.call_deferred()
@@ -43,7 +47,8 @@ func _ready() -> void:
 	App.route_scenery_ready.connect(func(_p: String) -> void: _refresh("Library"))
 	Group.changed.connect(_on_group)
 	peek.answered.connect(_on_peek)
-	Sync.calendar.refresh_if_stale()
+	if not App.dry_run:           # a self-test asks nobody for a calendar, and rewrites no cache
+		Sync.calendar.refresh_if_stale()
 	if App.group_stay and Group.state == Group.State.OFF and not App.dry_run:
 		join(App.group_server)
 	servers_changed()
@@ -115,8 +120,43 @@ func _refresh_devices() -> void:
 	if _heart.visible:
 		_heart.text = h.display_name()
 		HomeUI.tint(_heart, HudStyle.TEXT if h.is_device_connected() else HudStyle.TEXT_DIM)
+	_fit_devices()
 	if _tab == "Today" and _content:
 		(_content as TodayPage).refresh_ride()
+
+
+## The trainer's and strap's names share the room right of the tabs. Two long
+## Bluetooth names on a 16:10 window ran over "History" and took its clicks:
+## a name that does not fit is cut with "…" (the whole of it is in its tooltip).
+## Names that fit are left exactly as they were.
+func _fit_devices() -> void:
+	var names: Array[Button] = [_trainer]
+	if _heart.visible:
+		names.append(_heart)
+	for b: Button in [_trainer, _heart]:
+		b.clip_text = false
+		b.custom_minimum_size.x = 0.0
+		b.tooltip_text = ""
+	var row := _trainer.get_parent() as Control
+	var tabs := (_tab_buttons[TABS[0]] as Control).get_parent() as Control
+	var wanted := 0.0
+	for b in names:
+		wanted += b.get_combined_minimum_size().x
+	var room := size.x * 0.5 - HomeUI.MARGIN - tabs.get_combined_minimum_size().x * 0.5 - 16.0 \
+		- (row.get_combined_minimum_size().x - wanted)
+	if wanted <= room or room <= 0.0:
+		return
+	# A short name keeps its width and the long one gets the rest; two long ones halve it.
+	var each := room / names.size()
+	for b in names:
+		if names.size() == 2 and b.get_combined_minimum_size().x <= each:
+			each = room - b.get_combined_minimum_size().x
+	for b in names:
+		if b.get_combined_minimum_size().x > each:
+			b.tooltip_text = b.text
+			b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			b.clip_text = true
+			b.custom_minimum_size.x = each
 
 
 # --- Riding with others (R52) ------------------------------------------------------
@@ -193,7 +233,8 @@ func ask_name(then: Callable) -> void:
 func open_server(s: Dictionary) -> void:
 	var panel: GroupPanel = null
 	for c in _side.find_children("*", "GroupPanel", true, false):
-		if _side.is_open() and not c.is_queued_for_deletion():
+		# (It is the content around the panel that is let go when the sheet shows something else.)
+		if _side.is_open() and not c.is_queued_for_deletion() and not c.get_parent().is_queued_for_deletion():
 			panel = c
 	if panel:
 		panel.refresh()              # still open: the server said no
@@ -247,6 +288,8 @@ func confirm_delete(title: String, what: String, on_yes: Callable) -> void:
 			_refresh()
 		else:
 			_error.text = "Could not move %s" % what)
+	dlg.confirmed.connect(dlg.queue_free)    # answered either way, it goes: one was left behind for every question asked
+	dlg.canceled.connect(dlg.queue_free)
 	add_child(dlg)
 	dlg.popup_centered()
 
@@ -270,8 +313,11 @@ func _on_file_chosen(path: String) -> void:
 	if w == null:
 		_error.text = "Could not load %s: %s" % [path.get_file(), WorkoutLoader.last_error]
 		return
-	var dest := App.USER_WORKOUTS_DIR.path_join(path.get_file())
-	DirAccess.copy_absolute(path, ProjectSettings.globalize_path(dest))
+	# A workout of the same name is already kept: both stay, the new one as "name (2)".
+	var dest: String = App.free_path(App.USER_WORKOUTS_DIR.path_join(path.get_file()))
+	if DirAccess.copy_absolute(path, ProjectSettings.globalize_path(dest)) != OK:
+		_error.text = "Could not copy %s into the library" % path.get_file()
+		return
 	show_tab("Library")
 	_refresh()
 
@@ -292,7 +338,13 @@ func _recover_unfinished() -> void:
 				f.close()
 		var jf := FileAccess.open(path, FileAccess.READ_WRITE)
 		if jf:
+			# Killed mid-write, the journal ends in half a line: the end goes on a
+			# line of its own, or it is never read and the ride is recovered again at every start.
+			jf.seek_end(-1)
+			var cut_short := jf.get_8() != 0x0A
 			jf.seek_end()
+			if cut_short:
+				jf.store_string("\n")
 			jf.store_line(JSON.stringify({"end": {"ended_at": int(samples[-1].t), "completed": false, "recovered": true}}))
 			jf.close()
 		_error.text = "Recovered an unfinished ride: %s" % str(meta.get("workout", path.get_file()))
@@ -393,7 +445,18 @@ func _build_ui() -> void:
 	_side.name = "SideSheet"
 	_side.width = 740.0   # pixel type is wide; settings rows need the room
 	add_child(_side)
-	_side.closed.connect(_refresh)   # FTP changes the estimates, a calendar key the plan
+	_side.closed.connect(func() -> void:
+		_side.clear()                # Settings' preview world goes, and Home's own wakes (MenuBackdrop.hold)
+		_refresh())                  # FTP changes the estimates, a calendar key the plan
+	# Where to ride and the Character editor cover the whole window: the page
+	# under them is not drawn while they are up (its cards and shades cost a pass nobody sees).
+	child_entered_tree.connect(_on_cover.bind(true))
+	child_exiting_tree.connect(_on_cover.bind(false))
+
+
+func _on_cover(child: Node, on: bool) -> void:
+	if child is ScenePicker or child is CharacterEditor:
+		_page.visible = not on
 
 
 static func _gap(parent: Control, w: float) -> void:
@@ -499,7 +562,7 @@ func _open_voice_notices() -> void:
 	OS.shell_open(ProjectSettings.globalize_path(out))
 
 
-func open_settings() -> void:
+func open_settings() -> SettingsPanel:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_side.header(v, "Settings")
@@ -508,14 +571,14 @@ func open_settings() -> void:
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(p)
 	_side.show_content(v)
+	return p
 
 
-## The app menu's "About Groove": Settings, scrolled to the version.
+## The app menu's "About Groove": Settings, scrolled to the version. (The panel
+## just made: with Settings open already, looking it up by name finds the old
+## one, which is on its way out.)
 func open_about() -> void:
-	open_settings()
-	var p := _side.find_child("SettingsPanel", true, false) as SettingsPanel
-	if p:
-		p.show_about()
+	open_settings().show_about()
 
 
 ## Character: what the rider looks like and which bike, full screen (CharacterEditor).

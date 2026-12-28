@@ -22,6 +22,8 @@ const PIXEL_FILTER := ["dither", "outline", "internal_height", "sharpen", "motio
 const REALISTIC := ["sun_azimuth"]
 
 var _lines: Dictionary = {}
+var _dragging := false            ## a slider is held: its moves are saved when it is let go
+var _unsaved := false
 
 
 ## Whether a slider does anything in this look ("16bit", "off" or "real").
@@ -72,6 +74,8 @@ func _ready() -> void:
 		s.value = App.scene_tuning[key]
 		s.custom_minimum_size.x = 160
 		s.value_changed.connect(_on_value.bind(key))
+		s.drag_started.connect(_on_drag.bind(true))
+		s.drag_ended.connect(func(_moved: bool) -> void: _on_drag(false))
 		var val := HudStyle.label(line, "", 13, 700)
 		val.custom_minimum_size.x = 52
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -85,10 +89,28 @@ func _ready() -> void:
 func _on_value(v: float, key: String) -> void:
 	App.scene_tuning[key] = v
 	_refresh_value(key)
-	App.save_settings()
+	_unsaved = true
+	if not _dragging:            # a key or the wheel: saved at once. A drag would write the whole settings file at every move of the mouse
+		_save()
 	if scene:
 		scene.apply_tuning(App.scene_tuning)
 	changed.emit()
+
+
+func _on_drag(held: bool) -> void:
+	_dragging = held
+	if not held:
+		_save()
+
+
+func _save() -> void:
+	if _unsaved:
+		_unsaved = false
+		App.save_settings()
+
+
+func _exit_tree() -> void:
+	_save()                      # closed with a slider still held
 
 
 func _refresh_value(key: String) -> void:

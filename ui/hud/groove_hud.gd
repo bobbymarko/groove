@@ -48,6 +48,9 @@ var heart := -1
 static var _fonts: Dictionary = {}
 var _gradient: GradientTexture2D
 var _dot := 0.5                           ## the gauge dot, eased toward where the power is
+var _dot_layer: Control                   ## the dot alone: it moves most frames, the words about once a second
+var _drawn: Array = []                    ## the fields as they were when the picture on screen was drawn
+var _pill_box := StyleBoxFlat.new()       ## the one box every pill is drawn with
 
 
 func _ready() -> void:
@@ -62,18 +65,36 @@ func _ready() -> void:
 	_gradient.fill_to = Vector2(0, 1)
 	_gradient.width = 4
 	_gradient.height = 128
+	# The dot is drawn on a layer of its own, over the rest: easing it redraws
+	# two circles, not the whole HUD (nothing else is drawn where it moves).
+	_dot_layer = Control.new()
+	_dot_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dot_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dot_layer.draw.connect(_draw_dot)
+	add_child(_dot_layer)
 
 
 func _process(delta: float) -> void:
 	var want := _gauge_frac()
 	if absf(want - _dot) > 0.0005:
 		_dot = lerpf(_dot, want, 1.0 - exp(-delta * 8.0))
-		queue_redraw()
+		_dot_layer.queue_redraw()
 
 
-## Ask for a redraw after changing any of the fields.
+## Ask for a redraw after changing any of the fields. The ride screen calls
+## this every frame, and the words change about once a second: nothing is drawn
+## again (some fifteen strings measured and laid out) while every field is as
+## it was drawn.
 func refresh() -> void:
-	queue_redraw()
+	if _fields() != _drawn:
+		queue_redraw()
+		_dot_layer.queue_redraw()      # (the gauge comes and goes with the target)
+
+
+## Everything _draw reads from the ride screen.
+func _fields() -> Array:
+	return [block, block_color, countdown, countdown_unit, next_parts, remain_parts,
+		power, target, target_rpm, bias, cadence, cadence_color, heart]
 
 
 static func font(style: Dictionary) -> Font:
@@ -115,6 +136,9 @@ func _gauge_frac() -> float:
 
 
 func _draw() -> void:
+	_drawn = _fields()
+	_drawn[4] = next_parts.duplicate()     # copies: the ride screen may change its lists in place
+	_drawn[5] = remain_parts.duplicate()
 	draw_texture_rect(_gradient, Rect2(0, 0, size.x, GRADIENT_H), false)
 	var dim := HudStyle.TEXT_DIM
 	# --- left: the block ---
@@ -148,9 +172,7 @@ func _draw() -> void:
 		_pill(g, Color(1, 1, 1, 0.14))
 		var band_w := GAUGE_W * GAUGE_BAND / GAUGE_RANGE
 		_pill(Rect2(cx - band_w * 0.5, under, band_w, GAUGE_H), Color(HudStyle.GREEN, 0.55))
-		var dot := Vector2(g.position.x + GAUGE_W * _dot, under + GAUGE_H * 0.5)
-		draw_circle(dot, 13.0, Color(1, 1, 1, 0.12), true, -1.0, true)
-		draw_circle(dot, 8.5, HudStyle.TEXT, true, -1.0, true)
+		# (the dot: _draw_dot)
 		var parts: Array[String] = ["Target %d W" % target]
 		if target_rpm > 0:
 			parts.append("%d rpm" % target_rpm)
@@ -167,6 +189,16 @@ func _draw() -> void:
 	var base := stat_top + cap_height(STAT)
 	_stat_right(str(cadence) if cadence >= 0 else "", "rpm", right, base, cadence_color)
 	_stat_right(str(heart) if heart > 0 else "", "bpm", right, base + GAP + cap_height(STAT), Color("ff5c7a"))
+
+
+## The gauge's dot, on its own layer over the gauge.
+func _draw_dot() -> void:
+	if target <= 0:
+		return
+	var under := TOP + cap_height(HERO) + 25.0
+	var dot := Vector2((size.x - GAUGE_W) * 0.5 + GAUGE_W * _dot, under + GAUGE_H * 0.5)
+	_dot_layer.draw_circle(dot, 13.0, Color(1, 1, 1, 0.12), true, -1.0, true)
+	_dot_layer.draw_circle(dot, 8.5, HudStyle.TEXT, true, -1.0, true)
 
 
 func _stat_right(value: String, unit: String, right: float, baseline: float, color: Color) -> void:
@@ -190,7 +222,7 @@ static func number_width(text: String, style: Dictionary) -> float:
 
 
 func _pill(r: Rect2, color: Color) -> void:
-	var sb := StyleBoxFlat.new()
+	var sb := _pill_box               # drawn at once, so the one box serves every pill
 	sb.bg_color = color
 	sb.set_corner_radius_all(int(r.size.y * 0.5))
 	sb.anti_aliasing = true
