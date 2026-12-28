@@ -39,6 +39,13 @@ usage description only when the app is launched through LaunchServices. Executin
 `GrooveDev.app/Contents/MacOS/Godot` directly still crashes with a TCC abort as soon as the
 Devices autoload touches the radio.
 
+## Getting a change into main
+
+`main` only takes pull requests. A code reviewer (Claude) looks at every new commit of a pull request within a few
+minutes, writes what it found on the pull request and sets the `claude-review` check. Green: it can be merged. Red: push a
+fix to the same branch, and it looks again. GitHub refuses pushes straight to `main`, so the commit that raises the
+version for a release goes through a pull request too; release tags are not affected.
+
 ## Riding on the simulator
 
 Open the project in Godot and press Play, or run `tools/run-dev.sh`. Pick a workout,
