@@ -258,7 +258,6 @@ func _rebuild(map: Dictionary, size: float, turn: float) -> void:
 	var depths := _depths()
 	ground_offset = depths.x
 	seat_lift += clampf(depths.y - SEAT_DEPTH, -0.08, 0.1)     # a slim robot sits lower, a big monster higher
-	sk.set_meta("curl_axis", _curl_axes(idx, rest))
 
 
 ## Bind the skins to the moved bones, and bring along what hangs from a bone (a hat, a sword).
@@ -318,21 +317,6 @@ func _depths() -> Vector2:
 				if mi.skin.get_bind_bone(b) == hips and absf(at.x) < 0.14 and at.y > -0.3:
 					seat = minf(seat, at.y)
 	return Vector2(-low, -seat)
-
-
-## Finger bone name -> its own axis that curls it toward the palm (IdlePose; RiderBody finds its own).
-static func _curl_axes(idx: Dictionary, rest: Array[Transform3D]) -> Dictionary:
-	var out := {}
-	for s: String in ["_l", "_r"]:
-		if not (idx.has("index_01" + s) and idx.has("middle_01" + s) and idx.has("pinky_01" + s)):
-			continue
-		var along: Vector3 = (rest[idx["middle_01" + s]].origin - rest[idx["hand" + s]].origin).normalized()
-		var across: Vector3 = rest[idx["index_01" + s]].origin - rest[idx["pinky_01" + s]].origin
-		var axis := along.cross(along.cross(across) if s == "_l" else across.cross(along)).normalized()
-		for b: String in idx:
-			if b.ends_with(s) and b.get_slice("_", 0) in ["index", "middle", "ring", "pinky"]:
-				out[b] = (rest[idx[b]].basis.inverse() * axis).normalized()
-	return out
 
 
 ## The nearest straight direction (a model stands along an axis), or as it is when none is near.

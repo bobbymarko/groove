@@ -20,6 +20,13 @@ const GLANCE := [[-0.34, 0.02, 5.5], [-0.1, 0.05, 3.0], [0.3, -0.02, 3.5], [-0.3
 const GLANCE_MOVE := 0.8
 const STANCE := 0.115        ## metres from the middle to each ankle
 const REACH := 0.996         ## of a leg's length: a standing knee is never quite locked
+const ASIDE := 0.175         ## metres from the hip joint out to the wrist, at least
+## A hand at rest: how far each joint is bent toward the palm (knuckle, middle, tip) and how far the
+## finger leans to the thumb's side, in degrees. The bend grows from the index to the little finger.
+const HAND := {"index": [24.0, 30.0, 14.0, 2.0], "middle": [30.0, 35.0, 17.0, 0.0],
+	"ring": [34.0, 38.0, 19.0, -2.0], "pinky": [37.0, 38.0, 19.0, -5.0]}
+## The thumb rests beside the index: where each of its bones points (along the hand, to the thumb's side, out of the palm).
+const THUMB := [Vector3(0.52, 0.52, 0.66), Vector3(0.84, 0.24, 0.48), Vector3(0.95, -0.02, 0.32)]
 
 var skeleton: Skeleton3D
 var time := 0.0
@@ -27,8 +34,7 @@ var _b: Dictionary = {}          ## name -> bone index
 var _child_dir: Dictionary = {}  ## bone -> unit direction to its child, in the bone's rest space
 var _len: Dictionary = {}
 var _feet: Dictionary = {}       ## side -> Transform3D: how the feet stand, skeleton space
-var _fingers: Array[int] = []
-var _finger_sign: Array[float] = []   ## the right hand mirrors the left: it curls the other way
+var _fingers: Dictionary = {}    ## finger or thumb bone -> how it is turned at rest, in its parent
 
 
 func _init(sk: Skeleton3D) -> void:
@@ -38,12 +44,7 @@ func _init(sk: Skeleton3D) -> void:
 	for s in ["_l", "_r"]:
 		for n in ["clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball"]:
 			_b[n + s] = sk.find_bone(n + s)
-		for f in ["index", "middle", "ring", "pinky"]:
-			for j in range(1, 4):
-				var i := sk.find_bone("%s_%02d%s" % [f, j, s])
-				if i >= 0:
-					_fingers.append(i)
-					_finger_sign.append(1.0 if s == "_l" else -1.0)
+		_relax_hand(s)
 	for pair in [["upperarm", "lowerarm"], ["lowerarm", "hand"], ["thigh", "calf"], ["calf", "foot"]]:
 		for s in ["_l", "_r"]:
 			var a: int = _b[pair[0] + s]
@@ -54,6 +55,8 @@ func _init(sk: Skeleton3D) -> void:
 	if ok():
 		_len["thigh"] = rest.call("thigh_l").distance_to(rest.call("calf_l"))
 		_len["shin"] = rest.call("calf_l").distance_to(rest.call("foot_l"))
+		_len["arm"] = rest.call("upperarm_l").distance_to(rest.call("lowerarm_l"))
+		_len["fore"] = rest.call("lowerarm_l").distance_to(rest.call("hand_l"))
 		for s in ["_l", "_r"]:
 			# Closer than the A-pose, toes out; the left foot a little ahead.
 			var side := 1.0 if s == "_l" else -1.0
@@ -108,17 +111,68 @@ func apply(delta: float) -> void:
 		var sway := 0.02 * sin(time * 1.1 + side) - 0.05 * (w - late)
 		_turn("clavicle" + s, Basis(Vector3.BACK, side * (-0.07 + 0.012 * breath)))
 		var shoulder := skeleton.get_bone_global_pose(_b["upperarm" + s]).origin
-		_aim(_b["upperarm" + s], shoulder, shoulder + Vector3(side * 0.2 + sway, -1.0, -0.06 + 0.01 * breath))
+		# Out to the side by a fifth of its length, or more when the hip comes over: the hand clears the thigh.
+		var clear: float = (skeleton.get_bone_global_pose(_b["thigh" + s]).origin.x - shoulder.x) * side + ASIDE
+		var out := maxf(side * sway + 0.2, (clear - 0.05 * _len.fore) / _len.arm)
+		_aim(_b["upperarm" + s], shoulder, shoulder + Vector3(side * out, -1.0, -0.06 + 0.01 * breath))
 		var elbow := skeleton.get_bone_global_pose(_b["lowerarm" + s]).origin
 		_aim(_b["lowerarm" + s], elbow, elbow + Vector3(side * 0.05 + sway, -1.0, (0.34 if s == "_l" else 0.22) + 0.015 * breath))
 		var wrist := skeleton.get_bone_global_pose(_b["hand" + s]).origin
 		_aim_hand(_b["hand" + s], wrist, Vector3(side * -0.02 + sway, -1.0, 0.2))
-	# Fingers curl a little, as hands at rest do.
-	var axes: Dictionary = skeleton.get_meta("curl_axis", {})      # a mod's person has its own
-	for i in _fingers.size():
-		var b := _fingers[i]
-		var rest_rot := skeleton.get_bone_rest(b).basis.get_rotation_quaternion()
-		skeleton.set_bone_pose_rotation(b, rest_rot * Quaternion(axes.get(skeleton.get_bone_name(b), Vector3.BACK * _finger_sign[i]), [0.4, 0.5, 0.35][i % 3]))
+	for b: int in _fingers:
+		skeleton.set_bone_pose_rotation(b, _fingers[b])
+
+
+## Work out a hand at rest. Every joint is aimed, not turned by a fixed amount about an axis of its
+## bone: the bones' own axes differ from finger to finger and hand to hand, and the modelled hand
+## is spread flat, some joints a little backwards.
+func _relax_hand(s: String) -> void:
+	var at := func(n: String) -> Vector3: return skeleton.get_bone_global_rest(skeleton.find_bone(n + s)).origin
+	for n in ["hand", "index_01", "middle_01", "pinky_01"]:
+		if skeleton.find_bone(n + s) < 0:
+			return
+	var along: Vector3 = (at.call("middle_01") - at.call("hand")).normalized()
+	var across: Vector3 = at.call("index_01") - at.call("pinky_01")      # to the thumb's side
+	across = (across - along * across.dot(along)).normalized()
+	var palm := along.cross(across) if s == "_l" else across.cross(along)
+	for f: String in HAND:
+		var lean := deg_to_rad(HAND[f][3])
+		var straight := along * cos(lean) + across * sin(lean)
+		var bend := 0.0
+		var parent := Basis.IDENTITY          # how far the joint before has turned from its rest
+		for j in 3:
+			var b := skeleton.find_bone("%s_%02d%s" % [f, j + 1, s])
+			if b < 0:
+				break
+			bend += deg_to_rad(HAND[f][j])
+			parent = _point(b, _finger_way(b, f, j, s), (straight * cos(bend) + palm * sin(bend)).normalized(), parent)
+	var thumb := Basis.IDENTITY
+	for j in 3:
+		var b := skeleton.find_bone("thumb_%02d%s" % [j + 1, s])
+		if b < 0:
+			break
+		thumb = _point(b, _finger_way(b, "thumb", j, s), (Basis(along, across, palm) * THUMB[j]).normalized(), thumb)
+
+
+## Which way a finger's joint points at rest: to the next, or on past the last as its bone does.
+func _finger_way(b: int, f: String, j: int, s: String) -> Vector3:
+	var rest := skeleton.get_bone_global_rest(b)
+	var next := skeleton.find_bone("%s_%02d%s" % [f, j + 2, s]) if j < 2 else -1
+	if next >= 0:
+		return (skeleton.get_bone_global_rest(next).origin - rest.origin).normalized()
+	var before := skeleton.get_bone_global_rest(skeleton.get_bone_parent(b))
+	var way := (rest.origin - before.origin).normalized()
+	var on := (rest.basis.orthonormalized() * (before.basis.orthonormalized().inverse() * way)).normalized()
+	return on if on.dot(way) > 0.7 else way       # a mod's bones may each have axes of their own
+
+
+## Remember bone `b` turned so that what points `from` at rest points `to`; `parent` is how its
+## parent has turned. Gives how this one has.
+func _point(b: int, from: Vector3, to: Vector3, parent: Basis) -> Basis:
+	var turn := Basis(Quaternion(parent * from, to)) * parent
+	var up := skeleton.get_bone_global_rest(skeleton.get_bone_parent(b)).basis.orthonormalized()
+	_fingers[b] = ((parent * up).inverse() * (turn * skeleton.get_bone_global_rest(b).basis.orthonormalized())).get_rotation_quaternion()
+	return turn
 
 
 ## Turn a bone by `by` (in skeleton space) about where it is.
