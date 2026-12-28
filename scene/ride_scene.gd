@@ -20,7 +20,10 @@ var look_mode := "16bit"         ## "16bit" (pixel look), "off" (native) or "rea
 var quality_override := ""       ## tooling: force a realistic-look quality tier (low | medium | high)
 var look_override := ""          ## tooling: force a look regardless of settings (must be set before _ready)
 var real: RealLook               ## the realistic look's sky and lighting, only in look "real"
-var fpv := false                 ## first-person camera (the realistic look)
+var fpv := false                 ## first-person camera (the realistic look, unless another view is picked)
+var view := "first"              ## the realistic look's camera (App.RIDE_VIEWS); set with set_view
+const LAMP_AT := Vector3(0.0, -0.45, -0.3)     ## the bars, below and ahead of the eyes
+const LOOK_BACK_CHUNKS := 12     ## ground kept behind the rider while the camera looks that way
 var _lamp: SpotLight3D           ## first person: the bar light, carried by the camera
 var camera_yaw := 0.0            ## tooling: turn the first-person head (radians, + = left)
 var far_range: FarRange          ## the realistic look's horizon mountains
@@ -230,6 +233,7 @@ func _ready() -> void:
 	_world.add_child(rider)
 	if fpv:
 		rider.visible = false     # first person: the rider is the camera
+		OtherRiders.light_bike(rider)   # for the other views
 		backdrop.visible = false  # the real sky, the terrain and FarRange make the horizon
 	if fpv and not map_mode:          # a map ride's horizon is its real hills
 		far_range = FarRange.new()
@@ -244,6 +248,7 @@ func _ready() -> void:
 	dust.position = Vector3(0.0, 0.04, -0.62)   # just behind the rear contact patch
 	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)))
 	rider.add_child(dust)
+	dust.visible = real == null      # made for the pixel looks: a pale blob in the realistic light
 	if bool(_preset.get("zombies", false)):
 		horde = Horde.new()
 		horde.rider = rider
@@ -282,7 +287,7 @@ func _ready() -> void:
 		snow.soften()
 	if fpv:
 		_lamp = SpotLight3D.new()
-		_lamp.position = Vector3(0.0, -0.45, -0.3)     # the bars, below and ahead of the eyes
+		_lamp.position = LAMP_AT
 		_lamp.rotation_degrees = Vector3(-8.0, 0.0, 0.0)
 		_lamp.spot_range = 45.0
 		_lamp.spot_angle = 26.0
@@ -385,6 +390,22 @@ func _rain_target() -> float:
 	var window := int(Time.get_unix_time_from_system() / 480.0)
 	var roll := float(hash(window * 7919) % 1000) / 1000.0
 	return (0.6 + 0.4 * float(hash(window) % 100) / 100.0) if roll < chance else 0.0
+
+
+## The realistic look's camera: "first" (the rider's eyes), "second" (in front, looking
+## back at the rider) or "third" (behind them). The other looks have one view.
+func set_view(id: String) -> void:
+	if real == null:
+		return
+	view = id
+	fpv = id == "first"
+	rider.visible = not fpv
+	camera.cut()
+	terrain.look_back(LOOK_BACK_CHUNKS if id == "second" else TerrainStreamer.BEHIND)
+	# The bar light stays on the bars, whoever is looking.
+	_lamp.reparent(camera if fpv else rider, false)
+	_lamp.position = LAMP_AT if fpv else Vector3(0.0, 1.03, 0.6)
+	_lamp.rotation_degrees = Vector3(-8.0, 0.0 if fpv else 180.0, 0.0)
 
 
 func set_time_mode(mode: String) -> void:
@@ -625,6 +646,8 @@ func _process(raw_delta: float) -> void:
 		else:
 			camera.global_position = rider.global_position + Vector3(2.4, 1.3, -2.6)
 			camera.look_at(rider.global_position + Vector3(0.0, 0.9, 0.0), Vector3.UP)
+	elif real and not fpv:
+		camera.update_chase(rider.global_position, trail.heading_at(distance), view == "second", raw_delta)
 	elif fpv:
 		var flat := trail.heading_at(distance)
 		flat = Vector3(flat.x, 0.0, flat.z).normalized()

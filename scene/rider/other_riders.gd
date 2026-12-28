@@ -174,7 +174,8 @@ func _place_tag(s: Dictionary, r: Rider, gap: float) -> void:
 	var tag: Control = s.tag
 	var cam := _scene.camera
 	var at := r.global_position + Vector3.UP * HEAD
-	if cam.is_position_behind(at) or gap < 1.5 or gap > TAG_END:
+	# (Second person looks back: there the names wanted are those behind us.)
+	if cam.is_position_behind(at) or (absf(gap) if _scene.view == "second" else gap) < 1.5 or gap > TAG_END:
 		tag.visible = false
 		return
 	tag.reset_size()

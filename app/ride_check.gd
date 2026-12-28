@@ -93,6 +93,7 @@ static func _button(under: Node, text: String) -> Button:
 func _run() -> void:
 	App.dry_run = true             # nothing recorded, uploaded or saved (App.save_settings)
 	App.look_mode = "real"
+	App.ride_view = "first"
 	App.ride_route_path = "course"
 	get_tree().change_scene_to_file("res://ui/screens/home_screen.tscn")
 	await _frames(30)
@@ -168,6 +169,12 @@ func _run() -> void:
 		return
 	await _key(KEY_H)
 	await _key(KEY_H)
+	for id: String in ["second", "third", "first"]:
+		await _key(KEY_V)
+		await _frames(20)
+		if rs._scene.view != id or rs._scene.rider.visible != (id != "first"):
+			_fail("V did not change to %s person" % id)
+			return
 	await _frames(10)
 	var end := _button(rs, "End")
 	if end:

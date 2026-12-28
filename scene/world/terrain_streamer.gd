@@ -71,6 +71,8 @@ var _tree_scale := ScenePreset.DEFAULT_TREE_SCALE
 var _density_mult := 1.0            # preset factor: open desert scatters far fewer "trees"
 var _shrub_mesh: ArrayMesh
 var _material: Material
+var behind_chunks := BEHIND         ## more in second person, which looks back down the trail
+var _center := 0                    ## the chunk the rider is in
 var ahead_chunks := AHEAD           ## more in first person, which sees further down the trail
 var real_ground := false            ## the realistic look: real_ground shader and procedural flora
 var flora: RealFlora                ## the realistic look's plants and rocks (replaces the props)
@@ -750,8 +752,15 @@ func rebuild() -> void:
 	_pending.clear()
 
 
+## Keep `chunks` of ground behind the rider, for a camera that sees it.
+func look_back(chunks: int) -> void:
+	behind_chunks = chunks
+	_pending.clear()                  # update_around lists again what is wanted
+
+
 func update_around(z: float) -> void:
 	var center := int(floor(z / CHUNK_LEN))
+	_center = center
 	# Ground under and just ahead of the rider must exist this frame, even if
 	# the worker is behind (fast-forward, first frame): build those in place.
 	for i in [center, center + 1]:
@@ -761,11 +770,11 @@ func update_around(z: float) -> void:
 			if coast:
 				trail.sea_at((i + 2) * CHUNK_LEN + 4.0)
 			_finish_chunk(_build_chunk_arrays(i, trail.snapshot()))
-	for i in range(center - BEHIND, center + ahead_chunks + 1):
+	for i in range(center - behind_chunks, center + ahead_chunks + 1):
 		if not _chunks.has(i) and not _pending.has(i):
 			_pending.append(i)
 	for key in _chunks.keys():
-		if key < center - BEHIND or key > center + ahead_chunks:
+		if key < center - behind_chunks or key > center + ahead_chunks:
 			_chunks[key].queue_free()
 			_chunks.erase(key)
 	_pump()
@@ -782,7 +791,7 @@ func _pump() -> void:
 		_finish_chunk(result)
 	if _pending.is_empty():
 		return
-	_pending.sort()
+	_pending.sort_custom(func(a: int, b: int) -> bool: return absi(a - _center) < absi(b - _center))
 	var index: int = _pending.pop_front()
 	# Extend the real trail past this chunk on the main thread, then give the
 	# worker a private snapshot so no array is shared across threads.

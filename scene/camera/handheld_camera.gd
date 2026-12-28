@@ -96,3 +96,36 @@ func update_fpv(eye: Vector3, forward: Vector3, delta: float) -> void:
 	if fpv_yaw != 0.0:
 		global_rotate(Vector3.UP, fpv_yaw)
 
+
+const CHASE_BACK := 4.4      ## metres behind the rider in third person,
+const CHASE_UP := 2.1        ## and above the ground there
+const FACE_AHEAD := 4.0      ## metres in front in second person
+const FACE_UP := 1.6
+
+## Third person (the realistic look): just behind the rider, seeing the trail over
+## their shoulder. `front`: second person, from in front and looking back at them.
+## Like first person it eases round bends and never rolls.
+func update_chase(rider_pos: Vector3, heading: Vector3, front: bool, delta: float) -> void:
+	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
+	if not _initialized:
+		_smooth_pos = flat
+		_initialized = true
+	_smooth_pos = _smooth_pos.lerp(flat, 1.0 - exp(-delta / 0.3)).normalized()
+	var spot := chase_spot(rider_pos, _smooth_pos, front)
+	var at: Vector3 = spot[0]
+	at.y = maxf(at.y, _ground(at, rider_pos.y) + CLEARANCE)
+	global_position = at
+	look_at(spot[1], Vector3.UP)
+
+
+## Where that camera stands and what it looks at, for a rider heading `flat`.
+static func chase_spot(rider_pos: Vector3, flat: Vector3, front: bool) -> Array[Vector3]:
+	if front:
+		return [rider_pos + flat * FACE_AHEAD + Vector3.UP * FACE_UP, rider_pos + Vector3.UP * 1.05]
+	return [rider_pos - flat * CHASE_BACK + Vector3.UP * CHASE_UP, rider_pos + Vector3.UP * 1.25 + flat * 2.0]
+
+
+## The view changes: start afresh instead of easing over from the old one.
+func cut() -> void:
+	_initialized = false
+
