@@ -96,6 +96,12 @@ static func load_prop(path: String, snow := true) -> Mesh:
 	if not xform.is_equal_approx(Transform3D.IDENTITY):
 		var st := SurfaceTool.new()
 		var out := ArrayMesh.new()
+		# A node that is turned or stretched unevenly turns its normals too. (None of
+		# the kit's 28 models gets here at all: their mesh nodes sit untransformed, so
+		# they keep the mesh as imported, with its far-off versions and shadow mesh.)
+		var b := xform.basis
+		var turned := not b.orthonormalized().is_equal_approx(Basis.IDENTITY) \
+				or absf(b.x.length() - b.y.length()) > 1e-4 or absf(b.x.length() - b.z.length()) > 1e-4
 		for i in mesh.get_surface_count():
 			st.clear()
 			st.create_from(mesh, i)
@@ -104,6 +110,20 @@ static func load_prop(path: String, snow := true) -> Mesh:
 			for v in verts.size():
 				verts[v] = xform * verts[v]
 			arrays[Mesh.ARRAY_VERTEX] = verts
+			if turned and arrays[Mesh.ARRAY_NORMAL] != null:
+				var nb := b.inverse().transposed()
+				var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+				for v in norms.size():
+					norms[v] = (nb * norms[v]).normalized()
+				arrays[Mesh.ARRAY_NORMAL] = norms
+				if arrays[Mesh.ARRAY_TANGENT] != null:
+					var tans: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+					for v in range(0, tans.size() - 3, 4):
+						var tv := (b * Vector3(tans[v], tans[v + 1], tans[v + 2])).normalized()
+						tans[v] = tv.x
+						tans[v + 1] = tv.y
+						tans[v + 2] = tv.z
+					arrays[Mesh.ARRAY_TANGENT] = tans
 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			out.surface_set_material(i, mesh.surface_get_material(i))
 		return out
@@ -209,24 +229,6 @@ static func pine() -> ArrayMesh:
 		# dark foliage above it. The tip of the tree is white too.
 		var is_tip := i == tiers.size() - 1
 		cone(st, base_y, r, top_y, 0.0, 7, Palette.PINE_SNOW, Palette.PINE_SNOW if is_tip else col, 0.28)
-	return finish(st)
-
-
-## A bare shrub with red berries, like the ones beside the trail in the reference.
-static func shrub() -> ArrayMesh:
-	var st := begin()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	cone(st, 0.0, 0.08, 0.8, 0.05, 5, Palette.BRANCH)
-	for i in 7:
-		var a := rng.randf_range(0.0, TAU)
-		var tilt := rng.randf_range(0.5, 1.1)
-		var base := Vector3(0, 0.5 + rng.randf_range(0.0, 0.3), 0)
-		var tip := base + Vector3(cos(a) * tilt, rng.randf_range(0.3, 0.7), sin(a) * tilt)
-		var side := Vector3(-sin(a), 0, cos(a)) * 0.035
-		quad(st, base - side, tip - side, tip + side, base + side, Palette.BRANCH)
-		quad(st, base + side, tip + side, tip - side, base - side, Palette.BRANCH)
-		box(st, tip, Vector3(0.14, 0.14, 0.14), Palette.BERRY if i % 2 == 0 else Palette.PINE_SNOW)
 	return finish(st)
 
 

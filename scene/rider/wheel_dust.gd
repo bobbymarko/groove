@@ -4,17 +4,16 @@ extends CPUParticles3D
 ## the rear contact patch; emits while the bike is rolling, harder when fast.
 
 var _snow := false
+var _damp_was := -1.0          ## what the puffs were last told: only said again when it changes
+var _k_was := -1.0
 
 
 func _init() -> void:
 	emitting = false
-	amount = 48
 	lifetime = 1.1
 	local_coords = false                      # puffs stay where they were kicked up
 	emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	emission_sphere_radius = 0.06
 	direction = Vector3(0.0, 0.7, -1.0)       # up and back
-	spread = 28.0
 	gravity = Vector3(0.0, 0.25, 0.0)         # drifts up a little as it thins
 	initial_velocity_min = 0.6
 	initial_velocity_max = 1.4
@@ -51,6 +50,7 @@ func set_ground(snow: bool, dark := false) -> void:
 	g.set_color(1, Color(c.r, c.g, c.b, 0.0 if not snow else 0.6))
 	color_ramp = g
 	_snow = snow
+	_k_was = -1.0              # (snow and dirt are thrown at different speeds)
 	var grow := Curve.new()
 	if snow:
 		amount = 44
@@ -86,8 +86,13 @@ func update(speed_mps: float, wet := 0.0) -> void:
 	var rolling := speed_mps > 1.5 and damp > 0.05
 	if emitting != rolling:
 		emitting = rolling
-	color = Color(1.0, 1.0, 1.0, damp)   # fewer visible puffs as the ground gets wet
+	if damp != _damp_was:
+		_damp_was = damp
+		color = Color(1.0, 1.0, 1.0, damp)   # fewer visible puffs as the ground gets wet
 	var k := clampf(speed_mps / 8.0, 0.3, 1.6)
+	if k == _k_was:
+		return
+	_k_was = k
 	if _snow:
 		initial_velocity_min = 1.6 * k
 		initial_velocity_max = 3.0 * k

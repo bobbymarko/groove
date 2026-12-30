@@ -38,11 +38,9 @@ func segment_end(index: int) -> float:
 func segment_index_at(t: float) -> int:
 	if t < 0.0 or t >= _total or segments.is_empty():
 		return -1
-	# Segments are few (tens); a linear scan is fine and avoids edge cases.
-	for i in range(segments.size() - 1, -1, -1):
-		if t >= _starts[i]:
-			return i
-	return 0
+	# The last segment that starts at or before t. Asked every frame of a ride,
+	# and an imported workout can run to thousands of steps: halve, do not walk.
+	return maxi(_starts.bsearch(t, false) - 1, 0)
 
 
 ## Target as a fraction of FTP at time t. 0 when the segment has no target.

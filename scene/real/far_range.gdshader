@@ -53,6 +53,9 @@ vec4 woods(vec2 p, float steep, float hh, float n) {
 	float k = smoothstep(cut - 0.06, cut + 0.06, st);
 	k *= 1.0 - smoothstep(tree_line - 120.0, tree_line + 60.0, hh + (n - 0.5) * 200.0);
 	k *= 1.0 - smoothstep(0.3, 0.55, steep);
+	if (k <= 0.0) {
+		return vec4(0.0);
+	}
 	float kind = spread(vnoise(p * 0.0012 + 11.0) * 0.7 + vnoise(p * 0.008 + 5.0) * 0.3);
 	float pick = spread(vnoise(p * 0.011 + 2.0) * 0.6 + vnoise(p * 0.05 + 4.0) * 0.4);
 	// So far off the crowns' colours run together.

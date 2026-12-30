@@ -7,7 +7,7 @@ extends TestCase
 ## runs during shutdown. The callback has to be the `append` of an Array that the
 ## node reads on a later frame (see RealLook._meter_inbox).
 
-const DIRS := ["res://app", "res://core", "res://scene", "res://ui", "res://camp"]
+const DIRS := ["res://app", "res://core", "res://scene", "res://ui", "res://camp", "res://devices", "res://connectors"]
 const BAD := """func _expose() -> void:
 	_busy = rd.texture_get_data_async(tex, 0, _on_meter) == OK
 	rd.buffer_get_data_async(buf, self._on_data)

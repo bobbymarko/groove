@@ -23,6 +23,7 @@ var _forage := Forage.new()
 var _finds: Array[Dictionary] = []
 var _next_spawn := 0
 var _live: Array[Dictionary] = []       # spawned, unresolved finds
+var _spent: Array[Node3D] = []          # bushes, patches and hives we are done with: freed once well behind
 var _critter: Dictionary = {}           # the running critter, if any
 var _power := 0.0
 var _cadence := 0
@@ -126,6 +127,14 @@ func _bind_trainer(t: Trainer) -> void:
 				_trainer.disconnect(sig[0], sig[1])
 	_trainer = t
 	if t == null:
+		# Taken away (a dropout says zero itself, through power_changed; a trainer
+		# forgotten or swapped is freed before it can): its last reading must not
+		# go on foraging and into the ride file.
+		_recorder.on_power(0)
+		_recorder.on_cadence(0)
+		_recorder.on_speed(0.0)
+		_on_power(0)
+		_on_cadence(0)
 		return
 	t.power_changed.connect(_on_power)
 	t.cadence_changed.connect(_on_cadence)
@@ -135,11 +144,20 @@ func _bind_trainer(t: Trainer) -> void:
 
 
 func _bind_heart_rate(h: HeartRateSensor) -> void:
+	# (the sensor before this one must stop writing the heart rate, as with the trainer)
+	if _hr_sensor and is_instance_valid(_hr_sensor) and _hr_sensor.heart_rate_changed.is_connected(_on_bpm):
+		_hr_sensor.heart_rate_changed.disconnect(_on_bpm)
 	_hr_sensor = h
 	if h == null:
+		_recorder.on_heart_rate(0)   # (and no heart rate, not the last one for the rest of the ride)
+		_bpm = 0
 		return
-	h.heart_rate_changed.connect(func(b: int) -> void: _bpm = b)
+	h.heart_rate_changed.connect(_on_bpm)
 	_recorder.attach_heart_rate(h)
+
+
+func _on_bpm(b: int) -> void:
+	_bpm = b
 
 
 func _on_power(w: int) -> void:
@@ -181,7 +199,8 @@ func _on_state(st: int) -> void:
 
 func _on_tick(snap: Dictionary) -> void:
 	var sec := int(floor(float(snap.elapsed)))
-	if sec != _last_second:
+	# (the tick that ends the workout is its end, not one more second foraged: as the recorder counts)
+	if sec != _last_second and float(snap.get("remaining", 1.0)) > 0.0:
 		_last_second = sec
 		var seg := _runner.current_segment()
 		var max_effort := seg != null and seg.kind == WorkoutSegment.Kind.MAX_EFFORT
@@ -207,6 +226,7 @@ func _process(dt: float) -> void:
 	_world.update(x, _cam.position.x)
 	_spawn_ahead(x)
 	_pass_finds(x)
+	_clear_behind(x)
 	_move_critter(x, dt)
 	_last_x = x
 	var seg := _runner.current_segment()
@@ -283,6 +303,7 @@ func _pass_finds(x: float) -> void:
 		var node: Node3D = f.get("node")
 		if node == null:
 			continue
+		_spent.append(node)
 		if jumped:
 			CampLook.paint(node, {"berry": CampLook.ROLES.leaf_dark, "petal": Color("6b6b5a"), "petal2": Color("6b6b5a")})
 			continue
@@ -291,6 +312,14 @@ func _pass_finds(x: float) -> void:
 			_fly_from(node, kind)
 		else:
 			_shake(node)
+
+
+## What we have passed stays in sight for a while, then goes: an hour's ride plants some 1,500 of them.
+func _clear_behind(x: float) -> void:
+	while not _spent.is_empty() and (not is_instance_valid(_spent[0]) or _spent[0].position.x < x - 50.0):
+		if is_instance_valid(_spent[0]):
+			_spent[0].queue_free()
+		_spent.pop_front()
 
 
 ## Berries or petals arc from the bush into the rider's basket.
@@ -373,9 +402,11 @@ func _resolve_segment_finds(seg_index: int) -> void:
 		elif kind == PowerTrail.HONEY:
 			_live.erase(f)
 			var honey := 0 if skipped else _forage.honey_earned()
+			var hive: Node3D = f.get("node")
+			if hive:
+				_spent.append(hive)
 			if honey > 0:
 				_forage.add("honey", honey, _runner.bias)
-				var hive: Node3D = f.get("node")
 				if hive:
 					_fly_from(hive, PowerTrail.FLOWER)
 
@@ -463,7 +494,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			if _runner.state in [WorkoutRunner.State.RUNNING, WorkoutRunner.State.PAUSED]:
 				_runner.end_early()
 		KEY_F:
-			if _sim:
+			if _sim and (OS.is_debug_build() or App.dry_run):   # fast-forward is for development, as on the ride screen
 				_runner.time_scale = 1.0 if _runner.time_scale > 1.0 else 20.0
 		KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
 			if _sim:

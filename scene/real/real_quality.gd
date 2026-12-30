@@ -27,6 +27,7 @@ const TIERS := ["low", "medium", "high"]
 ##  shadow_splits  sun shadow cascades (Godot has 2 or 4); shadow_dist their reach in metres; shadow_atlas map size
 ##  split_1/2/3    cascade boundaries as shares of shadow_dist
 ##  ssao, vfog, ssr  ambient occlusion, volumetric fog, wet-ground reflections
+##  sss            light under the skin (riders): two more full-screen passes whenever skin is in view
 ##  cloud_steps    raymarch steps per cloud ray
 const TABLE := {
 	"low": {
@@ -36,7 +37,7 @@ const TABLE := {
 		"under_density": 0.4, "under_reach": 0.7,
 		"shadow_splits": 2, "shadow_dist": 70.0, "shadow_atlas": 2048,
 		"split_1": 0.2, "split_2": 0.5, "split_3": 0.8,
-		"ssao": false, "vfog": false, "ssr": false, "cloud_steps": 32,
+		"ssao": false, "vfog": false, "ssr": false, "sss": false, "cloud_steps": 32,
 	},
 	"medium": {
 		"scale_max": 0.59, "scale_max_pc": 1.0, "range_mult": 0.85, "forest_density": 0.67, "forest_reach": 0.85,
@@ -45,7 +46,7 @@ const TABLE := {
 		"under_density": 0.7, "under_reach": 0.85,
 		"shadow_splits": 4, "shadow_dist": 110.0, "shadow_atlas": 4096,
 		"split_1": 0.07, "split_2": 0.2, "split_3": 0.5,
-		"ssao": true, "vfog": true, "ssr": true, "cloud_steps": 48,
+		"ssao": true, "vfog": true, "ssr": true, "sss": true, "cloud_steps": 48,
 	},
 	"high": {
 		"scale_max": 0.77, "scale_max_pc": 1.0, "range_mult": 1.0, "forest_density": 1.0, "forest_reach": 1.0,
@@ -54,12 +55,13 @@ const TABLE := {
 		"under_density": 1.0, "under_reach": 1.0,
 		"shadow_splits": 4, "shadow_dist": 120.0, "shadow_atlas": 4096,
 		"split_1": 0.07, "split_2": 0.21, "split_3": 0.525,
-		"ssao": true, "vfog": true, "ssr": true, "cloud_steps": 64,
+		"ssao": true, "vfog": true, "ssr": true, "sss": true, "cloud_steps": 64,
 	},
 }
 
 ## The tier the ride being built uses (RideScene sets it before the world is made).
 static var tier := "high"
+static var _mac := -1              ## 1 on macOS, 0 elsewhere (asked once: the governor reads it every frame)
 
 # --- the automatic render scale ---------------------------------------------------
 ## The only trustworthy signal on this renderer is the frame time itself (the
@@ -99,7 +101,13 @@ static func value_for(id: String, key: String) -> Variant:
 
 ## The render scale ceiling for this tier on this platform (see scale_max / scale_max_pc).
 static func scale_max() -> float:
-	return float(get_value("scale_max" if OS.get_name() == "macOS" else "scale_max_pc"))
+	return float(get_value("scale_max" if on_mac() else "scale_max_pc"))
+
+
+static func on_mac() -> bool:
+	if _mac < 0:
+		_mac = int(OS.get_name() == "macOS")
+	return _mac == 1
 
 
 ## Where a ride's render scale starts before the governor has measured anything:

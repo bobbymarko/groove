@@ -27,7 +27,12 @@ void vertex() {
 	if (lod_gone(plant_d, gone)) {
 		VERTEX = vec3(0.0);
 	} else {
-		VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * sway * sway_at(plant_d);
+		// (past sway_end nothing sways: its dozen sines are left out)
+		float sway_k = sway * sway_at(plant_d);
+		if (sway_k != 0.0) {
+			// (sway_size: a bigger plant must not sway by its size twice over)
+			VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * (sway_k * sway_size(MODEL_MATRIX));
+		}
 	}
 	ao = COLOR.a;
 	tint = INSTANCE_CUSTOM.a > 0.0 ? INSTANCE_CUSTOM.rgb : vec3(1.0);
@@ -51,9 +56,12 @@ void fragment() {
 	}
 	vec3 alb = COLOR.rgb * tint * (fringe > 0.0 ? mix(0.75, 1.1, abs(UV.x)) : 1.0);
 	// Snow lies in clumps on the upper faces of the outer branches.
-	float clumps = smoothstep(0.35, 0.7, vnoise(wp.xz * 2.3 + wp.y * 1.7));
-	float s = snow * smoothstep(0.55, 0.9, wn.y) * smoothstep(0.35, 0.75, ao) * clumps;
-	alb = mix(alb, vec3(0.88, 0.9, 0.95), s);
+	float s = 0.0;
+	if (snow > 0.0) {       // (the desert's ocotillo never sees any)
+		float clumps = smoothstep(0.35, 0.7, vnoise(wp.xz * 2.3 + wp.y * 1.7));
+		s = snow * smoothstep(0.55, 0.9, wn.y) * smoothstep(0.35, 0.75, ao) * clumps;
+		alb = mix(alb, vec3(0.88, 0.9, 0.95), s);
+	}
 	ALBEDO = alb * mix(0.3, 1.0, ao);
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.5;

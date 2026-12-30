@@ -77,11 +77,24 @@ float hash21(vec2 p) {
 	return fract(p.x * p.y);
 }
 
+// A hash for whole-number cells, in integers. hash21's fract(p * 456.21) has no
+// fraction left once a cell number passes about 18,000, and noise in world
+// space counts its cells from the start of the ride: a few hundred metres on,
+// fur, snow, moss and foam drew out into stripes along the trail.
+float hash_cell(vec2 i) {
+	uvec2 q = uvec2(ivec2(i)) * uvec2(1597334677u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334677u;
+	n ^= n >> 16u;
+	n *= 2246822519u;
+	n ^= n >> 13u;
+	return float(n & 0xffffffu) / 16777216.0;
+}
+
 float vnoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+	return mix(mix(hash_cell(i), hash_cell(i + vec2(1.0, 0.0)), u.x), mix(hash_cell(i + vec2(0.0, 1.0)), hash_cell(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
 // Wind on a plant, as an offset for a vertex h metres above the root.
@@ -108,5 +121,15 @@ vec3 wind_offset(mat3 world_to_local, vec3 origin, float h, float flutter, float
 	off += live * 0.016 * vec3(WIND_DIR.x * bob, 0.7 * sin(t * 3.3 + h * 2.3 + ph * 3.0), WIND_DIR.y * bob);
 	off += live * 0.005 * vec3(sin(t * 9.0 + h * 7.0 + ph * 11.0), sin(t * 11.0 + h * 5.0 + ph * 7.0), cos(t * 8.0 + h * 6.0 + ph * 9.0));
 	return world_to_local * off;
+}
+
+// What wind_offset's push is multiplied by for a plant drawn at some size.
+// transpose(MODEL_NORMAL_MATRIX) carries the plant's size once where turning the
+// push into its own space wants it taken out: a plant half as big again swayed
+// 2.25 times as far. A taller plant does sway further, as its height to the
+// 1.25 (wind_offset's own rule), and this leaves just that. One rule for
+// leaves, bark and the old foliage, or leaves part from their branches.
+float sway_size(mat4 model) {
+	return pow(dot(model[0].xyz, model[0].xyz), -0.375);
 }
 

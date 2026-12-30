@@ -56,6 +56,16 @@ func test_mrc_segments() -> void:
 	assert_near(float(w.text_events[1].time), 300.0)
 
 
+## 65 % of 250 W is 162.5 W, shown as 163. Kept in a Vector2 (half-size
+## numbers) it was 0.64999998, and came out as 162.
+func test_targets_keep_their_full_precision() -> void:
+	var w := ErgParser.parse("[COURSE DATA]\n0.00\t65\n5.00\t65\n[END COURSE DATA]\n", "mrc", 250)
+	assert_true(w != null, ErgParser.last_error)
+	assert_true(w.segments[0].power_low == 0.65, "exactly what the file says, not %.10f" % w.segments[0].power_low)
+	assert_eq(int(round(w.segments[0].power_low * 250.0)), 163)
+	assert_eq(w.segments[0].kind, WorkoutSegment.Kind.STEADY)
+
+
 func test_erg_uses_file_ftp() -> void:
 	var w := ErgParser.parse(ERG, "erg", 999)
 	assert_true(w != null, ErgParser.last_error)
@@ -75,3 +85,16 @@ func test_erg_without_ftp_uses_rider_ftp() -> void:
 
 func test_garbage() -> void:
 	assert_true(ErgParser.parse("hello", "mrc", 200) == null)
+
+
+## Split on spaces, the message is every word between the time and a closing duration.
+func test_text_split_on_spaces_keeps_the_whole_message() -> void:
+	var lines := ["[COURSE HEADER]", "MINUTES PERCENT", "[END COURSE HEADER]", "[COURSE DATA]", "0 50", "5 50", "[END COURSE DATA]",
+		"[COURSE TEXT]", "0 Spin easy 10", "60 Hold it there", "120 Go 5", "[END COURSE TEXT]"]
+	var w := ErgParser.parse("\n".join(lines), "mrc", 200)
+	assert_true(w != null, ErgParser.last_error)
+	assert_eq(w.text_events[0].message, "Spin easy")
+	assert_eq(w.text_events[1].message, "Hold it there")
+	assert_eq(w.text_events[2].message, "Go")
+	var tabbed := ErgParser.parse(MRC, "mrc", 200)
+	assert_eq(tabbed.text_events[0].message, "Spin easy")

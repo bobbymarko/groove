@@ -28,10 +28,15 @@ var _still: ShaderMaterial
 var alpine := false               ## a snow-capped showcase: green, wood and snow come from its picture
 var _barren: RealFlora            ## and what lies on its stony ground
 var grid: CoverGrid               ## null: plants by the route's biomes alone
-var _bridges: Dictionary = {}     ## index in rt.bridges -> MeshInstance3D
-var _tiles: Dictionary = {}       ## Vector2i -> {node, lod, flora}
+var _bridges: Dictionary = {}     ## index in rt.bridges -> MeshInstance3D (null while a worker builds it)
+var _bridge_wait: Array[int] = [] ## bridges waiting for a free worker
+var _tiles: Dictionary = {}       ## Vector2i -> {node, lod, flora; plants, shade while a finer build may follow}
 var _queue: Array = []            ## nearest at the end
+var _lacking: Array[Vector2i] = []   ## tiles wanted at the last scan that were not up yet (a showcase's still mesh shows through there)
+var _awaited := {}                ## tiles on their way too coarse or bare: when one lands, look again
+var _round := 0                   ## raised by rebuild(): a tile begun before it is not put up
 var _scan_at := Vector2(INF, INF)
+var _applied_frame := -1          ## the frame a finished job was last put up in
 var _jobs: Array[Thread] = []
 var _building := {}           ## tiles on their way: key -> Vector2(lod, plants)
 const JOBS := 3               ## tiles built side by side
@@ -132,24 +137,24 @@ func _between_legs(h: float, x: float, z: float) -> float:
 ## For Wildlife (see TerrainStreamer.cover_at): from the cover grid where the
 ## map has the land, else from the route's biome as the plants are scattered.
 func cover_at(x: float, z: float) -> Dictionary:
-	var n := rt.nearest(x, z, 120.0)
+	var n := rt.nearest_wide(x, z, 120.0)
 	var sg: Dictionary = biome_map.owner(x, n.x if n.z > 0.0 else _rider_s)
 	var id: String = sg.id
 	var b: Dictionary = RealFlora.BIOMES.get(id, {})
 	var wood := _map_wood(x, z, sg)
 	var near := 0.0
-	var water := 0.0
+	var wet_near := 0.0
 	for a in 6:
 		var o := Vector2.from_angle(a * TAU / 6.0 + 0.4) * 30.0
 		near = maxf(near, _map_wood(x + o.x, z + o.y, sg))
 		if grid != null:
-			water = maxf(water, grid.water_at(x + o.x, z + o.y))
+			wet_near = maxf(wet_near, grid.water_at(x + o.x, z + o.y))
 	var here_wet := grid.water_at(x, z) if grid != null else 0.0
-	water = maxf(water, here_wet)
+	wet_near = maxf(wet_near, here_wet)
 	var k := grid.kind_at(x, z) if grid != null else CoverGrid.NONE
 	var snow := 1.0 if (str(b.get("ground", "")) == "snow" or k == CoverGrid.SNOW) else 0.0
 	return {"wood": wood, "edge": near * (1.0 - wood), "open": (1.0 - wood) * (0.4 if k == CoverGrid.BARREN else 1.0),
-		"water": clampf(water * 1.5, 0.0, 1.0), "wet": here_wet > 0.2, "snow": snow, "biome": id}
+		"water": clampf(wet_near * 1.5, 0.0, 1.0), "wet": here_wet > 0.2, "snow": snow, "biome": id}
 
 
 func water_spot(x: float, z: float, reach: float) -> Vector4:
@@ -221,6 +226,8 @@ func surface(x: float, z: float, t: Trail = null) -> float:
 ## Ground under and beside water: a lake or river bed 1.2 m down, its shore
 ## held just above the water so the two never shimmer through each other.
 func _wet(h: float, x: float, z: float) -> float:
+	if not grid.has_water():
+		return h                       # (a dry route: no level anywhere, so nothing below would change h)
 	var w := grid.water_at(x, z)
 	if w <= 0.0:
 		return h
@@ -236,13 +243,17 @@ func rebuild() -> void:
 		(_tiles[k].node as Node).queue_free()
 	_tiles.clear()
 	_queue.clear()
+	_building.clear()
+	_round += 1                       # (tiles the workers are on were begun before this: _apply_job drops them)
 	_scan_at = Vector2(INF, INF)
 
 
 func _lod_for(d: float) -> float:
 	if not sheets.is_empty() and d < 100.0:
 		return 1.0
-	return 2.0 if d < 192.0 else (4.0 if d < 416.0 else 8.0)
+	# (4 m from where the plants begin: a tile is not built for its plants and
+	# then again, 32 m on, for its ground)
+	return 2.0 if d < 192.0 else (4.0 if d < FLORA_REACH else 8.0)
 
 
 func update_around(z: float) -> void:
@@ -252,11 +263,14 @@ func update_around(z: float) -> void:
 	# Tile boundaries are tens of metres apart. Refresh priorities every
 	# four metres, while still admitting completed jobs on every frame.
 	# Showcases also update the cut in the horizon mesh as tiles arrive.
-	if _still == null and _rider.distance_squared_to(_scan_at) < 16.0:
+	if _rider.distance_squared_to(_scan_at) < 16.0:
 		_pump_tiles()
+		if _still != null:
+			_cut_still()
 		return
 	_scan_at = _rider
 	_queue.clear()
+	_awaited.clear()
 	var c := Vector2i(floori(p.x / TILE), floori(p.z / TILE))
 	var r := int(ceil(REACH / TILE))
 	var want := {}
@@ -278,7 +292,7 @@ func update_around(z: float) -> void:
 					# Wait for this tile before scheduling a finer replacement.
 					var on: Vector2 = _building[key]
 					if on.x > lod or (fl and on.y == 0.0):
-						_scan_at = Vector2(INF, INF)
+						_awaited[key] = true     # (not a scan every frame until then)
 					continue
 				_queue.append({"key": key, "lod": lod, "flora": fl, "d": d})
 	for key in _tiles.keys():
@@ -292,24 +306,35 @@ func update_around(z: float) -> void:
 		var built := []
 		built.resize(now.size())
 		var job := WorkerThreadPool.add_group_task(func(i: int) -> void:
-			built[i] = _build_tile(now[i].key, now[i].lod, now[i].flora), now.size())
+			built[i] = _build_tile(now[i].key, now[i].lod, now[i].flora, {}, _round), now.size())
 		WorkerThreadPool.wait_for_group_task_completion(job)
 		for i in now.size():
 			_finish_tile(built[i])
 			_queue.erase(now[i])
+	elif not _tiles.has(c):
+		# After a jump (Skip) every tile here was for the old place. The workers
+		# take a few frames to bring the new ones: until then the rider's own tile
+		# stands in coarse and bare (289 heights), so there is ground to ride on.
+		_finish_tile(_build_tile(c, 4.0, false, {}, _round))
 	_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.d > b.d)
 	_update_ribbon(z)
 	_update_bridges()
 	_update_far()
 	_pump_tiles()
 	if _still != null:
-		_cut_still(want)
+		_lacking.clear()
+		for key: Vector2i in want:
+			if not _tiles.has(key):
+				_lacking.append(key)
+		_cut_still()
 
 
-## The still mesh gives way as far out as the tiles stand without a gap.
-func _cut_still(want: Dictionary) -> void:
+## The still mesh gives way as far out as the tiles stand without a gap. Asked
+## every frame (the cut follows the rider), so it goes by the short list of
+## wanted tiles still missing, not by all that are wanted.
+func _cut_still() -> void:
 	var r := REACH - TILE
-	for key: Vector2i in want:
+	for key in _lacking:
 		if not _tiles.has(key):
 			var lo := Vector2(key) * TILE
 			r = minf(r, _rider.distance_to(_rider.clamp(lo, lo + Vector2.ONE * TILE)))
@@ -317,11 +342,16 @@ func _cut_still(want: Dictionary) -> void:
 
 
 func _pump_tiles() -> void:
-	for job in _jobs:
-		if not job.is_alive():
-			_jobs.erase(job)
-			_apply_job(job.wait_to_finish())    # (one a frame: putting a tile up takes its time too)
-			break
+	# (one a frame: putting a tile up takes its time too. Both update_around and
+	# _process come here, so the frame is remembered.)
+	var frame := Engine.get_process_frames()
+	if frame != _applied_frame:
+		for job in _jobs:
+			if not job.is_alive():
+				_applied_frame = frame
+				_jobs.erase(job)
+				_apply_job(job.wait_to_finish())
+				break
 	if _jobs.size() >= JOBS:
 		return
 	if _far_due:
@@ -329,13 +359,22 @@ func _pump_tiles() -> void:
 		_ring_at = _rider
 		_start(_build_far.bind(_rider))
 		return
-	if _ribbon != null and _rider.distance_to(_ribbon_at) >= RIBBON_STEP:
+	if _ribbon_due or (_ribbon != null and _rider.distance_to(_ribbon_at) >= RIBBON_STEP):
+		_ribbon_due = false
 		_ribbon_at = _rider
 		_start(_build_ribbon.bind(_rider))
+	while not _bridge_wait.is_empty() and _jobs.size() < JOBS:
+		_start(_build_bridge.bind(_bridge_wait.pop_front()))
 	while not _queue.is_empty() and _jobs.size() < JOBS:
 		var q: Dictionary = _queue.pop_back()
 		_building[q.key] = Vector2(q.lod, 1.0 if q.flora else 0.0)
-		_start(_build_tile.bind(q.key, q.lod, q.flora))
+		# The plants do not depend on how fine the ground is: a tile built again
+		# (finer, as the rider nears) is handed the ones it already has.
+		var kept := {}
+		var have: Variant = _tiles.get(q.key)
+		if q.flora and have != null and have.has("plants"):
+			kept = {"plants": have.plants, "shade": have.shade}
+		_start(_build_tile.bind(q.key, q.lod, q.flora, kept, _round))
 
 
 func _start(work: Callable) -> void:
@@ -347,8 +386,18 @@ func _start(work: Callable) -> void:
 func _apply_job(res: Dictionary) -> void:
 	match res.get("kind", "tile"):
 		"tile":
+			if res.round != _round:
+				return                # (begun before rebuild(): what is there now has its own on the way)
 			_building.erase(res.key)
+			# One begun before a jump (Skip) lands after it: not put up for a place the
+			# rider has left (it would stand there, plants and all, until the next scan,
+			# and hold back the new place's own by a frame). A tile's width of slack:
+			# the scan that asked for it measured from up to 4 m back.
+			if ((Vector2(res.key) + Vector2(0.5, 0.5)) * TILE).distance_to(_rider) > REACH + TILE:
+				return
 			_finish_tile(res)
+			if _awaited.has(res.key):
+				_scan_at = Vector2(INF, INF)     # the finer one, or the one with plants, can be asked for now
 		# One begun before a jump (Skip) can land after the new place has its own: drop it.
 		"ribbon":
 			if res.at == _ribbon_at:
@@ -356,6 +405,10 @@ func _apply_job(res: Dictionary) -> void:
 		"far":
 			if res.at == _ring_at:
 				_finish_far(res)
+		# (the rider may have left it behind meanwhile, or come back and asked twice)
+		"bridge":
+			if _bridges.has(res.k) and _bridges[res.k] == null:
+				_bridges[res.k] = _put_bridge(res.data)
 
 
 func _process(_delta: float) -> void:
@@ -369,42 +422,88 @@ func _exit_tree() -> void:
 	for job in _jobs:
 		job.wait_to_finish()
 	_jobs.clear()
+	_building.clear()
 
 
 # --- tiles ------------------------------------------------------------------------
 
 ## Worker: one tile's ground (with skirts) and, near the rider, its plants.
-func _build_tile(key: Vector2i, lod: float, with_flora: bool) -> Dictionary:
+## asked: _round when it was asked for (see rebuild()).
+func _build_tile(key: Vector2i, lod: float, with_flora: bool, kept := {}, asked := 0) -> Dictionary:
 	var x0 := key.x * TILE
 	var z0 := key.y * TILE
 	var n := int(TILE / lod)
 	var W := n + 3                       # one extra ring for normals
 	var hs := PackedFloat32Array()
 	hs.resize(W * W)
-	for j in W:
-		for i in W:
-			var x := x0 + (i - 1) * lod
-			var z := z0 + (j - 1) * lod
-			hs[j * W + i] = height(x, z) - _under_ribbon(x, z)
 	var centre := rt.nearest_far(x0 + TILE * 0.5, z0 + TILE * 0.5)
 	var pair := _ground_pair(centre.x)
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var idx := PackedInt32Array()
 	var lat := PackedFloat32Array()
 	var share := PackedFloat32Array()
 	lat.resize((n + 1) * (n + 1))
 	share.resize((n + 1) * (n + 1))
-	for j in n + 1:
-		for i in n + 1:
-			var x := x0 + i * lod
-			var z := z0 + j * lod
-			var near := rt.nearest(x, z, 60.0)
-			# Unsigned: a side flip between grid points would interpolate through 0
-			# and paint a thin false path across the field.
-			lat[j * (n + 1) + i] = minf(absf(near.y), 60.0) if near.z > 0.0 else 60.0
-			share[j * (n + 1) + i] = _ground_b_share(near.x if near.z > 0.0 else centre.x, pair)
+	# A route with more than one stretch of scenery: the ground may change in this
+	# tile. Then each point's place along the trail is kept (NAN: no trail within
+	# 60 m), and the shares are worked out after the loop, once it is known how
+	# much of the trail the tile's points follow.
+	var blends := biome_map != null and biome_map.segments.size() > 1
+	var along := PackedFloat64Array()
+	var corners := PackedFloat64Array()
+	var z_lo := centre.x
+	var z_hi := centre.x
+	if blends:
+		along.resize((n + 1) * (n + 1))
+		for q in 4:
+			# (the same four points for the tiles that share them, so their edges agree)
+			corners.append(rt.nearest_far(x0 + TILE * (q & 1), z0 + TILE * (q >> 1)).x)
+			z_lo = minf(z_lo, corners[q])
+			z_hi = maxf(z_hi, corners[q])
+	for j in W:
+		for i in W:
+			var x := x0 + (i - 1) * lod
+			var z := z0 + (j - 1) * lod
+			# One search for the trail serves the height, the dip under the ribbon and
+			# the distance painted into the mesh: the widest of the three finds what the
+			# narrower ones would (the ring kept for the normals needs only the height's).
+			var inner := i >= 1 and i <= n + 1 and j >= 1 and j <= n + 1
+			var near := rt.nearest(x, z, 60.0 if inner else blend_out)
+			hs[j * W + i] = _height_near(x, z, near) - _under_ribbon_near(x, z, near)
+			if inner:
+				var v := (j - 1) * (n + 1) + i - 1
+				# Unsigned: a side flip between grid points would interpolate through 0
+				# and paint a thin false path across the field.
+				lat[v] = minf(absf(near.y), 60.0) if near.z > 0.0 else 60.0
+				if not blends:
+					share[v] = _ground_b_share(near.x if near.z > 0.0 else centre.x, pair)
+				elif near.z > 0.0:
+					along[v] = near.x
+					z_lo = minf(z_lo, near.x)
+					z_hi = maxf(z_hi, near.x)
+				else:
+					along[v] = NAN
+	if blends:
+		# The pair used to come from a window made for a 24 m chunk at the tile's
+		# middle, and land away from the trail took the middle's share whole: a
+		# tile just past a change of ground showed none of the other ground, and
+		# the change-over ran in 64 m squares across the hillside. Now the pair
+		# covers all the trail the tile follows, and land away from the trail
+		# blends between the tile's four corners.
+		pair = _ground_pair_between(centre.x, z_lo, z_hi)
+		if pair.x != pair.y:
+			var c00 := _ground_b_share(corners[0], pair)
+			var c10 := _ground_b_share(corners[1], pair)
+			var c01 := _ground_b_share(corners[2], pair)
+			var c11 := _ground_b_share(corners[3], pair)
+			for j in n + 1:
+				for i in n + 1:
+					var v := j * (n + 1) + i
+					var far := lerpf(lerpf(c00, c10, float(i) / n), lerpf(c01, c11, float(i) / n), float(j) / n)
+					# (eased into over the last 20 m, so there is no step along the 60 m line either)
+					share[v] = far if is_nan(along[v]) else lerpf(_ground_b_share(along[v], pair), far, smoothstep(40.0, 60.0, lat[v]))
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
 	for j in n + 1:
 		for i in n + 1:
 			var h := hs[(j + 1) * W + i + 1]
@@ -438,15 +537,47 @@ func _build_tile(key: Vector2i, lod: float, with_flora: bool) -> Dictionary:
 		for k in n:
 			var a := start_v + k * 2
 			idx.append_array([a, a + 2, a + 1, a + 2, a + 3, a + 1, a, a + 1, a + 2, a + 2, a + 1, a + 3])   # both faces
-	var out := {"kind": "tile", "key": key, "lod": lod, "flora": with_flora, "pair": pair,
+	var out := {"kind": "tile", "key": key, "round": asked, "lod": lod, "flora": with_flora, "pair": pair,
 		"verts": verts, "norms": norms, "uvs": uvs, "idx": idx}
 	if grid != null and grid.water_in(Rect2(x0, z0, TILE, TILE)):
 		out["water"] = _lake_arrays(x0, z0, maxf(lod, 4.0))
 		out["frozen"] = _frozen_at(centre.x)
 	if with_flora and flora:
-		out["plants"] = _scatter_tile(x0, z0, centre.x)
-		out["shade"] = RealShade.blobs(out.plants, floras, flora)   # canopy and contact shade (R43)
+		if kept.has("plants"):
+			out["plants"] = kept.plants
+			out["shade"] = kept.shade
+		else:
+			out["plants"] = _scatter_tile(x0, z0, centre.x)
+			out["shade"] = RealShade.blobs(out.plants, floras, flora)   # canopy and contact shade (R43)
+		# Which plants go in which MultiMesh, worked out here so that putting the
+		# tile up (main thread, one frame) only has to make them.
+		var bands := {}
+		for id in out.plants:
+			bands[id] = _tile_bands(out.plants[id], floras.get(id, flora), lod <= 2.0)
+		out["bands"] = bands
 	return out
+
+
+## The two grounds of a tile whose points follow the trail from `lo` to `hi`:
+## the ground at `zc` (the tile's middle) and the other ground nearest to it.
+## (_ground_pair looks 14 m either side of a chunk's middle: too short for a
+## tile, whose trail runs 45 m and more either side of its own.)
+func _ground_pair_between(zc: float, lo: float, hi: float) -> Vector2i:
+	var a := _ground_of(biome_map.segment_at(zc).id)
+	var b := a
+	var best := INF
+	# A neighbour shows from 75 m before a change (BiomeMap.BLEND / 2): a look
+	# every 60 m at most cannot step over one.
+	var steps := maxi(1, ceili((hi - lo) / 60.0))
+	for k in steps + 1:
+		var zs := lerpf(lo, hi, float(k) / steps)
+		var w := biome_map.at(zs)
+		for sg: Dictionary in [w.a, w.b]:
+			var g := _ground_of(sg.id)
+			if g != a and absf(zs - zc) < best:
+				best = absf(zs - zc)
+				b = g
+	return Vector2i(a, b)
 
 
 func _finish_tile(r: Dictionary) -> void:
@@ -482,10 +613,14 @@ func _finish_tile(r: Dictionary) -> void:
 		root.add_child(wmi)
 	if r.has("plants"):
 		for id in r.plants:
-			_add_tile_flora(root, r.plants[id], floras.get(id, flora), float(r.lod) <= 2.0)
+			_add_tile_flora(root, r.plants[id], r.bands[id], floras.get(id, flora), float(r.lod) <= 2.0)
 		root.add_child(RealShade.holder("t%d,%d" % [key.x, key.y], r.shade))
 	add_child(root)
 	_tiles[key] = {"node": root, "lod": r.lod, "flora": r.flora}
+	if r.has("plants") and float(r.lod) > _lod_for(0.0):
+		# (at its finest, 2 m or a showcase's 1 m, there is no build to hand them to)
+		_tiles[key]["plants"] = r.plants
+		_tiles[key]["shade"] = r.shade
 
 
 ## Worker: the water surface over one tile, step metres a square, wherever
@@ -533,8 +668,12 @@ func _lake_arrays(x0: float, z0: float, step: float) -> Dictionary:
 ## the groove and banks, which a 2-8 m grid cannot, so the grid stays just
 ## beneath it instead of poking through.
 func _under_ribbon(x: float, z: float) -> float:
-	var n := rt.nearest(x, z, 3.0)
-	if n.z == 0.0 or rt.bridge_depth(n.x) > 0.0:
+	return _under_ribbon_near(x, z, rt.nearest(x, z, 3.0))
+
+
+## The same, given the trail's nearest point n (found with any reach of 3 m or more).
+func _under_ribbon_near(x: float, z: float, n: Vector3) -> float:
+	if n.z == 0.0 or absf(n.y) >= 3.0 or rt.bridge_depth(n.x) > 0.0:
 		return 0.0
 	if not sheets.is_empty():
 		var sink := 0.3 * (1.0 - smoothstep(1.0, 1.3 if alpine else 1.55, absf(n.y)))
@@ -569,7 +708,7 @@ func _scatter_tile(x0: float, z0: float, s: float) -> Dictionary:
 			own = func(x: float, z: float) -> Vector3:
 				var sg: Dictionary = map.segments[0]
 				if not one:
-					var nn := trail_ref.nearest(x, z, 400.0)
+					var nn := trail_ref.nearest_wide(x, z, 400.0)
 					sg = map.owner(x, nn.x if nn.z > 0.0 else s)
 				if sg.id != id or cover.water_at(x, z) > 0.15:
 					return Vector3.ZERO
@@ -578,13 +717,13 @@ func _scatter_tile(x0: float, z0: float, s: float) -> Dictionary:
 				return _cover_plants(cover.kind_at(x, z), sg)
 		elif map.segments.size() > 1:
 			own = func(x: float, z: float) -> Vector3:
-				var nn := trail_ref.nearest(x, z, 400.0)
+				var nn := trail_ref.nearest_wide(x, z, 400.0)
 				var sz := nn.x if nn.z > 0.0 else s
 				var sg := map.owner(x, sz)
 				var mix := 1.0 if sg.mix == "conifer" else (2.0 if sg.mix == "broad" else 0.0)
 				return Vector3(1.0 if sg.id == id else 0.0, float(sg.trees), mix)
 		var near := func(x: float, z: float) -> float:
-			var nn := trail_ref.nearest(x, z, 80.0)
+			var nn := trail_ref.nearest_wide(x, z, 80.0)
 			return absf(nn.y) if nn.z > 0.0 else 999.0
 		out[id] = (floras[id] as RealFlora).scatter_area(x0, z0, TILE, near, height.bind(null), own, TRAIL_HALF_WIDTH + BANK_WIDTH)
 	return out
@@ -595,7 +734,7 @@ func _scatter_alpine(x0: float, z0: float) -> Dictionary:
 	var trail_ref := rt
 	var d := dem
 	var near := func(x: float, z: float) -> float:
-		var nn := trail_ref.nearest(x, z, 80.0)
+		var nn := trail_ref.nearest_wide(x, z, 80.0)
 		return absf(nn.y) if nn.z > 0.0 else 999.0
 	var meadow := func(x: float, z: float) -> Vector3:
 		var g := d.growth(x, z)
@@ -658,9 +797,27 @@ static func _cover_plants(k: int, sg: Dictionary) -> Vector3:
 ## before the rider is near) carry only the trees' flat pictures. In a near
 ## tile each quarter gets the real versions it can need: the close-up only
 ## beside the trail, the middle version and its shadow within their range of it.
-func _add_tile_flora(root: Node3D, placed: Dictionary, fl: RealFlora, near_tile: bool) -> void:
+func _add_tile_flora(root: Node3D, placed: Dictionary, sorted: Dictionary, fl: RealFlora, near_tile: bool) -> void:
+	for b: Array in sorted.bands:
+		var mi: int = b[0]
+		var off: float = b[3]
+		if b[4] and off > RealFlora.detail_range + RealFlora.TREE_FADE * 0.5 + BAND_PAD:
+			continue
+		if not b[4] and off > RealFlora.SMALL_FAR + BAND_PAD:
+			continue
+		_flora_band(root, mi, placed[mi][0], placed[mi][1], b[1], b[2], fl, off < RealFlora.near_range() + RealFlora.NEAR_FADE * 0.5 + BAND_PAD,
+				off < RealFlora.SHADE_RANGE + RealFlora.SHADE_FADE * 0.5 + BAND_PAD)
+	_picture_band(root, sorted.pics[0], sorted.pics[1], fl, near_tile)
+
+
+## Worker: one biome's plants of a tile sorted for _add_tile_flora: {pics: the
+## trees' [transforms, custom data] as flat pictures, bands: [[variant, its
+## instances' indices in one quarter, their middle, that quarter's distance
+## from the trail, is it a tree]]}.
+func _tile_bands(placed: Dictionary, fl: RealFlora, near_tile: bool) -> Dictionary:
 	var pic_xfs: Array[Transform3D] = []
 	var pic_custom: Array[Color] = []
+	var out: Array = []
 	for mi in placed:
 		var xfs: Array[Transform3D] = placed[mi][0]
 		var tints: Array[Color] = placed[mi][1]
@@ -688,15 +845,10 @@ func _add_tile_flora(root: Node3D, placed: Dictionary, fl: RealFlora, near_tile:
 			for i in idx:
 				mid += xfs[i].origin
 			mid /= float(idx.size())
-			var n := rt.nearest(mid.x, mid.z, 160.0)
+			var n := rt.nearest_wide(mid.x, mid.z, 160.0)
 			var off := absf(n.y) if n.z > 0.0 else 999.0       # this quarter's distance from the trail
-			if tree and off > RealFlora.detail_range + RealFlora.TREE_FADE * 0.5 + BAND_PAD:
-				continue
-			if not tree and off > RealFlora.SMALL_FAR + BAND_PAD:
-				continue
-			_flora_band(root, mi, xfs, tints, idx, mid, fl, off < RealFlora.near_range() + RealFlora.NEAR_FADE * 0.5 + BAND_PAD,
-					off < RealFlora.SHADE_RANGE + RealFlora.SHADE_FADE * 0.5 + BAND_PAD)
-	_picture_band(root, pic_xfs, pic_custom, fl, near_tile)
+			out.append([mi, idx, mid, off, tree])
+	return {"pics": [pic_xfs, pic_custom], "bands": out}
 
 
 # --- the trail ribbon -------------------------------------------------------------
@@ -707,17 +859,23 @@ func _add_tile_flora(root: Node3D, placed: Dictionary, fl: RealFlora, near_tile:
 ## before the rider reaches the end of the fine (160 m) section.
 const RIBBON_STEP := 120.0
 const RIBBON_R := 700.0
+const RIBBON_NOW := 260.0     ## at the start and after a jump only this much is made on the spot; a worker brings the rest
 var _ribbon_at := Vector2(INF, INF)
+var _ribbon_due := false
 
 
 func _update_ribbon(_z: float) -> void:
 	if _ribbon != null and _rider.distance_to(_ribbon_at) < RIBBON_R:
 		return
 	_ribbon_at = _rider
-	_finish_ribbon(_build_ribbon(_rider))
+	_finish_ribbon(_build_ribbon(_rider, RIBBON_NOW, false))
+	_ribbon_due = true
 
 
-func _build_ribbon(c: Vector2) -> Dictionary:
+## `fine`: half-metre rows close to the rider. The one made on the spot (at the
+## start, after Skip) goes without: four times the rows was most of a half-second
+## freeze, and the worker's fine one replaces it within a moment.
+func _build_ribbon(c: Vector2, reach := RIBBON_R + 300.0, fine := true) -> Dictionary:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -728,7 +886,16 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 	var narrow := not sheets.is_empty()
 	var half := 3.0 if alpine else (1.6 if narrow else 2.2)
 	var n := rt.sample_count()
-	var r2 := (RIBBON_R + 300.0) * (RIBBON_R + 300.0)
+	var r2 := reach * reach
+	var z_end := rt.start + rt.route.length
+	# The ground shader blends two grounds, set per material, and each row's
+	# share (UV.y) is measured against its own pair. So the ribbon is cut into
+	# pieces where the pair changes, each with its own material: one piece on
+	# most rides, four across a change of ground.
+	var parts: Array[Dictionary] = []         # {pair, v, i}: its grounds, its first vertex and first index
+	var seams: Array[Vector2i] = []           # (last row of a piece, the same row again as the first of the next)
+	var last_zz := 0.0
+	var stride := across + 1
 	var i := 0
 	while i < n:
 		# One run of consecutive samples near the rider (road a later pass
@@ -740,14 +907,43 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 		var base := verts.size()
 		var z := rt.sample_z(i)
 		while i < n and rt.sample_xz(i).distance_squared_to(c) <= r2 and not rt.is_repeat(i) and rt.bridge_depth(rt.sample_z(i)) <= deck_in:
-			var near_rider := rt.sample_xz(i).distance_to(c) < 160.0
+			var near_rider := fine and rt.sample_xz(i).distance_to(c) < 160.0
 			var sub := 4 if near_rider else 1          # 0.5 m rows close by, 2 m beyond
 			for k in sub:
 				var zz := z + k * (RouteTrail.STEP_R / sub)
+				if zz > z_end:
+					# The last sample lies at or just past the route's end, where a loop
+					# jumps back to its start: the ribbon stops at the end itself.
+					if k > 0:
+						continue
+					zz = z_end
 				var p := rt.position_at(zz)
 				var hd := rt.heading_at(zz)
 				var side := Vector3(-hd.z, 0.0, hd.x).normalized()
+				# (The whole ribbon used to wear the pair of the rider's spot: past a
+				# change of ground a strip of grass ran on through the snow.)
 				var pair := _ground_pair(zz)
+				if parts.is_empty():
+					parts.append({"pair": pair, "v": 0, "i": 0})
+				elif pair != parts[-1].pair:
+					# The piece ends on the row before; that row is laid again as the
+					# first of the next (measured against the new pair), so there is no gap.
+					if rows > 0:
+						_ribbon_run(base, rows, across, flat, norms, idx)
+					parts.append({"pair": pair, "v": verts.size(), "i": idx.size()})
+					if rows > 0:
+						var from := verts.size() - stride
+						seams.append(Vector2i(from, verts.size()))
+						base = verts.size()
+						rows = 1
+						var again := _ground_b_share(last_zz, pair)
+						for a in stride:
+							verts.append(verts[from + a])
+							flat.append(flat[from + a])
+							norms.append(Vector3.UP)
+							uvs.append(Vector2(uvs[from + a].x, again))
+							wear.append(wear[from + a])
+				last_zz = zz
 				var share := _ground_b_share(zz, pair)
 				# Ribbon offsets are positive to the left, opposite Trail's x.
 				var bend := -clampf(rt.curvature_at(zz) * 35.0, -1.0, 1.0)
@@ -770,44 +966,78 @@ func _build_ribbon(c: Vector2) -> Dictionary:
 				rows += 1
 			i += 1
 			z = rt.sample_z(i)
-		# Follow the actual crossfall and grade so light travels over the
-		# banks. Never sample across a break at a bridge or repeated road.
-		var stride := across + 1
-		for row in rows:
-			for a in stride:
-				var v := base + row * stride + a
-				var lateral := flat[v + int(a < across)] - flat[v - int(a > 0)]
-				var along := flat[v + stride * int(row < rows - 1)] - flat[v - stride * int(row > 0)]
-				var normal := lateral.cross(along)
-				if normal.length_squared() > 1e-9:
-					norms[v] = (normal if normal.y > 0.0 else -normal).normalized()
-		for row in rows - 1:
-			for a in across:
-				var v := base + row * (across + 1) + a
-				var w := v + across + 1
-				idx.append_array([v, w + 1, v + 1, v, w, w + 1])   # facing up
+		_ribbon_run(base, rows, across, flat, norms, idx)
+	# Where a piece was cut, each side worked its light out from its own rows
+	# only: the two copies of the row take the middle, or the cut shows as a crease.
+	for s in seams:
+		for a in stride:
+			var both := (norms[s.x + a] + norms[s.y + a]).normalized()
+			norms[s.x + a] = both
+			norms[s.y + a] = both
 	return {"kind": "ribbon", "at": c, "wear": wear, "verts": verts, "norms": norms, "uvs": uvs, "idx": idx,
-		"pair": _ground_pair(rt.nearest_far(c.x, c.y).x)}
+		"parts": parts}
+
+
+## The normals and triangles of one unbroken run of ribbon rows (`rows` rows
+## from vertex `base`), written into `norms` and `idx`.
+func _ribbon_run(base: int, rows: int, across: int, flat: PackedVector3Array, norms: PackedVector3Array, idx: PackedInt32Array) -> void:
+	# Follow the actual crossfall and grade so light travels over the
+	# banks. Never sample across a break at a bridge or repeated road.
+	var stride := across + 1
+	for row in rows:
+		for a in stride:
+			var v := base + row * stride + a
+			var lateral := flat[v + int(a < across)] - flat[v - int(a > 0)]
+			var along := flat[v + stride * int(row < rows - 1)] - flat[v - stride * int(row > 0)]
+			var normal := lateral.cross(along)
+			if normal.length_squared() > 1e-9:
+				norms[v] = (normal if normal.y > 0.0 else -normal).normalized()
+	for row in rows - 1:
+		for a in across:
+			var v := base + row * (across + 1) + a
+			var w := v + across + 1
+			idx.append_array([v, w + 1, v + 1, v, w, w + 1])   # facing up
 
 
 func _finish_ribbon(r: Dictionary) -> void:
 	if (r.verts as PackedVector3Array).is_empty():
 		return
-	var a := []
-	a.resize(Mesh.ARRAY_MAX)
-	a[Mesh.ARRAY_VERTEX] = r.verts
-	a[Mesh.ARRAY_NORMAL] = r.norms
-	a[Mesh.ARRAY_TEX_UV] = r.uvs
-	a[Mesh.ARRAY_TEX_UV2] = r.wear
-	a[Mesh.ARRAY_INDEX] = r.idx
+	var parts: Array = r.parts
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	# One surface for each piece with its own two grounds: nearly always one.
+	for k in parts.size():
+		var v0: int = parts[k].v
+		var i0: int = parts[k].i
+		var v1: int = parts[k + 1].v if k + 1 < parts.size() else (r.verts as PackedVector3Array).size()
+		var i1: int = parts[k + 1].i if k + 1 < parts.size() else (r.idx as PackedInt32Array).size()
+		if i1 <= i0:
+			continue
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		if parts.size() == 1:
+			a[Mesh.ARRAY_VERTEX] = r.verts
+			a[Mesh.ARRAY_NORMAL] = r.norms
+			a[Mesh.ARRAY_TEX_UV] = r.uvs
+			a[Mesh.ARRAY_TEX_UV2] = r.wear
+			a[Mesh.ARRAY_INDEX] = r.idx
+		else:
+			a[Mesh.ARRAY_VERTEX] = (r.verts as PackedVector3Array).slice(v0, v1)
+			a[Mesh.ARRAY_NORMAL] = (r.norms as PackedVector3Array).slice(v0, v1)
+			a[Mesh.ARRAY_TEX_UV] = (r.uvs as PackedVector2Array).slice(v0, v1)
+			a[Mesh.ARRAY_TEX_UV2] = (r.wear as PackedVector2Array).slice(v0, v1)
+			var own := (r.idx as PackedInt32Array).slice(i0, i1)
+			for q in own.size():
+				own[q] -= v0
+			a[Mesh.ARRAY_INDEX] = own
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		m.surface_set_material(m.get_surface_count() - 1, _chunk_ground_material(parts[k].pair))
+	if m.get_surface_count() == 0:
+		return
 	if _ribbon == null:
 		_ribbon = MeshInstance3D.new()
 		_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_ribbon)
 	_ribbon.mesh = m
-	_ribbon.material_override = _chunk_ground_material(r.pair)
 
 
 # --- bridges ----------------------------------------------------------------------
@@ -823,15 +1053,42 @@ func _update_bridges() -> void:
 		var near := Vector2(p.x, p.z).distance_to(_rider) < RIBBON_R
 		if near and not _bridges.has(k):
 			var half := (float(b.to) - float(b.from)) * 0.5
-			var ground := func(x: float, z: float, _t: Trail) -> float: return height(x, z)
-			var mi := MeshInstance3D.new()
-			mi.mesh = BridgeGen.mesh(BridgeGen.build(zc, half, 0.0, maxf(half - (3.0 if b.get("short", false) else RouteTrail.BANK * RouteTrail.STEP_R), 0.8), rt, ground, b.get("rails", true)))
-			mi.material_override = _wood_material
-			add_child(mi)
-			_bridges[k] = mi
+			if Vector2(p.x, p.z).distance_to(_rider) > half + RIBBON_NOW:
+				# A long bridge is hundreds of planks: a worker makes it (it is 700 m off yet;
+				# at the start of a ride too, where each one made on the spot added to the wait).
+				_bridges[k] = null
+				_bridge_wait.append(k)
+			else:
+				_bridges[k] = _put_bridge(_build_bridge(k).data)     # (at the start and after a jump one may be under the wheels)
+		elif near and _bridges[k] == null and Vector2(p.x, p.z).distance_to(_rider) <= (float(b.to) - float(b.from)) * 0.5 + RIBBON_NOW:
+			# Still waiting for its worker, and a jump has put the rider at it: made on
+			# the spot after all (surface() holds the rider up at deck height already;
+			# without the deck that is riding on air). The worker's copy, if one is on
+			# its way, is dropped when it lands.
+			_bridges[k] = _put_bridge(_build_bridge(k).data)
+			_bridge_wait.erase(k)
 		elif not near and _bridges.has(k):
-			(_bridges[k] as Node).queue_free()
+			if _bridges[k] != null:
+				(_bridges[k] as Node).queue_free()
 			_bridges.erase(k)
+			_bridge_wait.erase(k)
+
+
+## Worker: bridge k's timbers (BridgeGen.build).
+func _build_bridge(k: int) -> Dictionary:
+	var b: Dictionary = rt.bridges[k]
+	var zc := (float(b.from) + float(b.to)) * 0.5 + rt.start
+	var half := (float(b.to) - float(b.from)) * 0.5
+	var ground := func(x: float, z: float, _t: Trail) -> float: return height(x, z)
+	return {"kind": "bridge", "k": k, "data": BridgeGen.build(zc, half, 0.0, maxf(half - (3.0 if b.get("short", false) else RouteTrail.BANK * RouteTrail.STEP_R), 0.8), rt, ground, b.get("rails", true))}
+
+
+func _put_bridge(data: Dictionary) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = BridgeGen.mesh(data)
+	mi.material_override = _wood_material
+	add_child(mi)
+	return mi
 
 
 # --- the far ring -----------------------------------------------------------------
@@ -1003,13 +1260,15 @@ func _build_far(c: Vector2, segs := 360) -> Dictionary:
 			var cc := a + segs
 			var d := b + segs
 			idx.append_array([a, cc, d, a, d, b])
+	# The three arrays handed over whole (the same mesh as adding its 15 000
+	# vertices and 86 000 indices one call at a time).
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
 	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in verts.size():
-		st.set_uv(uvs[i])
-		st.add_vertex(verts[i])
-	for i in idx:
-		st.add_index(i)
+	st.create_from_arrays(arrays)
 	st.generate_normals()
 	var out := {"kind": "far", "at": c, "mesh_arrays": st.commit_to_arrays()}
 	if grid != null and grid.has_water():

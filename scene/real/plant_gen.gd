@@ -18,7 +18,7 @@ extends RefCounted
 ##   UV2        x height above the root in metres (sway), y flutter weight (0 wood .. 1 leaf)
 ##   cards also: NORMAL the card's face, TANGENT its right, CUSTOM0 the normal bent to the crown's outside
 
-## The leaf atlas: 4 x 6 square cells.
+## The leaf atlas: 4 x 7 square cells.
 const ATLAS_COLS := 4
 const ATLAS_ROWS := 7
 const LEAF_A := 0        ## broadleaf clusters, three arrangements
@@ -56,7 +56,7 @@ const PHOTO_ROUND := 3   ## rounded (beech)
 const PHOTO_PATH := "res://assets/textures/leaves/leaves.json"
 static var _photo := -1                 ## the set _leaf2 draws from while a cell is built (-1: drawn leaves)
 static var _photo_sets: Array = []      ## [{mean: Color, leaves: [Rect2]}], loaded once
-const TRUE_COLOUR: Array[int] = [HERB_A, HERB_B]   ## cells drawn in their own colours (their cards are white)
+static var _photo_read := false
 
 
 class Builder:
@@ -436,7 +436,7 @@ static func spruce(seed_value: int, bark_mat: Material, leaf_mat: Material, need
 	if lod > 0:
 		bark.mark_solid(first)
 	# Use the same outline at each LOD, from open-grown to tall forest firs.
-	var exposed := float(seed_value % 4) / 3.0
+	var exposed := float(posmod(seed_value, 4)) / 3.0
 	var y0 := H * rng.randf_range(0.11, 0.18) * lerpf(1.65, 0.72, exposed)
 	var rmax := H * rng.randf_range(0.2, 0.26) * lerpf(0.83, 1.08, exposed)
 	var y := y0
@@ -841,7 +841,7 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 	t.H = H
 	# Four profiles share the existing atlas. Low forks grow out into open
 	# light, high forks reach up with a narrower, more sheltered crown.
-	var spread := float(seed_value % 4) / 3.0
+	var spread := float(posmod(seed_value, 4)) / 3.0
 	var fork := H * rng.randf_range(0.31, 0.39) * (1.08 if birch else lerpf(1.24, 0.75, spread))
 	var r0 := H * (0.018 if birch else 0.03)
 	var lean := Vector3(rng.randf_range(-0.85, 0.85), 0.0, rng.randf_range(-0.85, 0.85))
@@ -859,8 +859,8 @@ static func broadleaf(seed_value: int, bark_mat: Material, leaf_mat: Material, l
 		t.wood.mark_solid(first)
 	# Broken lower limb. Keep it in both close meshes, with no change
 	# to the random stream shared with the crown and its shadow.
-	if not birch and lod < 2 and seed_value % 3 != 0:
-		var socket := pts[3 + seed_value % 2]
+	if not birch and lod < 2 and posmod(seed_value, 3) != 0:
+		var socket := pts[3 + posmod(seed_value, 2)]
 		var spur := Vector3(cos(seed_value), 0.53, sin(seed_value)) * r0
 		var joint := socket + spur * 1.22
 		var tip := joint + spur * 0.73 + Vector3.UP * r0 * 0.45
@@ -996,7 +996,7 @@ static func _leaf_cards(t: Crown, twig: PackedVector3Array, depth: int) -> void:
 		var col := _col(t.leaf_col, rng, 0.13, 1.0)
 		if t.blossom:
 			# One tree's flowers are one colour, a little lighter or darker (each channel on its own dice made confetti).
-			var g := lerpf(0.92, 1.08, clampf((col.r / t.leaf_col.r - 0.87) / 0.26, 0.0, 1.0))
+			var g := lerpf(0.92, 1.08, clampf((col.r / maxf(t.leaf_col.r, 0.001) - 0.87) / 0.26, 0.0, 1.0))
 			col = Color(minf(t.leaf_col.r * g, 1.0), t.leaf_col.g * g, t.leaf_col.b * g, 1.0)
 		if rng.randf() < 0.12 and not t.blossom:
 			col = col.lerp(Color(col.r * 1.5 + 0.03, col.g * 1.35 + 0.02, col.b, 1.0), 0.5)    # the odd paler, sunnier spray
@@ -1271,7 +1271,7 @@ static func leafy_herb(seed_value: int, leaf_mat: Material, cells: Array, H: flo
 	for i in sprays:
 		var a := turn + TAU * float(i) * 0.382 + rng.randf_range(-0.3, 0.3)
 		var out := Vector3(cos(a), 0.0, sin(a))
-		var k := float(i) / float(sprays - 1)       # 0 the upright middle .. 1 the lowest outer ones
+		var k := float(i) / float(maxi(sprays - 1, 1))       # 0 the upright middle .. 1 the lowest outer ones
 		var up := (Vector3.UP + out * (0.15 + 0.85 * k) + Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(-0.15, 0.15))).normalized()
 		var h := H * lerpf(1.0, 0.62, k) * rng.randf_range(0.85, 1.12)
 		var right := (out.cross(Vector3.UP) + Vector3.UP * rng.randf_range(-0.25, 0.25)).normalized() * h * 0.36
@@ -1541,6 +1541,9 @@ static func atlas_cells() -> Array:
 					_photo = PHOTO_SERRATE
 				HERB_B, HERB_C:
 					_photo = PHOTO_NARROW
+			# A set the file lacks, or one with no leaves, has none to pick from: drawn leaves.
+			if _photo >= _photo_sets.size() or (_photo >= 0 and (_photo_sets[_photo].leaves as Array).is_empty()):
+				_photo = -1
 		match cell:
 			LEAF_A:
 				b = _cell_leaves(rng, 0.62, 0.072, 0.029, 2, 4)
@@ -1671,13 +1674,16 @@ static func _body2(b: Builder, pts: PackedVector2Array, w0: float, w1: float, gr
 ## The photographed leaf sets, or [] when they are missing (tools/fetch-textures.sh
 ## and tools/cut_leaves.gd make them; the drawn leaves stand in).
 static func photo_sets() -> Array:
-	if _photo_sets.is_empty() and FileAccess.file_exists(PHOTO_PATH):
+	if not _photo_read and FileAccess.file_exists(PHOTO_PATH):
+		_photo_read = true          # (read once, even when it holds no sets)
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(PHOTO_PATH))
 		if d is Dictionary:
 			for s: Dictionary in d.get("sets", []):
 				var leaves: Array[Rect2] = []
 				for r: Array in s.leaves:
 					leaves.append(Rect2(r[0], r[1], r[2], r[3]))
+				# (An empty set keeps its place: cells ask for sets by number. atlas_cells
+				# gives its cells drawn leaves.)
 				_photo_sets.append({"mean": Color(s.mean[0], s.mean[1], s.mean[2]), "leaves": leaves})
 	return _photo_sets
 
@@ -2055,7 +2061,7 @@ static func _frond2(b: Builder, rng: RandomNumberGenerator, o: Vector2, dir: Vec
 		var i0 := mini(int(f), segs - 1)
 		var p := pts[i0].lerp(pts[i0 + 1], f - float(i0))
 		var td := (pts[i0 + 1] - pts[i0]).normalized()
-		var w := pow(1.0 - t, 0.8) if peak <= 0.0 else pow(maxf(sin(PI * pow(t, log(0.5) / log(peak))), 0.0), 0.75)
+		var w := pow(1.0 - t, 0.8) if peak <= 0.0 else pow(maxf(sin(PI * pow(t, log(0.5) / log(minf(peak, 0.999)))), 0.0), 0.75)
 		var ln := reach * w * rng.randf_range(0.88, 1.08) + 0.003
 		var ang := lerpf(1.3, 0.75, t)
 		for s: float in [-1.0, 1.0]:
@@ -2419,6 +2425,8 @@ static func rock(seed_value: int, mat: Material, col: Color, form := 0, lod := 0
 	var out_v := PackedVector3Array()
 	var out_n := PackedVector3Array()
 	var out_c := PackedColorArray()
+	var out_i := PackedInt32Array()
+	var seen := {}                     # [place, normal] -> its corner: faces that shade as one share theirs
 	for f in tris:
 		var fl := face_n[f].length()
 		if fl < 1e-9:
@@ -2431,15 +2439,24 @@ static func rock(seed_value: int, mat: Material, col: Color, form := 0, lod := 0
 				var gl := face_n[g].length()
 				if gl > 1e-9 and face_n[g].dot(fu) / gl > 0.72:
 					n += face_n[g]
-			var ao := clampf(0.55 + 0.45 * (p.length() - 0.7), 0.3, 1.0) * clampf(0.5 + p.y, 0.35, 1.0)
-			out_v.append(p)
-			out_n.append(n.normalized())
-			out_c.append(Color(col.r, col.g, col.b, ao))
+			n = n.normalized()
+			# Only a corner the same to the last bit is shared (across a broken edge the normals differ).
+			var corner := [p, n]
+			var at: int = seen.get(corner, -1)
+			if at < 0:
+				at = out_v.size()
+				seen[corner] = at
+				var ao := clampf(0.55 + 0.45 * (p.length() - 0.7), 0.3, 1.0) * clampf(0.5 + p.y, 0.35, 1.0)
+				out_v.append(p)
+				out_n.append(n)
+				out_c.append(Color(col.r, col.g, col.b, ao))
+			out_i.append(at)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = out_v
 	arr[Mesh.ARRAY_NORMAL] = out_n
 	arr[Mesh.ARRAY_COLOR] = out_c
+	arr[Mesh.ARRAY_INDEX] = out_i
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	m.surface_set_material(0, mat)
@@ -2491,7 +2508,7 @@ static func _column(base: Vector3, top: Vector3, r: float, segs: int) -> Array:
 	var pts := PackedVector3Array()
 	var radii := PackedFloat32Array()
 	for i in segs + 1:
-		var k := float(i) / segs
+		var k := float(i) / maxf(segs, 1.0)      # (no segments: just the foot, as its caller wants)
 		pts.append(base.lerp(top, k))
 		radii.append(r)
 	var up := (top - base).normalized()
@@ -2505,6 +2522,19 @@ static func _column(base: Vector3, top: Vector3, r: float, segs: int) -> Array:
 ## up at an elbow, rounded crowns. Older (taller) ones have more arms.
 ## lod 1: the same shape with half the sides and no pleats.
 static func saguaro(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
+	return of_arrays(saguaro_arrays(seed_value, lod), mat)
+
+
+## A mesh of one surface from a plant's arrays (the same shape in another
+## material, a shadow caster's say, without working the shape out again).
+static func of_arrays(arrays: Array, mat: Material) -> ArrayMesh:
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	m.surface_set_material(0, mat)
+	return m
+
+
+static func saguaro_arrays(seed_value: int, lod := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var b := Builder.new()
@@ -2534,10 +2564,7 @@ static func saguaro(seed_value: int, mat: Material, lod := 0) -> ArrayMesh:
 			pts.append(cp[k])
 			radii.append(cr[k])
 		ribbed_tube(b, pts, radii, 20 if lod == 0 else 10, 10, 0.07 if lod == 0 else 0.0, col.lightened(rng.randf_range(0.0, 0.06)))
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b.arrays())
-	m.surface_set_material(0, mat)
-	return m
+	return b.arrays()
 
 
 ## A barrel cactus: short, fat, deeply ribbed, leaning a little, a ring of red

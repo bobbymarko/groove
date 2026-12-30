@@ -46,13 +46,24 @@ static func route_preset(r: Route) -> String:
 	return best
 
 
+static var _route_names := {}     ## route file -> [when it changed, its name]
+
+
 static func title() -> String:
 	match kind():
 		"course": return "%s course" % ScenePreset.get_preset(preset()).name
 		"route":
-			var r := RouteLibrary.load_route(App.ride_route_path)
-			if r:
-				return r.name
+			# Home asks at every word from Devices (every 15 s while a device is
+			# looked for): the name is kept, not the whole route read again for it.
+			var path := App.ride_route_path
+			var at := 0 if path.begins_with("res://") else int(FileAccess.get_modified_time(path))
+			var known: Array = _route_names.get(path, [])
+			if known.is_empty() or known[0] != at:
+				var r := RouteLibrary.load_route(path)
+				known = [at, r.name if r else null]
+				_route_names[path] = known
+			if known[1] != null:
+				return known[1]
 	return str(ScenePreset.get_preset(preset()).name)
 
 

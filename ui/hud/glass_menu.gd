@@ -100,7 +100,8 @@ func close() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		accept_event()
-		close()
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:   # a click closes it; the wheel rolling off its edge does not
+			close()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

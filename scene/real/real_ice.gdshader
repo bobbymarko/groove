@@ -10,6 +10,11 @@ varying vec3 wp;
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// The water's mesh carries no tangents, and without them a normal map does
+	// nothing. Ice lies flat and its ripples are laid out by world x and z.
+	// (binormal = normal x tangent, Godot's rule: up x +x is -z)
+	TANGENT = vec3(1.0, 0.0, 0.0);
+	BINORMAL = vec3(0.0, 0.0, -1.0);
 }
 
 void fragment() {

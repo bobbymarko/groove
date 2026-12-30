@@ -19,3 +19,9 @@ file_logging/enable_file_logging.pc=false
 
 renderer/rendering_method="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+
+[physics]
+
+; The server has no bodies: neither engine is started or stepped (as in the game).
+3d/physics_engine="Dummy"
+2d/physics_engine="Dummy"

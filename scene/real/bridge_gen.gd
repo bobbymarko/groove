@@ -2,7 +2,9 @@ class_name BridgeGen
 ## A timber trail bridge over a side stream, built from boxes along the trail's
 ## own line (it follows the trail's bends and grade): plank deck on two
 ## stringers, posts and two rails each side, a timber bent with a cross brace
-## on each bank, and stone abutments at the ends. Runs on the terrain worker.
+## on each bank, and stone abutments at the ends. Runs on a worker thread for
+## both TerrainStreamer's creeks and MapTerrain's route bridges (several at
+## once), so build() must keep to its own locals and read-only tables.
 
 const WOOD := Color(0.42, 0.3, 0.2, 1.0)
 const STONE := Color(0.3, 0.29, 0.27, 0.0)
@@ -38,7 +40,7 @@ static func build(zc: float, half: float, deck_top: float, creek_half: float, t:
 			_box(b, (pa + pc) * 0.5, (pc - pa) * 0.52, a.up * 0.2, a.side * 0.1, WOOD * Color(0.8, 0.8, 0.8, 1.0))
 		s = s1
 	# Posts every 2 m, rails between them at 0.55 m and 1.05 m.
-	var n := int(round(half * 2.0 / 2.0))
+	var n := maxi(1, int(round(half * 2.0 / 2.0)))     # (a bridge under 1 m: still a post at each end)
 	for side in ([-1.0, 1.0] if rails else []):
 		var prev := {}
 		for j in n + 1:

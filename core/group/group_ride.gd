@@ -11,6 +11,7 @@ const RETRY_SECONDS := 3.0
 const CONNECT_SECONDS := 10.0
 const LOOK_SECONDS := 1.0        ## between looks sent, while picking one
 const LOOK_WAIT := 2.0           ## for a rider's look, before drawing them without
+const SILENT_SECONDS := 10.0     ## a server says where everyone is five times a second: this long with nothing, the line is dead
 
 var state := State.OFF
 var problem := ""                ## why joining failed, for the sheet
@@ -35,6 +36,7 @@ var _looks := false              ## this server passes looks along
 var _sent_look := {}
 var _look_clock := 0.0
 var _me := PackedByteArray()     ## our latest state; empty when not on a ride
+var _silent := 0.0               ## since the server last said anything
 
 
 ## secret: this install's own, never sent; the server gets a key made from it
@@ -71,7 +73,11 @@ func leave() -> void:
 
 ## Others out on the trail, not just in the menus.
 func riding() -> int:
-	return riders.values().filter(func(r: Dictionary) -> bool: return r.track.fresh).size()
+	var n := 0
+	for r: Dictionary in riders.values():
+		if r.track.fresh:
+			n += 1
+	return n
 
 
 func joined() -> bool:
@@ -111,6 +117,7 @@ func step(delta: float) -> void:
 	if state == State.OFF:
 		return
 	_clock += delta
+	_silent += delta                 # counted before listening: after a long frame, what waited on the line still counts as heard
 	if _ws == null:
 		if _clock >= RETRY_SECONDS:
 			_connect()
@@ -137,6 +144,12 @@ func step(delta: float) -> void:
 			_ws.close()
 			_lost()
 		return
+	# A line that died without a word (Wi-Fi gone, no reset) looks open until the
+	# system gives up on it, minutes later, with everyone frozen where they were.
+	if _silent > SILENT_SECONDS:
+		_ws.close()
+		_lost()
+		return
 	var now := Time.get_ticks_msec() / 1000.0
 	for r in riders.values():
 		r.track.step(now, delta)
@@ -147,15 +160,20 @@ func step(delta: float) -> void:
 			_send_clock = 0.0
 			_ws.send_text("{}")
 	elif _send_clock >= 1.0 / GroupProtocol.UPDATE_HZ:
-		_send_clock = 0.0
+		# Keep what is left over, so the rate is the full five a second and not
+		# one frame short of it; a long frame still sends only once.
+		_send_clock = fmod(_send_clock, 1.0 / GroupProtocol.UPDATE_HZ)
 		_ws.send(_me)
 
 
 func _send_look(delta: float) -> void:
 	_look_clock += delta
-	if not _looks or look.is_empty() or look == _sent_look or _look_clock < LOOK_SECONDS:
+	# (The clock first: comparing two looks walks both, and this runs every frame.)
+	if not _looks or look.is_empty() or _look_clock < LOOK_SECONDS:
 		return
 	_look_clock = 0.0
+	if look == _sent_look:
+		return
 	_sent_look = look
 	var m := JSON.stringify({"t": "look", "look": look})
 	if m.to_utf8_buffer().size() <= GroupProtocol.MAX_LOOK:
@@ -188,6 +206,7 @@ func _lost() -> void:
 
 
 func _hear(b: PackedByteArray, text: bool) -> void:
+	_silent = 0.0
 	if not text:
 		var now := Time.get_ticks_msec() / 1000.0
 		var snap := GroupProtocol.read_snapshot(b)
@@ -211,6 +230,7 @@ func _hear(b: PackedByteArray, text: bool) -> void:
 			state = State.JOINED
 			problem = ""
 			_was_joined = true
+			_silent = 0.0
 			_send_clock = 0.0
 			_looks = m.get("looks") == true
 			_sent_look = {}
@@ -248,6 +268,13 @@ func _refused(why: String) -> void:
 			_give_up("That server needs the right password")
 		"full": _give_up("That ride is full")
 		"version": _give_up("That server needs a different version of Groove")
+		"busy":
+			# Too many messages at once, as a stalled line lets go of them: on a
+			# ride that is a hiccup to come back from, not a reason to drop out.
+			if _was_joined:
+				_lost()
+			else:
+				_give_up("The server closed the connection")
 		_: _give_up("The server closed the connection")
 
 

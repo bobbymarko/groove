@@ -45,11 +45,15 @@ static var force_card := -1   ## tooling: always this shot
 static var force_at := -1.0   ## tooling: from here along the trail
 
 var wash := WASH              ## how much ink lies over the world once the menus are up (set before it enters the tree)
-var intro := true             ## false: no pivot, the picture just fades up (the summary)
+var intro := true             ## false: no pivot and no fade of its own, the picture is there at once (the Summary: it arrives behind the loading screen, whose fade shows it)
 var place := ""               ## the scenery to show; "" for any of the shots
 var scene: RideScene
 var _still: TextureRect       ## what hold() left
 var _token := 0               ## the latest place asked for
+var _holders: Array[int] = [] ## who asked for hold() and is still up (instance ids; 0 for one that did not say)
+var _fade: Tween              ## the fade to dark before another world is built
+var _swapping := false        ## a world is on its way (dark, or the two frames after)
+var _built := false           ## the first world has been asked for
 var _ink: ColorRect
 var _cover: ColorRect
 var _card: Dictionary
@@ -83,40 +87,84 @@ func _ready() -> void:
 	# The world is built a moment later: when Home is the first screen, the
 	# window is still setting up its children now, and the realistic look's
 	# bakes (leaf atlas, rock detail) need to add viewports to it.
-	_build_world.call_deferred()
+	_first_world.call_deferred()
+
+
+func _first_world() -> void:
+	_built = true
+	if not is_held():              # held already: resume() builds it
+		_build_world()
 
 
 ## Another place: dark, then up out of it again as on arriving. Nothing to do
-## when it is already there and live.
+## when it is already there and live, or on its way. While held (a panel with a
+## world of its own is up) the place is only noted: resume() builds it.
 func show_place(id: String) -> void:
-	if id == place and scene != null:
+	if id == place and (scene != null or _swapping or is_held()):
 		return
 	place = id
+	if is_held() or not _built:      # (not built yet: _first_world will find the new place)
+		return
+	_swap()
+
+
+## To dark, the old world goes, and the one for `place` is built.
+func _swap() -> void:
 	_token += 1
 	var token := _token
-	if _clock < 0.0 and scene == null and _still == null:
-		return                       # not built yet: _build_world will find the new place
+	_swapping = true
 	set_process(false)
-	var t := create_tween()
-	t.tween_property(_cover, "modulate:a", 1.0, SWAP)
-	await t.finished
-	if token != _token:
+	if _fade:
+		_fade.kill()               # (the swap it belonged to has given up: its token is old)
+	_fade = create_tween()
+	_fade.tween_property(_cover, "modulate:a", 1.0, SWAP)
+	await _fade.finished           # (killed by hold() or a later swap, this never comes back)
+	if token != _token or not is_inside_tree():
 		return
 	if scene:
+		# The picture stays under the dark until the next world is up: a panel
+		# opened meanwhile (hold) still has something to show behind it.
+		if _clock >= 0.0:
+			_keep_still()
 		scene.queue_free()
 		scene = null
-	if _still:
-		_still.queue_free()
-		_still = null
 	# As in ScenePicker: the old world's shared settings are free a frame after it goes.
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if token != _token or not is_inside_tree():
 		return
+	_swapping = false
 	_clock = -1.0
 	_waited = 0.0
 	_build_world()
 	set_process(true)
+
+
+## `by` (or the one that called hold() without saying who) is done: once nobody
+## holds it any more, the still becomes a live world again, at the place asked
+## for last.
+func resume(by: Node = null) -> void:
+	_holders.erase(by.get_instance_id() if by else 0)
+	_wake()
+
+
+## Live again, unless somebody still holds it, or it is live or on its way already.
+func _wake() -> void:
+	if not is_inside_tree() or is_held() or scene != null or _swapping or not _built:
+		return
+	_swap()
+
+
+## Is a panel with a world of its own still up? One that has gone (freed, or on
+## its way out) without saying so does not count.
+func is_held() -> bool:
+	for i in range(_holders.size() - 1, -1, -1):
+		if _holders[i] == 0:
+			continue
+		var n := instance_from_id(_holders[i]) as Node
+		if n == null or n.is_queued_for_deletion() or not n.is_inside_tree():
+			_holders.remove_at(i)
+	return not _holders.is_empty()
 
 
 static func card_for(id: String) -> Dictionary:
@@ -158,6 +206,9 @@ func _process(delta: float) -> void:
 			return
 		_frame(animal)
 		_clock = 0.0
+		if _still:                     # the last world's picture, kept under the dark till now
+			_still.queue_free()
+			_still = null
 		if not intro:
 			_clock = PIVOT
 	else:
@@ -177,33 +228,62 @@ func _process(delta: float) -> void:
 	var back := Vector3(_look.x, 0.0, _look.z).normalized() * DRIFT * (1.0 - k)
 	scene.debug_eye = _eye - back + Vector3.UP * 0.3 * (1.0 - k)
 	scene.debug_target = scene.debug_eye + dir * 10.0
+	if _clock >= PIVOT + OPEN:
+		set_process(false)             # settled: the camera, the cover and the wash stay as they are (show_place starts it again)
 
 
 ## Another realistic scene is about to be built (Settings → Look's preview):
 ## two at once fight over the realistic look's shared settings (the sun, the
 ## eye, the canopy shade), so the world here becomes a still of its last frame
-## and lets its scene go.
-func hold() -> void:
-	if scene == null:
-		return
-	_token += 1                    # a place still on its way gives up
-	set_process(true)
+## and lets its scene go. `by` is the panel asking: the world comes back when
+## it says resume(), and also when it simply leaves the tree, so no way of
+## closing a panel can leave the still behind.
+func hold(by: Node = null) -> void:
+	var id := by.get_instance_id() if by else 0
+	if not _holders.has(id):
+		_holders.append(id)
+	if by and not by.tree_exited.is_connected(_holder_left):
+		by.tree_exited.connect(_holder_left)
+	_token += 1                    # a place still on its way gives up, wherever it had got to
+	_swapping = false
+	if _fade:
+		_fade.kill()               # or it would go on to cover the still in black
+		_fade = null
+	set_process(false)             # nothing moves in a still
+	if scene:
+		if _clock >= 0.0:          # (before that it has not drawn a frame worth keeping)
+			_keep_still()
+		scene.queue_free()
+		scene = null
+	_cover.modulate.a = 0.0 if _still else 1.0
+	_ink.modulate.a = 1.0
+	if not _revealed:
+		_revealed = true
+		reveal.emit()
+
+
+func _holder_left() -> void:
+	if is_inside_tree():
+		_wake.call_deferred()      # (is_held drops the one that left)
+
+
+## The live world's last frame as a picture, where the world is.
+func _keep_still() -> void:
+	if _still:
+		_still.queue_free()
+		_still = null
+	var img := scene._viewport.get_texture().get_image() if DisplayServer.get_name() != "headless" else null
+	if img == null:
+		return                         # nothing is drawn without a window (the self-test): dark, as before a first frame
 	var still := TextureRect.new()
 	_still = still
-	still.texture = ImageTexture.create_from_image(scene._viewport.get_texture().get_image())
+	still.texture = ImageTexture.create_from_image(img)
 	still.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	still.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	still.stretch_mode = TextureRect.STRETCH_SCALE
 	still.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(still)
-	move_child(still, scene.get_index())
-	scene.queue_free()
-	scene = null
-	_cover.modulate.a = 0.0
-	_ink.modulate.a = 1.0
-	if not _revealed:
-		_revealed = true
-		reveal.emit()
+	move_child(still, scene.get_index() + 1)   # over the world, under the wash and the cover
 
 
 func is_revealed() -> bool:

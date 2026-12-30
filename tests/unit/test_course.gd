@@ -108,3 +108,18 @@ func test_climbs_meet_the_intervals() -> void:
 		assert_true(absf(skip_last - summit) < 0.12 * summit, "%s: a skip past the last hard block lands %.0f m from the summit" % [file, skip_last - summit])
 		assert_true(absf(at_first - climb) < 400.0, "%s: the climb starts %.0f m from the first hard block" % [file, at_first - climb])
 		assert_true(absf(at_last - summit) < 0.12 * summit, "%s: the summit is %.0f m from the last hard block's end" % [file, at_last - summit])
+
+
+func test_asking_again_gives_the_same_course_in_its_own_copy() -> void:
+	var w := WorkoutLoader.load_file("res://workouts/vo2_5x4.zwo", 250)
+	var a := Course.make(w, 250.0, 85.0, "summer")
+	var b := Course.make(w, 250.0, 85.0, "autumn")
+	assert_true(a != b)
+	assert_eq(a.lats, b.lats)
+	assert_near(a.length, b.length, 0.001)
+	assert_eq(a.biomes[0].id, "summer")            # the second ask did not repaint the first
+	assert_eq(b.biomes[0].id, "autumn")
+	var harder := Course.make(w, 330.0, 85.0, "summer")
+	assert_eq(harder.biomes[0].id, "summer")
+	assert_true(Course.plan_for(w, 330.0, 85.0) == Course.plan_for(w, 250.0, 85.0) or harder.lats != a.lats, "another rider's climbs are laid afresh")
+

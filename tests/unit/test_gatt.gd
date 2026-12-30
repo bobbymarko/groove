@@ -68,3 +68,12 @@ func test_heart_rate_formats() -> void:
 	assert_eq(Gatt.parse_heart_rate(PackedByteArray([0x16, 0x7A])), 122)          # flags with contact bits
 	assert_eq(Gatt.parse_heart_rate(PackedByteArray([0x01, 0x2C, 0x01])), 300)    # uint16 form
 	assert_eq(Gatt.parse_heart_rate(PackedByteArray([0x01])), -1)
+	assert_eq(Gatt.parse_heart_rate(PackedByteArray([0x04, 0x7A])), 0, "can sense skin contact and has none: no reading")
+	assert_eq(Gatt.parse_heart_rate(PackedByteArray([0x05, 0x2C, 0x01])), 0, "the same in the uint16 form")
+	assert_eq(Gatt.parse_heart_rate(PackedByteArray([0x02, 0x7A])), 122, "cannot sense contact at all: the bit means nothing")
+
+
+## Power is signed on the wire; a negative reading must not reach the ride's sums.
+func test_indoor_bike_data_power_is_never_negative() -> void:
+	var r := Gatt.parse_indoor_bike_data(PackedByteArray([0x41, 0x00, 0xFB, 0xFF]))   # no speed, power -5
+	assert_eq(r.power_w, 0)

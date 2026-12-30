@@ -11,12 +11,10 @@ var fpv_yaw := 0.0          ## debug: first person head turn (radians, + = left)
 var ground_height: Callable ## func(x, z) -> float; terrain height, for clearance
 const CLEARANCE := 1.0      ## metres the lens stays above the ground
 
-var _t := 0.0
 var _punch := 0.0           ## hit camera: 1 right after a zombie hit, eases back to 0
 var _base_fov := -1.0
 var _punch_side := 1.0      ## which side the camera swings to
 const PUNCH_SECONDS := 1.4
-var _noise := FastNoiseLite.new()
 var _smooth_pos := Vector3.ZERO
 var _initialized := false
 
@@ -25,12 +23,8 @@ func _init() -> void:
 	fov = 56.0
 	near = 0.3
 	far = 3000.0
-	_noise.seed = 99
-	_noise.frequency = 1.0
-	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 
 
-## anchor: a point on the trail behind the rider; ground_y: terrain height under it.
 func _ground(at: Vector3, fallback: float) -> float:
 	if ground_height.is_valid():
 		var h: Variant = ground_height.call(at.x, at.z)
@@ -39,8 +33,8 @@ func _ground(at: Vector3, fallback: float) -> float:
 	return fallback
 
 
+## anchor: a point on the trail behind the rider; ground_y: terrain height under it.
 func update_follow(rider_pos: Vector3, heading: Vector3, anchor: Vector3, ground_y: float, speed: float, delta: float) -> void:
-	_t += delta
 	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
 	var target := anchor + Vector3.UP * follow_height
 	if absf(orbit) > 0.001:
@@ -57,7 +51,9 @@ func update_follow(rider_pos: Vector3, heading: Vector3, anchor: Vector3, ground
 	if _base_fov < 0.0:
 		_base_fov = fov
 	var k_zoom := sin(PI * _punch) if _punch > 0.0 else 0.0
-	fov = _base_fov * (1.0 - 0.22 * k_zoom)
+	var want_fov := _base_fov * (1.0 - 0.22 * k_zoom)
+	if fov != want_fov:          # (the same number every frame but in a punch)
+		fov = want_fov
 	target.y = maxf(target.y, _ground(target, ground_y) + CLEARANCE)
 	if not _initialized:
 		_smooth_pos = target
@@ -65,9 +61,7 @@ func update_follow(rider_pos: Vector3, heading: Vector3, anchor: Vector3, ground
 	_smooth_pos = _smooth_pos.lerp(target, clampf(delta * 4.0, 0.0, 1.0))
 	# Never let smoothing carry the lens into a rising slope.
 	_smooth_pos.y = maxf(_smooth_pos.y, _ground(_smooth_pos, ground_y) + CLEARANCE)
-	var pos := _smooth_pos
-	pos.y = maxf(pos.y, _ground(pos, ground_y) + CLEARANCE * 0.8)
-	global_position = pos
+	global_position = _smooth_pos
 	var k_look := sin(PI * _punch) if _punch > 0.0 else 0.0
 	var look := rider_pos + Vector3.UP * 0.9 + (flat * look_ahead * (1.0 - 0.8 * k_look) if absf(orbit) <= 0.001 else Vector3.ZERO)
 	look_at(look, Vector3.UP)
@@ -79,17 +73,17 @@ func punch(side: float = 1.0) -> void:
 	_punch_side = 1.0 if side >= 0.0 else -1.0
 
 
-## First person (the realistic look): the rider's eyes over the bars, looking
-## down the trail, rolling gently into curves. No sway with the pedal strokes:
-## Bob found it made him motion sick (2026-11-21).
-## First person: the eye sits on the bike; `forward` is where the bike is
-## heading a moment ahead. The view eases toward it (about a third of a second)
-## so it turns with the bike through bends, and never rolls, so bends and
-## bumps do not rock the screen (Bob, 2026-11-21: the swaying made him motion sick).
+## First person (the realistic look): the eye sits on the bike; `forward` is where
+## the bike is heading a moment ahead. The view eases toward it (about a third of a
+## second) so it turns with the bike through bends, and never rolls or sways with the
+## pedal strokes, so bends and bumps do not rock the screen (Bob, 2026-11-21: the
+## swaying made him motion sick).
 func update_fpv(eye: Vector3, forward: Vector3, delta: float) -> void:
 	if not _initialized:
 		_smooth_pos = forward
 		_initialized = true
+	if _smooth_pos.dot(forward) < -0.95:
+		_smooth_pos = forward        # turned right round in one frame: halfway between is nowhere to look
 	_smooth_pos = _smooth_pos.lerp(forward, 1.0 - exp(-delta / 0.3)).normalized()
 	global_position = eye
 	look_at(eye + _smooth_pos, Vector3.UP)
@@ -123,6 +117,8 @@ func update_view(id: String, rider_pos: Vector3, heading: Vector3, delta: float)
 		_smooth_pos = flat
 		_swing = _side
 		_initialized = true
+	if _smooth_pos.dot(flat) < -0.95:
+		_smooth_pos = flat           # (as in first person)
 	_smooth_pos = _smooth_pos.lerp(flat, 1.0 - exp(-delta / (0.9 if id == "drone" else 0.3))).normalized()
 	_swing = move_toward(_swing, _side, delta * 0.9)
 	var spot := view_spot(id, rider_pos, _smooth_pos, sin(_swing * PI * 0.5))

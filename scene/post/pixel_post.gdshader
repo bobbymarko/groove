@@ -25,7 +25,8 @@ vec3 nearest(vec3 c) {
 	float best = 1e9;
 	vec3 out_c = c;
 	for (int i = 0; i < palette_size; i++) {
-		float d = distance(c, palette[i]);
+		vec3 v = c - palette[i];
+		float d = dot(v, v);      // (squared distance: the same colour wins, with no square root)
 		if (d < best) {
 			best = d;
 			out_c = palette[i];
@@ -34,22 +35,24 @@ vec3 nearest(vec3 c) {
 	return out_c;
 }
 
-// Average along the line to the frame centre: speed streaks that grow toward the edges.
-vec3 radial(sampler2D tex, vec2 uv, float k) {
-	vec2 d = uv - vec2(0.5);
-	vec2 step = d * k * 0.22;
-	vec3 acc = vec3(0.0);
-	for (int i = 0; i < 8; i++) {
-		acc += texture(tex, uv + step * (float(i) / 7.0 - 0.5)).rgb;
-	}
-	return acc / 8.0;
-}
-
 void fragment() {
 	vec2 uv = UV;
 	float r = length(uv - vec2(0.5)) / 0.7071;
 	float k = smoothstep(blur_edge, 1.0, r) * motion_blur;
-	vec3 c = k > 0.002 ? radial(TEXTURE, uv, k) : texture(TEXTURE, uv).rgb;
+	vec3 c;
+	if (k > 0.002) {
+		// Average along the line to the frame centre: speed streaks that grow toward the edges.
+		// (read here, not in a function of its own: handing TEXTURE to a function
+		// makes the engine print an error for every compile without a window)
+		vec2 streak = (uv - vec2(0.5)) * k * 0.22;
+		c = vec3(0.0);
+		for (int i = 0; i < 8; i++) {
+			c += texture(TEXTURE, uv + streak * (float(i) / 7.0 - 0.5)).rgb;
+		}
+		c /= 8.0;
+	} else {
+		c = texture(TEXTURE, uv).rgb;
+	}
 	// Edge strength from the four neighbours in the low-res image.
 	vec3 n = texture(TEXTURE, uv + vec2(0.0, -texel.y)).rgb;
 	vec3 s = texture(TEXTURE, uv + vec2(0.0, texel.y)).rgb;

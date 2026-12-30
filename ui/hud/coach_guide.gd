@@ -172,10 +172,11 @@ func _close_sheet() -> void:
 		s.close()
 
 
-## Home's `method` opens the sheet, unless it is already showing a `panel`.
+## Home's `method` opens the sheet, unless it is already showing a `panel`
+## (one sliding shut is not: its panel goes when the slide ends).
 func _open_sheet(method: String, panel: Variant) -> void:
 	var s := _side()
-	if s and s.is_open() and _panel(panel) != null:
+	if s and s.is_open() and not s.is_closing() and _panel(panel) != null:
 		return
 	home.call(method)
 

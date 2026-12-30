@@ -88,25 +88,27 @@ func answer_commands() -> void:
 
 func _obey(what: String, who: String) -> String:
 	var n := 0
+	var banned_before := server.bans.size()
 	match what:
 		"list":
-			var here := server.names()
+			var here := server.listing()
 			var text := "%d of %d riders%s" % [here.size(), server.max_riders, ": " + ", ".join(here) if not here.is_empty() else ""]
-			return text + ("\nBanned: " + ", ".join(PackedStringArray(server.bans.values())) if not server.bans.is_empty() else "")
+			return text + ("\nBanned: " + ", ".join(server.banned()) if not server.bans.is_empty() else "")
 		"kick": n = server.kick(who)
 		"ban": n = server.ban(who)
 		"unban": n = server.unban(who)
 	if n == 0:
-		return "Nobody called \"%s\" is %s" % [who, "banned" if what == "unban" else "here"]
-	if what == "ban" and not server.bans.values().any(func(b: String) -> bool: return b.to_lower() == who.strip_edges().to_lower()):
-		return "Kicked: %s, but their Groove sent nothing to ban them by" % who
-	return "%s: %s" % [{"kick": "Kicked", "ban": "Banned", "unban": "Unbanned"}[what], who]
+		return "Nobody called \"%s\" is %s" % [who, "banned" if what == "unban" else "here (a number goes as 7 or id 7; a bare #7 is eaten by the shell)"]
+	if what == "ban" and server.bans.size() == banned_before and not server.bans.values().any(func(b: String) -> bool: return b.to_lower() == who.strip_edges().to_lower()):
+		return "Kicked: %s, but their Groove sent nothing to ban them by" % ", ".join(server.last_sent_away)
+	# Who it hit, not what was typed: "kick 7" sends away a rider NAMED 7 before rider number 7.
+	return "%s: %s" % [{"kick": "Kicked", "ban": "Banned", "unban": "Unbanned"}[what], who if what == "unban" else ", ".join(server.last_sent_away)]
 
 
 ## From the second run: hand a command over and wait for the answer.
 static func ask(args: PackedStringArray, folder: String) -> String:
 	if args[0] != "list" and args.size() < 2:
-		return "Who? For example: %s Sam" % args[0]
+		return "Who? For example: %s Sam" % args[0] + ("" if args[0] == "unban" else ", or by the number \"list\" shows: %s 7" % args[0])
 	var box := folder.path_join("commands")
 	if not DirAccess.dir_exists_absolute(box):
 		return "The server isn't running"

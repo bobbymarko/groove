@@ -6,10 +6,12 @@ extends Node
 const HELLO_SECONDS := 5.0       ## to say hello before being dropped
 const QUIET_SECONDS := 30.0      ## riders say something at least every few seconds
 const MAX_MESSAGES := 30.0       ## a second, from one rider
+const FLOOD := 300.0             ## positions beyond the allowance passed over before the rider is sent away
 const LOOKS_AT_ONCE := 8         ## to one rider, each snapshot: a full ride's looks trickle in
 const MAX_WAITING := 16          ## connections that have not said hello yet
 
 const WRONG_PASSWORD_SECONDS := 1.0   ## before saying so: guessing is slow
+const BAN_KEY_SHOWN := 6         ## letters of a banned rider's key shown to tell two bans under one name apart
 
 var title := ""                  ## the server's name, shown to those who join
 var scene := "summer"
@@ -23,6 +25,7 @@ signal bans_changed
 var _tcp := TCPServer.new()
 var _peers: Array[Dictionary] = []   ## {ws, id (0 before hello), name, key, state, look, owed (ids whose look they lack), age, quiet, allowance, refuse_at}
 var _next_id := 1
+var last_sent_away: Array[String] = []   ## who the last kick or ban hit, as "Name #7": the reply says so
 var _clock := 0.0
 
 
@@ -54,12 +57,13 @@ func step(delta: float) -> void:
 		ws.max_queued_packets = 256
 		if ws.accept_stream(stream) == OK:
 			_peers.append({"ws": ws, "id": 0, "name": "", "key": "", "refuse_at": INF, "state": PackedByteArray(), "look": {}, "owed": {}, "age": 0.0, "quiet": 0.0, "allowance": MAX_MESSAGES})
-	for p in _peers.duplicate():
+	for p in _peers:                 # (reading never adds or removes a rider, so no copy of the list)
 		_read(p, delta)
-	for p in _peers.duplicate():
+	for i in range(_peers.size() - 1, -1, -1):   # backwards: dropping one leaves those still to check where they were
+		var p := _peers[i]
 		var gone: bool = p.ws.get_ready_state() == WebSocketPeer.STATE_CLOSED
 		if gone or (p.id == 0 and p.age > HELLO_SECONDS) or p.quiet > QUIET_SECONDS:
-			_drop(p)
+			_drop(i)
 	_clock += delta
 	if _clock >= 1.0 / GroupProtocol.UPDATE_HZ:
 		_clock = fmod(_clock, 1.0 / GroupProtocol.UPDATE_HZ)
@@ -80,8 +84,13 @@ func _read(p: Dictionary, delta: float) -> void:
 		var b := ws.get_packet()
 		p.allowance -= 1.0
 		if p.allowance < 0.0:
-			_refuse(p, "busy")
-			return
+			# A line that stalls for some seconds lets go of all its positions at
+			# once. Those are old news, passed over; only a real flood is sent away.
+			if ws.was_string_packet() or p.allowance < -FLOOD:
+				_refuse(p, "busy")
+				return
+			p.quiet = 0.0
+			continue
 		p.quiet = 0.0
 		if not ws.was_string_packet():
 			if p.id > 0 and b.size() == GroupProtocol.STATE_BYTES and not GroupProtocol.read_state(b).is_empty():
@@ -108,7 +117,7 @@ func _read(p: Dictionary, delta: float) -> void:
 ## Kept as it came, if small enough: the server doesn't know the parts, so
 ## each rider's Groove makes sense of it (CharacterLook.sanitize).
 func _take_look(p: Dictionary, look: Variant) -> void:
-	if not look is Dictionary or look == p.look or JSON.stringify(look).length() > GroupProtocol.MAX_LOOK:
+	if not look is Dictionary or look == p.look or JSON.stringify(look).length() > GroupProtocol.MAX_LOOK + 256:   # whole numbers come back as "1.0", so our copy runs a little longer than what they sent
 		return
 	p.look = look
 	for o in _peers:
@@ -164,8 +173,9 @@ func _free_id() -> int:
 	return id
 
 
-func _drop(p: Dictionary) -> void:
-	_peers.erase(p)
+func _drop(i: int) -> void:
+	var p := _peers[i]
+	_peers.remove_at(i)              # by place: erase() would compare whole riders to find this one
 	p.ws.close()
 	if p.id > 0:
 		for o in _peers:
@@ -187,27 +197,57 @@ func _say(p: Dictionary, m: Dictionary) -> void:
 		p.ws.send_text(JSON.stringify(m))
 
 
-## Names of everyone here, in the order they came.
-func names() -> Array[String]:
+## Everyone here as "Name #7": the number tells two riders with one name apart.
+func listing() -> Array[String]:
 	var out: Array[String] = []
 	for p in _peers:
 		if p.id > 0:
-			out.append(p.name)
+			out.append("%s #%d" % [p.name, p.id])
 	return out
 
 
-## Send away everyone by that name (any case). Returns how many.
+## The number in "7", "#7", "id 7" or "Sam #7", and the name before a "#" if
+## there is one: [number, name]. Number 0 when `who` is only a name. The forms
+## without "#" are there because a shell reads an unquoted "#7" as a comment.
+static func _number(who: String) -> Array:
+	var w := who.strip_edges()
+	var digits := w
+	var before := ""
+	var at := w.rfind("#")
+	if at >= 0:
+		before = w.left(at).strip_edges()
+		digits = w.substr(at + 1).strip_edges()
+	elif w.to_lower().begins_with("id "):
+		digits = w.substr(3).strip_edges()
+	if not digits.is_valid_int() or int(digits) <= 0:
+		return [0, ""]
+	return [int(digits), before]
+
+
+## Send away everyone by that name (any case), or the one rider with that
+## number from `list`. A name is tried first, so a rider who calls themselves
+## "7" or "x #3" does not get somebody else sent away. Returns how many.
 func kick(who: String, why := "kicked") -> int:
-	var n := 0
+	var w := who.strip_edges().to_lower()
+	var out: Array[Dictionary] = []
 	for p in _peers:
-		if p.id > 0 and str(p.name).to_lower() == who.strip_edges().to_lower():
-			if why == "banned" and p.key != "":
-				bans[p.key] = p.name
-			_refuse(p, why)
-			n += 1
-	if why == "banned" and n > 0:
+		if p.id > 0 and str(p.name).to_lower() == w:
+			out.append(p)
+	if out.is_empty():
+		var num := _number(who)
+		for p in _peers:
+			# ("Sam #7" must be a Sam: a slip in the number does not hit a stranger.)
+			if p.id > 0 and int(p.id) == int(num[0]) and (num[1] == "" or str(p.name).to_lower() == str(num[1]).to_lower()):
+				out.append(p)
+	last_sent_away.clear()
+	for p in out:
+		last_sent_away.append("%s #%d" % [p.name, p.id])
+		if why == "banned" and p.key != "":
+			bans[p.key] = p.name
+		_refuse(p, why)
+	if why == "banned" and not out.is_empty():
 		bans_changed.emit()
-	return n
+	return out.size()
 
 
 ## Keep them out: by the key their copy of Groove sends, as names are easily
@@ -216,10 +256,26 @@ func ban(who: String) -> int:
 	return kick(who, "banned")
 
 
+## The banned names for `list`. Two bans under one name each get the start of
+## their key after them, "Sam (3fa9c1)", which unban takes in place of the name.
+func banned() -> Array[String]:
+	var times := {}
+	for k in bans:
+		var nm := str(bans[k]).to_lower()
+		times[nm] = int(times.get(nm, 0)) + 1
+	var out: Array[String] = []
+	for k in bans:
+		out.append(str(bans[k]) if times[str(bans[k]).to_lower()] < 2 else "%s (%s)" % [bans[k], str(k).left(BAN_KEY_SHOWN)])
+	return out
+
+
+## By name, or by the start of the key `banned()` shows next to a name that is
+## banned twice: by name alone both would be let back in together.
 func unban(who: String) -> int:
 	var n := 0
+	var w := who.strip_edges().to_lower()
 	for k in bans.keys():
-		if str(bans[k]).to_lower() == who.strip_edges().to_lower():
+		if str(bans[k]).to_lower() == w or (w.length() >= BAN_KEY_SHOWN and str(k).to_lower().begins_with(w)):
 			bans.erase(k)
 			n += 1
 	if n > 0:
@@ -244,6 +300,8 @@ func _send_snapshot() -> void:
 
 
 func _send_looks(p: Dictionary) -> void:
+	if p.owed.is_empty():
+		return                       # nearly always: no list to make five times a second
 	for id: int in p.owed.keys().slice(0, LOOKS_AT_ONCE):
 		p.owed.erase(id)
 		for o in _peers:

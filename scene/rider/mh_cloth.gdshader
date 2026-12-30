@@ -51,7 +51,8 @@ void fragment() {
 	}
 	if (!FRONT_FACING) {
 		ALBEDO *= 0.3;           // the inside of a sleeve or waistband is in shade
-		NORMAL = -NORMAL;
+		// (NORMAL is left as it comes: the engine has already turned it for this side.
+		// Turned again it was the outside's, and the inside caught the outside's light and sheen.)
 	}
 	// Creases in the fabric picture hold a little shadow (cheap cavity light).
 	float cav = smoothstep(0.05, 0.45, dot(t, vec3(0.333)));

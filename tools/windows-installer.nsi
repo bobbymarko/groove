@@ -5,7 +5,7 @@
 ; uninstaller listed in Windows' Apps settings. Riding data lives apart, in
 ; %APPDATA%\Groove, and is never touched.
 ; The in-app updater (core/update/updater.gd) runs it as
-;   Groove-x-windows-setup.exe /S /RELAUNCH /D=<install folder>
+;   Groove-x-windows-setup.exe /S /RELAUNCH      (the folder comes from the registry, InstallDirRegKey below)
 ; after Groove quits: it waits for Groove.exe to be free, replaces it quietly
 ; and starts the new version.
 ; The window is dark, in the game's colours, with the menu's mountains on the

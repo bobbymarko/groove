@@ -11,12 +11,14 @@ var _ride: Dictionary = {}
 func _ready() -> void:
 	_journal_path = App.last_ride_journal
 	var j := RideRecorder.load_journal(_journal_path) if _journal_path != "" else {}
-	var meta: Dictionary = j.get("meta", {})
-	var samples: Array = j.get("samples", [])
+	# A damaged file can hold anything under these names: only the right shapes are taken.
+	var meta: Dictionary = j.get("meta") if j.get("meta") is Dictionary else {}
+	var samples: Array = j.get("samples") if j.get("samples") is Array else []
+	var end: Dictionary = j.get("end") if j.get("end") is Dictionary else {}
 	_ride = {
 		"journal": _journal_path, "fit": _journal_path.get_basename() + ".fit", "meta": meta,
 		"samples": samples.size(), "trace": samples,
-		"completed": bool(j.get("end", {}).get("completed", false)), "finished": j.has("end"),
+		"completed": bool(end.get("completed", false)), "finished": j.has("end"),
 	}
 	App.prompt_upload = false   # the Sharing card below is the prompt
 	_build_ui()
@@ -50,7 +52,7 @@ func _build_ui() -> void:
 	head.add_child(title_box)
 	HudStyle.section_label(title_box, "Ride complete" if _ride.completed else "Ride ended", 12, HudStyle.CYAN if _ride.completed else HudStyle.ORANGE, 800)
 	HudStyle.label(title_box, str(meta.get("workout", "Ride")), 34, 900)
-	var when := RideRecorder.started_text(int(meta.get("started_at", 0)))
+	var when := RideRecorder.started_text(int(meta.get("started_at", 0)), meta.get("tz"))   # the ride's own clock (rides from before "tz": this computer's)
 	HudStyle.label(title_box, "%s      FTP %d W" % [when, ftp], 13, 500, HudStyle.TEXT_DIM)
 	var spotted := WildSpecies.spotted_line(App.last_ride_spotted)
 	if spotted != "":
@@ -162,13 +164,32 @@ func _build_ui() -> void:
 	reveal_btn.tooltip_text = fit_path
 
 
-## Clickable thumbnail: opens the Lightbox on that shot.
+const THUMB_MAX := 1024           ## px: a thumbnail's picture is halved until it is no wider (the Lightbox reads the whole shot)
+
+
+## Clickable thumbnail: opens the Lightbox on that shot. A shot is a whole
+## window as a PNG: a worker unpacks it and halves it down to a thumbnail's
+## size (the screen would stand still meanwhile, and a 4K shot kept whole is
+## 33 MB of picture drawn 300 px wide), and the picture arrives a moment after its box.
 static func _thumb(strip: Control, shots: Array[String], i: int, size: Vector2) -> void:
-	var img := Image.load_from_file(ProjectSettings.globalize_path(shots[i]))
-	if img == null:
+	var file := ProjectSettings.globalize_path(shots[i])
+	if not FileAccess.file_exists(file):
 		return
 	var tr := TextureRect.new()
-	tr.texture = ImageTexture.create_from_image(img)
+	var id := tr.get_instance_id()
+	var task := WorkerThreadPool.add_task(func() -> void:
+		var img := Image.load_from_file(file)
+		while img != null and img.get_width() > THUMB_MAX:
+			img.shrink_x2()
+		(func() -> void:
+			var box := instance_from_id(id) as TextureRect
+			if box == null:
+				return                 # closed before the picture came
+			if img == null:
+				box.queue_free()       # not a picture after all: no empty box left to click
+			else:
+				box.texture = ImageTexture.create_from_image(img)).call_deferred())
+	tr.tree_exiting.connect(func() -> void: WorkerThreadPool.wait_for_task_completion(task), CONNECT_ONE_SHOT)
 	tr.custom_minimum_size = size
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

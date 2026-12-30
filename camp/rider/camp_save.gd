@@ -37,12 +37,12 @@ static func _encode(v: Variant) -> Variant:
 
 
 static func _decode(v: Variant) -> Variant:
-	if v is String and (v as String).begins_with("#") and (v as String).length() == 7:
+	if v is String and (v as String).begins_with("#") and (v as String).length() == 7 and (v as String).substr(1).is_valid_hex_number():
 		return Color(v)
 	if v is Dictionary:
 		var out := {}
 		for k in v:
-			out[k] = _decode(v[k])
+			out[k] = v[k] if str(k) == "name" and v[k] is String else _decode(v[k])     # a name is never a colour, whatever it spells
 		return out
 	if v is Array:
 		return (v as Array).map(_decode)

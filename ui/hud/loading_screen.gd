@@ -22,6 +22,7 @@ const MIN_TIME := 0.9            ## never shorter than this, seconds
 const CALM_TIME := 0.35          ## frames must have run smoothly for this long before it goes
 const SMOOTH := 0.06             ## a frame under this many seconds counts as smooth
 const FADE := 0.3
+const GIVE_UP := 8.0             ## s of frames that never ran smoothly: it goes anyway (a slow computer was left behind it for good). Engine seconds: under about 8 fps that is 60 frames, however long they take
 
 static var _last := -1           ## the picture shown last time, so the next one differs
 
@@ -30,7 +31,9 @@ var _pic: TextureRect
 var _ring: _Ring
 var _shown := 0.0
 var _calm := 0.0
+var _rough := 0.0                ## s of frames since it was shown, as the engine counts them: it calls any frame longer than about 0.13 s that long (the build itself, too), so the cap below never bites
 var _fading := false
+var _fade: Tween                 ## the fade-out under way, if any
 
 
 func _ready() -> void:
@@ -45,9 +48,15 @@ func show_now() -> void:
 	_pic.texture = load(PICTURES[_next_picture()])
 	_shown = 0.0
 	_calm = 0.0
+	_rough = 0.0
 	_fading = false
+	# Shown again while still fading out: that fade must not end by hiding this one.
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
+	_fade = null
 	_root.modulate.a = 1.0
 	visible = true
+	set_process(true)
 
 
 ## Any picture but the one shown last time.
@@ -113,11 +122,14 @@ func _process(delta: float) -> void:
 	_ring.turn(delta)
 	_shown += delta
 	_calm = _calm + delta if delta < SMOOTH else 0.0
-	if not _fading and _shown >= MIN_TIME and _calm >= CALM_TIME:
+	_rough += minf(delta, 0.25)
+	if not _fading and _shown >= MIN_TIME and (_calm >= CALM_TIME or _rough >= GIVE_UP):
 		_fading = true
-		var t := create_tween()
-		t.tween_property(_root, "modulate:a", 0.0, FADE)
-		t.tween_callback(func() -> void: visible = false)
+		_fade = create_tween()
+		_fade.tween_property(_root, "modulate:a", 0.0, FADE)
+		_fade.tween_callback(func() -> void:
+			visible = false
+			set_process(false))        # nothing to turn or time until it is shown again
 
 
 ## A ring chasing its tail: a bright head going round, its tail fading out behind it.

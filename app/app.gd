@@ -183,6 +183,13 @@ func set_secret(name: String, value: String) -> void:
 	_secrets.save_encrypted_pass(SECRETS_PATH, _install_key())
 
 
+## Several at once ({name: value}), written to disk the once.
+func set_secrets(values: Dictionary) -> void:
+	for key: String in values:
+		_secrets.set_value("secrets", key, str(values[key]))
+	_secrets.save_encrypted_pass(SECRETS_PATH, _install_key())
+
+
 ## The password typed for a group ride server (R52).
 func group_password(address: String) -> String:
 	var known: Variant = _secrets.get_value("secrets", "group_passwords", {})
@@ -309,6 +316,26 @@ func list_rides() -> Array[Dictionary]:
 		if not r.is_empty():
 			out.append(r)
 	return out
+
+
+## Whether list_rides() would find any, without reading them all: a ride is a
+## journal with a sample in it, and the first is its second line.
+func has_rides() -> bool:
+	var d := DirAccess.open(RideRecorder.RIDES_DIR)
+	if d == null:
+		return false
+	for file in d.get_files():
+		if not file.ends_with(".jsonl"):
+			continue
+		var f := FileAccess.open(RideRecorder.RIDES_DIR.path_join(file), FileAccess.READ)
+		while f != null and not f.eof_reached():
+			var line := f.get_line().strip_edges()
+			if line == "":
+				continue
+			var parsed: Variant = JSON.parse_string(line)   # (read as RideRecorder.load_journal reads it)
+			if parsed is Dictionary and parsed.has("s") and not parsed.has("meta"):
+				return true
+	return false
 
 
 ## One of them, or {} when there is nothing in it.
@@ -493,3 +520,23 @@ func distance_text(metres: float, decimals := 1) -> String:
 
 func distance_unit() -> String:
 	return "MI" if imperial() else "KM"
+
+
+## Climbing in the user's unit from metres (feet with miles), and the unit label.
+func climb(metres: float) -> float:
+	return metres * (3.28084 if imperial() else 1.0)
+
+
+func climb_unit() -> String:
+	return "FT" if imperial() else "M"
+
+
+## `path` if nothing is there, else the same name with " (2)", " (3)"... before
+## the extension: a file brought in never replaces one already kept.
+static func free_path(path: String) -> String:
+	var out := path
+	var n := 2
+	while FileAccess.file_exists(out):
+		out = "%s (%d).%s" % [path.get_basename(), n, path.get_extension()]
+		n += 1
+	return out

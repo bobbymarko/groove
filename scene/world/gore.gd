@@ -6,6 +6,10 @@ extends CPUParticles3D
 const GREEN := Color("6fd83a")
 const DARK := Color("3f8a1f")
 
+static var _drop: QuadMesh
+static var _drop_mat: StandardMaterial3D
+static var _ramp: Gradient
+
 
 static func burst(parent: Node, at: Vector3, tier: int, away: Vector3) -> void:
 	var g := Gore.new()
@@ -23,18 +27,21 @@ static func burst(parent: Node, at: Vector3, tier: int, away: Vector3) -> void:
 	g.initial_velocity_max = 4.5 + 2.2 * tier
 	g.scale_amount_min = 0.5 + 0.2 * tier
 	g.scale_amount_max = 1.0 + 0.4 * tier
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.09, 0.09)
-	g.mesh = quad
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.vertex_color_use_as_albedo = true
-	g.material_override = m
-	var ramp := Gradient.new()
-	ramp.set_color(0, GREEN)
-	ramp.set_color(1, DARK)
-	g.color_ramp = ramp
+	# Every burst looks the same: one drop, one material and one ramp for them all.
+	if _drop == null:
+		_drop = QuadMesh.new()
+		_drop.size = Vector2(0.09, 0.09)
+		_drop_mat = StandardMaterial3D.new()
+		_drop_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_drop_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		_drop_mat.vertex_color_use_as_albedo = true
+		_ramp = Gradient.new()
+		_ramp.set_color(0, GREEN)
+		_ramp.set_color(1, DARK)
+	g.mesh = _drop
+	g.material_override = _drop_mat
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF    # (flat drops that face the camera: nothing the sun should see)
+	g.color_ramp = _ramp
 	parent.add_child(g)
 	g.global_position = at
 	g.emitting = true

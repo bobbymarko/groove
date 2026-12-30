@@ -13,8 +13,8 @@ var label: Label
 var subtitle := false     ## set before adding: a centred line over the world, no box or portrait (the Groove HUD)
 var _portrait: Control
 var _shadow: Array[Label] = []   ## subtitle mode: the soft shadow's layers
-const SHADOW_WIDTHS := [10, 22, 36, 52]   ## outline widths, px: together a wide soft falloff
-const SHADOW_ALPHA := 0.07
+const SHADOW_WIDTHS := [14, 40]   ## outline widths, px: a near and a far layer make the soft falloff (each width is its own glyph drawing, so two, not four)
+const SHADOW_ALPHA := 0.13
 var _time := 0.0
 var _hold_until := 0.0
 var _hold_forever := false

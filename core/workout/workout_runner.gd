@@ -40,6 +40,8 @@ var _next_event := 0
 var _last_power := -1       ## last reported watts; -1 until a trainer has spoken
 var _zero_for := 0.0        ## seconds of zero watts while running
 var _since_report := 0.0    ## seconds since the last power report
+var _seeking_paused := false  ## true only inside a Skip pressed while paused
+var _tick := {}             ## what `ticked` carries, filled anew each frame rather than made anew: read it there, do not keep it
 
 
 func load_workout(w: Workout, ftp_watts: int) -> void:
@@ -162,6 +164,12 @@ func end_early() -> void:
 	finished.emit(false)
 
 
+## The workout clock runs on the frame time the engine hands out, the same one
+## the bike (RideScene) moves by and so the one the recorder's seconds come
+## from: the time on screen, the saved duration and the distance always agree.
+## The engine shortens `delta` on a frame longer than about 0.13 s, so after a
+## long hitch all three fall the same bit behind the wall clock. Do not correct
+## the clock alone here: the ride file would come out shorter than the screen.
 func _process(delta: float) -> void:
 	if state == State.RUNNING:
 		advance(delta * time_scale)
@@ -177,7 +185,7 @@ func advance(dt: float) -> void:
 	if elapsed >= total:
 		elapsed = total
 		_fire_events_through(total)
-		ticked.emit(snapshot())
+		ticked.emit(_fill(_tick))
 		_set_state(State.FINISHED)
 		finished.emit(true)
 		return
@@ -187,27 +195,31 @@ func advance(dt: float) -> void:
 		segment_changed.emit(idx, workout.segments[idx])
 	_fire_events_through(elapsed)
 	_refresh_target()
-	ticked.emit(snapshot())
+	ticked.emit(_fill(_tick))
 
 
+## Where the workout stands, as a Dictionary of the caller's own.
 func snapshot() -> Dictionary:
+	return _fill({})
+
+
+func _fill(d: Dictionary) -> Dictionary:
 	var total := workout.total_duration() if workout else 0.0
 	var seg_start := workout.segment_start(current_index) if current_index >= 0 else 0.0
 	var seg_dur := workout.segments[current_index].duration if current_index >= 0 else 0.0
-	return {
-		"state": state,
-		"elapsed": elapsed,
-		"remaining": maxf(total - elapsed, 0.0),
-		"total": total,
-		"segment_index": current_index,
-		"segment_elapsed": elapsed - seg_start,
-		"segment_remaining": maxf(seg_start + seg_dur - elapsed, 0.0),
-		"target_watts": maxi(current_target, 0),
-		"target_cadence": workout.segments[current_index].cadence if workout and current_index >= 0 else 0,
-		"bias": bias,
-		"erg": erg_enabled,
-		"auto_paused": auto_paused,
-	}
+	d["state"] = State.PAUSED if _seeking_paused and state == State.RUNNING else state
+	d["elapsed"] = elapsed
+	d["remaining"] = maxf(total - elapsed, 0.0)
+	d["total"] = total
+	d["segment_index"] = current_index
+	d["segment_elapsed"] = elapsed - seg_start
+	d["segment_remaining"] = maxf(seg_start + seg_dur - elapsed, 0.0)
+	d["target_watts"] = maxi(current_target, 0)
+	d["target_cadence"] = workout.segments[current_index].cadence if workout and current_index >= 0 else 0
+	d["bias"] = bias
+	d["erg"] = erg_enabled
+	d["auto_paused"] = auto_paused
+	return d
 
 
 func current_segment() -> WorkoutSegment:
@@ -236,7 +248,11 @@ func _seek(t: float) -> void:
 	var was_paused := state == State.PAUSED
 	if was_paused:
 		state = State.RUNNING
+	# (Listeners are told it is paused all the same: a Skip while paused is not a
+	# second ridden, and the recorder must not write one.)
+	_seeking_paused = was_paused
 	advance(0.0)
+	_seeking_paused = false
 	if was_paused and state == State.RUNNING:
 		state = State.PAUSED
 

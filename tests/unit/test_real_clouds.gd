@@ -47,3 +47,29 @@ func test_tiles_in_view_are_marched_far_more_often() -> void:
 	for i in n:
 		assert_true(count[i] > 0)
 	assert_true(count[0] > 5 * count[n - 1])
+
+
+
+func test_the_sky_is_told_only_what_moved_enough_to_see() -> void:
+	assert_true(RealLook.sky_moved(null, 0.5, 0.002))                      # never sent
+	assert_false(RealLook.sky_moved(0.5, 0.5, 0.002))
+	assert_false(RealLook.sky_moved(0.5, 0.501, 0.002))
+	assert_true(RealLook.sky_moved(0.5, 0.503, 0.002))
+	assert_true(RealLook.sky_moved(0.001, 0.0, 0.002))                     # fading out: all the way off
+	assert_false(RealLook.sky_moved(0.0, 0.0, 0.002))
+	assert_false(RealLook.sky_moved(Vector3(0, 0.25, 0), Vector3(0.005, 0.25, 0), 0.01))
+	assert_true(RealLook.sky_moved(Vector3(0, 0.25, 0), Vector3(0, 0.27, 0), 0.01))   # 20 m higher
+	assert_true(RealLook.sky_moved(32, 48, 0.002))                         # anything else: changed at all
+	assert_false(RealLook.sky_moved(48, 48, 0.002))
+	assert_true(RealLook.sky_moved(Color.RED, Color.BLUE, 0.002))
+
+
+func test_with_no_camera_the_clouds_still_march_a_few_tiles_a_frame() -> void:
+	var c := RealClouds.new()
+	c.update(null)                     # the first frame marches them all
+	c.update(null)
+	var shown := 0
+	for r in c._rects:
+		shown += int(r.visible)
+	assert_eq(shown, RealClouds.PER_FRAME)
+	c.free()

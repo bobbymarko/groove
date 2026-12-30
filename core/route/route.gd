@@ -32,6 +32,13 @@ var _profile := PackedFloat64Array()
 
 ## Build from points; call once after filling lats/lons/eles.
 func finish() -> void:
+	# Across the date line (180° east meets 180° west) longitude jumps by 360.
+	# Kept running on instead (180.2, not -179.8) the route stays one line for
+	# everything that measures along it: the map frame, the boxes, the tiles.
+	for i in range(1, lons.size()):
+		var jump := lons[i] - lons[i - 1]
+		if absf(jump) > 180.0:
+			lons[i] -= signf(jump) * 360.0
 	dist.resize(lats.size())
 	var total := 0.0
 	for i in lats.size():
@@ -101,10 +108,15 @@ func _seg(d: float) -> int:
 func ele_at(d: float) -> float:
 	if _profile.is_empty():
 		return 0.0
-	var f := clampf(d, 0.0, length) / STEP
+	var dd := clampf(d, 0.0, length)
+	var f := dd / STEP
 	var k := mini(int(f), _profile.size() - 1)
 	var k1 := mini(k + 1, _profile.size() - 1)
-	return lerpf(_profile[k], _profile[k1], f - k)
+	var t := f - k
+	if k1 == _profile.size() - 1 and k < k1:
+		# The last sample sits at the route's end, not a whole step on.
+		t = (dd - k * STEP) / maxf(length - k * STEP, 0.001)
+	return lerpf(_profile[k], _profile[k1], t)
 
 
 ## Grade in percent at distance d, from the smoothed profile, clamped to ±20 %.
@@ -127,6 +139,28 @@ func latlon_at(d: float) -> Vector2:
 	var j := _seg(clampf(d, 0.0, length))
 	var dd := clampf(d, 0.0, length)
 	return Vector2(_lerp_points(lats, j, dd), _lerp_points(lons, j, dd))
+
+
+## A second Route of the same road, for a caller to dress as it likes (its own
+## scenery list; the points, profile and any made ground are shared, read-only).
+func copy() -> Route:
+	var r := Route.new()
+	r.name = name
+	r.source = source
+	r.lats = lats
+	r.lons = lons
+	r.eles = eles
+	r.dist = dist
+	r.has_elevation = has_elevation
+	r.length = length
+	r.climb = climb
+	r.biomes = biomes.duplicate(true)
+	r.estimated = estimated
+	r.land = land
+	r.land_cover = land_cover
+	r.frame = frame
+	r._profile = _profile
+	return r
 
 
 ## The scenery segment at distance d (the last one past the end); {} before any lookup.

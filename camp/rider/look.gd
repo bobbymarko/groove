@@ -34,10 +34,11 @@ const ROLES := {
 }
 
 ## Dusk, as on the camp title board.
-static var mood := {
+const DUSK := {
 	"sky": Color("7466d0"), "ground": Color("6a3a58"), "ambient": 0.42,
 	"rim_color": Color("ff9a66"), "rim": 0.55,
 }
+static var mood := DUSK.duplicate()
 
 static var _cache: Dictionary = {}
 static var _double: Shader

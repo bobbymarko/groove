@@ -50,6 +50,8 @@ static func compute(samples: Array, ftp: int) -> Dictionary:
 			sum_c += c
 			n_c += 1
 		dist += float(s.get("v", 0.0)) / 3.6
+		if s.has("d"):
+			dist = float(s.d)   # a route ride: distance along the real route, as the ride file has it
 	var avg_p := float(sum_p) / n
 	var np := normalized_power(samples)
 	var intensity := np / ftp if ftp > 0 else 0.0

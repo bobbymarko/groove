@@ -1,13 +1,14 @@
 class_name TerrainStreamer
 extends Node3D
 ## Generates terrain chunks around the rider along the trail and recycles them
-## behind. Each chunk is a flat-shaded height mesh with vertex colours plus a
-## MultiMesh of scattered props (pines, shrubs, rocks) that avoid the trail.
+## behind. Each chunk is a height mesh (smooth normals; vertex colours in the
+## pixel looks) plus a MultiMesh of scattered props (pines, shrubs, rocks) that
+## avoid the trail.
 
 const CHUNK_LEN := 24.0          # metres along Z
 const HALF_WIDTH := 70.0         # metres either side of the trail
 const RES := 2.0                 # metres per grid step
-const AHEAD := 6                 # chunks kept ahead of the rider (~150 m; shorter = better hill timing)
+const AHEAD := 6                 # chunks kept ahead of the rider (~150 m; shorter = better hill timing). The realistic look keeps 16 (use_real_ground).
 const BEHIND := 2
 const TRAIL_HALF_WIDTH := 0.75      # groomed fat-bike track, about 1.5 m wide
 const GROOVE_DEPTH := 0.22
@@ -34,6 +35,12 @@ var far_relief := 70.0              ## height of the broad far hills (metres); t
 var relief_from := 70.0             ## where those hills start (metres from the trail)
 var hill_scale := 1.0               ## the near hillside's steepness (the desert floor is nearly flat)
 var water := false                  ## realistic look: a river (widening into lakes) down the downhill side
+## The river's slope looks 40 m past a row and a creek reaches 137 m ahead, so a
+## chunk's builder needs the trail that far beyond its own end or two chunks
+## disagree about the water where they meet. Off while the hills ahead follow a
+## workout's plan (RideScene sets it): there, laying the trail further ahead
+## would fix the hills earlier and they would meet the intervals less well.
+var far_water_reach := false
 ## The kinds of shore (a sea biome's "shore"). cliff: how high a headland's cliff
 ## may stand; calm: how much of the shore is beach (added to the headland
 ## noise's threshold); width: the beach's; near, far: how far out the shore lies
@@ -60,6 +67,12 @@ var _coarse_columns_l: PackedFloat64Array = []   # -HALF_WIDTH .. -8 m at RES
 var _coarse_columns_r: PackedFloat64Array = []   # 8 m .. HALF_WIDTH at RES
 var _pending: Array[int] = []
 var _thread: Thread
+var _thread_index := 0             ## the chunk the worker is on (while _thread is set)
+var _thread_generation := 0        ## and the generation it was started in
+var _generation := 0               ## goes up at every rebuild(): a chunk begun before one is dropped when it lands
+const NOT_SCANNED := Vector3i(0x7fffffff, 0, 0)
+var _scanned := NOT_SCANNED        ## (the rider's chunk, behind_chunks, ahead_chunks) the wanted chunks were last listed for
+var _props_loaded := false
 var density_scale := 1.0                 # tree density multiplier (new chunks only)
 var _pines: Array[Mesh] = []      # variants; MeshLib procedural pine as fallback
 var _rocks: Array[Mesh] = []
@@ -69,7 +82,6 @@ var _cover_scale: Array[Vector2] = []   # min/max scale per cover mesh (the kit'
 var _dead_share := 0.04
 var _tree_scale := ScenePreset.DEFAULT_TREE_SCALE
 var _density_mult := 1.0            # preset factor: open desert scatters far fewer "trees"
-var _shrub_mesh: ArrayMesh
 var _material: Material
 var behind_chunks := BEHIND         ## more in second person, which looks back down the trail
 var _center := 0                    ## the chunk the rider is in
@@ -87,7 +99,6 @@ var _ice_material: Material         ## frozen river / creek where a route's wate
 var _ice_creek_material: Material
 var _far_ridged := FastNoiseLite.new()   ## the desert's jagged ranges, blended in by desert share
 const GROUND_IDS := {"snow": 0, "grass": 1, "sand": 2, "desert": 3}
-const PINE_SCALE := Vector2(0.45, 0.8)   # Quaternius pines are ~7 m tall at scale 1
 
 
 func _init(t: Trail) -> void:
@@ -135,6 +146,16 @@ func _init(t: Trail) -> void:
 		_coarse_columns_r.append(x)
 		x += RES
 	_coarse_columns_r.append(HALF_WIDTH)
+	_material = MeshLib.cel_material(true)
+	_material.set_shader_parameter("speckle", true)
+	_material.set_shader_parameter("smooth_lighting", true)
+
+
+## The pixel looks' props (trees, rocks, ground cover). The realistic look has
+## its own plants and never shows these, so they are loaded at the first update
+## of a ride that does (main thread, before any chunk is built).
+func _load_props() -> void:
+	_props_loaded = true
 	var preset := ScenePreset.get_preset(Palette.preset_id)
 	var snow: bool = preset.prop_snow
 	_dead_share = float(preset.dead_share)
@@ -167,10 +188,6 @@ func _init(t: Trail) -> void:
 		_pines.append(MeshLib.pine())
 	if _rocks.is_empty():
 		_rocks.append(MeshLib.rock())
-	_shrub_mesh = MeshLib.shrub()
-	_material = MeshLib.cel_material(true)
-	_material.set_shader_parameter("speckle", true)
-	_material.set_shader_parameter("smooth_lighting", true)
 
 
 ## The realistic look's ground: one shader for field, trail and rock, fed the
@@ -385,9 +402,9 @@ func water_depth_u(x: float, z: float, t: Trail = trail) -> float:
 
 
 ## The water's own ground: the river bed dips under the level, banks climb
-## back out at 30 %; the land is only ever lowered to meet them.
-func _carve_river(h: float, d: float, z: float, t: Trail) -> float:
-	var r := river(z, t)
+## back out at 30 %; the land is only ever lowered to meet them. r: the river
+## at this distance (river()), d: the point's offset from the trail.
+static func _carve_to(h: float, d: float, r: Vector4) -> float:
 	var u := absf(d - r.x) / r.y
 	if u > 8.0:
 		return h
@@ -420,7 +437,8 @@ func surface(x: float, z: float, t: Trail = trail) -> float:
 func creek_near(z: float) -> Vector2:
 	var k0 := roundi((z - CREEK_FIRST) / CREEK_EVERY)
 	var best := Vector2(INF, 0.0)
-	for k: int in [k0 - 1, k0, k0 + 1]:
+	for dk in 3:                      # (k0 - 1, k0, k0 + 1: asked for every height, so no list made for it)
+		var k := k0 - 1 + dk
 		if k < 0:
 			continue
 		var zc: float = CREEK_FIRST + k * CREEK_EVERY + (_hash(k) - 0.5) * 400.0 * minf(float(k), 1.0)
@@ -587,6 +605,11 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 	var ad := absf(d)
 	var base := t.h_at(z)
 	var groove := _groove(ad)
+	if ad <= TRAIL_HALF_WIDTH + BANK_WIDTH:
+		# On the trail and its banks (the rider, the camera, the other riders):
+		# everything below is multiplied by `off`, which is 0 here, the river is
+		# 20 m off and the rock cuts start 2.4 m out. The answer without the noise.
+		return base + groove
 	var off := smoothstep(TRAIL_HALF_WIDTH + BANK_WIDTH, TRAIL_HALF_WIDTH + SHOULDER, ad)
 	var rough_fade := smoothstep(SHOULDER, SHOULDER + 18.0, ad)
 	var rough := (_noise.get_noise_2d(x, z) * 2.2 + _detail.get_noise_2d(x, z) * 0.12) * rough_fade
@@ -597,8 +620,11 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 	# runs here, else VALLEY_FLOOR out; past it the land climbs again, gently.
 	var valley := VALLEY_FLOOR
 	var rise := 0.0                   # (no river: the floor runs on flat, as it always has)
-	if d > 0.0 and water and not coast and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
-		valley = minf(river(z, t).x, VALLEY_FLOOR)
+	var rv := Vector4.ZERO            # the river here, worked out once for the valley and the carving
+	var has_river := d > 0.0 and water and not coast and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0)
+	if has_river:
+		rv = river(z, t)
+		valley = minf(rv.x, VALLEY_FLOOR)
 		rise = VALLEY_RISE
 	var down := -(minf(ad, valley) - TRAIL_HALF_WIDTH) * 0.18 + maxf(ad - valley, 0.0) * rise
 	if d < 0.0:
@@ -639,8 +665,8 @@ func _land(x: float, z: float, t: Trail = trail) -> float:
 			var ledges := 4.7 * smoothstep(3.0, 4.9, face) + 3.8 * smoothstep(5.9, 7.6, face)
 			hillside += exposure * ledges * (0.95 + seam * 0.48) * (1.0 - smoothstep(9.0, 23.0, ad))
 	var h := base + off * (rough + hillside)
-	if water and not coast and d > 20.0 and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
-		h = _carve_river(h, d, z, t)
+	if has_river and d > 20.0:
+		h = _carve_to(h, d, rv)
 	return h
 
 
@@ -750,27 +776,62 @@ func rebuild() -> void:
 		_chunks[key].queue_free()
 	_chunks.clear()
 	_pending.clear()
+	_generation += 1                  # (the chunk the worker is on was begun with the old settings)
+	_scanned = NOT_SCANNED
 
 
 ## Keep `chunks` of ground behind the rider, for a camera that sees it.
 func look_back(chunks: int) -> void:
 	behind_chunks = chunks
 	_pending.clear()                  # update_around lists again what is wanted
+	_scanned = NOT_SCANNED
+
+
+## How far the trail must be laid before chunk `i` is built.
+func _trail_need(i: int) -> float:
+	# 2 (normals) + 80 (creek reach) + 57 (creek wander) + 40 (slope window) + margin
+	return (i + 1) * CHUNK_LEN + 210.0 if water and far_water_reach else (i + 2) * CHUNK_LEN + 4.0
+
+
+## Chunk `i` is within the kept reach of the rider's chunk.
+func _wanted(i: int) -> bool:
+	return i >= _center - behind_chunks and i <= _center + ahead_chunks
 
 
 func update_around(z: float) -> void:
 	var center := int(floor(z / CHUNK_LEN))
 	_center = center
+	if not real_ground and not _props_loaded:
+		_load_props()
+	# Called every frame; what is wanted only changes when the rider enters
+	# another chunk (or the reach is changed, or everything was dropped).
+	var scan := Vector3i(center, behind_chunks, ahead_chunks)
+	if scan == _scanned:
+		_pump()
+		return
+	_scanned = scan
 	# Ground under and just ahead of the rider must exist this frame, even if
 	# the worker is behind (fast-forward, first frame): build those in place.
 	for i in [center, center + 1]:
 		if not _chunks.has(i):
 			_pending.erase(i)
-			trail.h_at((i + 2) * CHUNK_LEN + 4.0)
+			if _thread != null and _thread_index == i and _thread_generation == _generation:
+				# The worker is part-way through this very chunk: wait for it rather
+				# than build the whole chunk a second time here.
+				var result: Dictionary = _thread.wait_to_finish()
+				_thread = null
+				_finish_chunk(result)
+				continue
+			trail.h_at(_trail_need(i))
 			if coast:
 				trail.sea_at((i + 2) * CHUNK_LEN + 4.0)
 			_finish_chunk(_build_chunk_arrays(i, trail.snapshot()))
+	# After a jump (Skip, fast-forward) the list still holds the old place's
+	# chunks: nobody will see those, so they are not built.
+	_pending.assign(_pending.filter(func(i: int) -> bool: return _wanted(i)))
 	for i in range(center - behind_chunks, center + ahead_chunks + 1):
+		if _thread != null and _thread_index == i and _thread_generation == _generation:
+			continue                      # (the worker is on it: listed again it would be built twice)
 		if not _chunks.has(i) and not _pending.has(i):
 			_pending.append(i)
 	for key in _chunks.keys():
@@ -788,18 +849,27 @@ func _pump() -> void:
 			return
 		var result: Dictionary = _thread.wait_to_finish()
 		_thread = null
-		_finish_chunk(result)
+		# (one begun before a jump is for a place the rider has left: put up, it
+		# would stay until the rider next crosses into another chunk)
+		if _thread_generation == _generation and _wanted(_thread_index):
+			_finish_chunk(result)
 	if _pending.is_empty():
 		return
 	_pending.sort_custom(func(a: int, b: int) -> bool: return absi(a - _center) < absi(b - _center))
 	var index: int = _pending.pop_front()
+	while _chunks.has(index):          # (built in place meanwhile)
+		if _pending.is_empty():
+			return
+		index = _pending.pop_front()
 	# Extend the real trail past this chunk on the main thread, then give the
 	# worker a private snapshot so no array is shared across threads.
-	trail.h_at((index + 2) * CHUNK_LEN + 4.0)
+	trail.h_at(_trail_need(index))
 	if coast:
 		trail.sea_at((index + 2) * CHUNK_LEN + 4.0)
 	var snap := trail.snapshot()
 	_thread = Thread.new()
+	_thread_index = index
+	_thread_generation = _generation
 	_thread.start(_build_chunk_arrays.bind(index, snap))
 
 
@@ -811,6 +881,7 @@ func _process(_delta: float) -> void:
 func _exit_tree() -> void:
 	if _thread != null:
 		_thread.wait_to_finish()
+		_thread = null
 
 
 ## Worker: all geometry and scatter math for one chunk, no scene-tree access.
@@ -839,10 +910,16 @@ func _build_chunk_arrays(index: int, t: Trail) -> Dictionary:
 				boulders = _creek_rocks(c, t, out.flora[cid], floras.get(cid, flora))
 			out["creek"] = _creek_arrays(c, t, boulders)
 			out["bridge"] = BridgeGen.build(c.x, BRIDGE_HALF, DECK_TOP, _creek_half(0.0), t, height)
-	else:
-		out["scatter"] = _scatter_transforms(z0, t)
 	if out.has("flora"):
 		out["shade"] = RealShade.blobs(out.flora, floras, flora)   # canopy and contact shade (R43)
+		# Which plants go in which MultiMesh, worked out here so that putting the
+		# chunk up (main thread, one frame) only has to make them.
+		var bands := {}
+		for id in out.flora:
+			bands[id] = _flora_bands(out.flora[id], floras.get(id, flora), t)
+		out["bands"] = bands
+	else:
+		out["scatter"] = _scatter_transforms(z0, t)      # the pixel looks' props (the realistic look never shows them)
 	out["usec"] = Time.get_ticks_usec() - t0
 	return out
 
@@ -1357,9 +1434,11 @@ func _finish_chunk(r: Dictionary) -> void:
 		bmi.mesh = BridgeGen.mesh(r.bridge)
 		bmi.material_override = _wood_material
 		root.add_child(bmi)
+	if OS.is_debug_build() and r.usec > 60000:
+		print("[terrain] chunk %d built in %d ms (worker)" % [index, r.usec / 1000])
 	if r.has("flora"):
 		for id in r.flora:
-			_add_flora(root, r.flora[id], float(r.z0), floras.get(id, flora))
+			_add_flora(root, r.flora[id], r.bands[id], floras.get(id, flora))
 		root.add_child(RealShade.holder("c%d" % index, r.shade))
 		add_child(root)
 		_chunks[index] = root
@@ -1375,10 +1454,6 @@ func _finish_chunk(r: Dictionary) -> void:
 		_add_multimesh(root, _cover[i], sc.cover[i])
 	add_child(root)
 	_chunks[index] = root
-	if OS.is_debug_build() and r.usec > 60000:
-		print("[terrain] chunk %d built in %d ms (worker)" % [index, r.usec / 1000])
-
-
 
 
 ## The realistic look's plants for one chunk. Each plant variant's instances
@@ -1389,8 +1464,13 @@ func _finish_chunk(r: Dictionary) -> void:
 ## pictures only, every variant in one MultiMesh.
 const REAL_BANDS := 3
 
-func _add_flora(root: Node3D, placed: Dictionary, _z0: float, fl: RealFlora) -> void:
+## Worker: one biome's plants of a chunk sorted into their MultiMeshes:
+## {bands: [[variant, its instances' indices, their middle, the band]],
+## pictures: the far trees' [transforms, custom data] for the real bands, the
+## uphill side and the downhill side}.
+func _flora_bands(placed: Dictionary, fl: RealFlora, t: Trail) -> Dictionary:
 	var pictures := [[[] as Array[Transform3D], [] as Array[Color]], [[] as Array[Transform3D], [] as Array[Color]], [[] as Array[Transform3D], [] as Array[Color]]]
+	var out: Array = []
 	for mi in placed:
 		var xfs: Array[Transform3D] = placed[mi][0]
 		var tints: Array[Color] = placed[mi][1]
@@ -1398,7 +1478,7 @@ func _add_flora(root: Node3D, placed: Dictionary, _z0: float, fl: RealFlora) -> 
 		var bands: Dictionary = {}
 		for i in xfs.size():
 			var o := xfs[i].origin
-			var band := int(floor((o.x - trail.x_at(o.z)) / BAND_WIDTH))
+			var band := int(floor((o.x - t.x_at(o.z)) / BAND_WIDTH))
 			var real := band >= -REAL_BANDS and band < REAL_BANDS
 			if tree:
 				var dst: Array = pictures[0 if real else (1 if band < 0 else 2)]
@@ -1419,9 +1499,18 @@ func _add_flora(root: Node3D, placed: Dictionary, _z0: float, fl: RealFlora) -> 
 			for i in idx:
 				mid += xfs[i].origin
 			mid /= float(idx.size())
-			_flora_band(root, mi, xfs, tints, idx, mid, fl, band == -1 or band == 0, band >= -2 and band <= 1)
+			out.append([mi, idx, mid, band])
+	return {"bands": out, "pictures": pictures}
+
+
+## Main thread: the MultiMeshes for one biome's plants of a chunk, as _flora_bands sorted them.
+func _add_flora(root: Node3D, placed: Dictionary, sorted: Dictionary, fl: RealFlora) -> void:
+	for b: Array in sorted.bands:
+		var mi: int = b[0]
+		var band: int = b[3]
+		_flora_band(root, mi, placed[mi][0], placed[mi][1], b[1], b[2], fl, band == -1 or band == 0, band >= -2 and band <= 1)
 	for k in 3:
-		_picture_band(root, pictures[k][0], pictures[k][1], fl, k == 0)
+		_picture_band(root, sorted.pictures[k][0], sorted.pictures[k][1], fl, k == 0)
 
 
 ## Visibility ranges apply to a whole MultiMesh, but wind.gdshaderinc
@@ -1459,13 +1548,13 @@ func _flora_band(root: Node3D, mi: int, xfs: Array[Transform3D], tints: Array[Co
 		# hide the difference from the close-up), solid, never dithered by distance
 		# until the picture's shadow takes over (_picture_band).
 		if shade_reach:
-			var shade := _band_instance(fl.shade_meshes[mi], xfs, tints, idx, mid)
+			var shade := _band_instance(fl.shade_meshes[mi], xfs, tints, idx, mid, middle.multimesh)
 			shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 			shade.visibility_range_end = (RealFlora.SHADE_RANGE + RealFlora.SHADE_FADE * 0.5 if pictured else 140.0) + _plant_pad(fl.shade_meshes[mi], xfs, idx, mid)
 			shade.add_to_group("veg_shade")
 			root.add_child(shade)
 		if close:
-			var near := _band_instance(fl.meshes[mi], xfs, tints, idx, mid)
+			var near := _band_instance(fl.meshes[mi], xfs, tints, idx, mid, middle.multimesh)
 			near.visibility_range_end = RealFlora.near_range() + RealFlora.NEAR_FADE * 0.5 + _plant_pad(fl.meshes[mi], xfs, idx, mid)
 			near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			near.add_to_group("veg_near")
@@ -1474,14 +1563,19 @@ func _flora_band(root: Node3D, mi: int, xfs: Array[Transform3D], tints: Array[Co
 	# A small plant: the versions RealFlora lists for it (its close-up, a cheap
 	# distant one, that one again as shadow caster), each over its own range.
 	var shared: Dictionary = {}        # mesh -> its MultiMesh here (the shadow caster reuses the cheap version's)
+	var pads: Dictionary = {}          # mesh -> its pad (worked out once for the versions that share it)
+	var filled: MultiMesh = null       # the first one made: the others hold the same instances
 	for v: Dictionary in fl.small_versions(mi, close):
 		var mesh: Mesh = v.mesh
 		if not shared.has(mesh):
-			shared[mesh] = _band_multimesh(mesh, xfs, tints, idx, mid)
+			shared[mesh] = _band_multimesh(mesh, xfs, tints, idx, mid, filled)
+			pads[mesh] = _plant_pad(mesh, xfs, idx, mid)
+			if filled == null:
+				filled = shared[mesh]
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = shared[mesh]
 		mmi.position = mid
-		var pad := _plant_pad(mesh, xfs, idx, mid)
+		var pad: float = pads[mesh]
 		mmi.visibility_range_begin = maxf(float(v.begin) - pad, 0.0)
 		mmi.visibility_range_end = float(v.end) + pad
 		mmi.cast_shadow = int(v.cast)
@@ -1512,26 +1606,39 @@ func _picture_band(root: Node3D, xfs: Array[Transform3D], customs: Array[Color],
 	root.add_child(mmi)
 	if shadows:
 		# Their shadows: the same cards again, which face the sun in its shadow pass.
-		var shade := _band_instance(fl.picture_shade_mesh, xfs, customs, range(xfs.size()), mid)
+		# The two meshes are one card with two materials (RealFlora._bake_pictures),
+		# so the shadows draw the pictures' own MultiMesh with the shadow material.
+		var shade := MultiMeshInstance3D.new()
+		shade.multimesh = mmi.multimesh
+		shade.position = mid
+		shade.material_override = fl.picture_shade_mesh.surface_get_material(0)
 		shade.custom_aabb = mmi.custom_aabb
 		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		shade.add_to_group("veg_picture_shade")
 		root.add_child(shade)
 
 
-func _band_instance(mesh: Mesh, xfs: Array[Transform3D], tints: Array[Color], idx: Array, mid: Vector3) -> MultiMeshInstance3D:
+func _band_instance(mesh: Mesh, xfs: Array[Transform3D], tints: Array[Color], idx: Array, mid: Vector3, like: MultiMesh = null) -> MultiMeshInstance3D:
 	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = _band_multimesh(mesh, xfs, tints, idx, mid)
+	mmi.multimesh = _band_multimesh(mesh, xfs, tints, idx, mid, like)
 	mmi.position = mid
 	return mmi
 
 
-func _band_multimesh(mesh: Mesh, xfs: Array[Transform3D], tints: Array[Color], idx: Array, mid: Vector3) -> MultiMesh:
+## like: a MultiMesh already filled with these same instances about the same
+## middle (another version of the plant): its data is copied over whole, in
+## place of two calls a plant.
+func _band_multimesh(mesh: Mesh, xfs: Array[Transform3D], tints: Array[Color], idx: Array, mid: Vector3, like: MultiMesh = null) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = mesh
 	mm.instance_count = idx.size()
+	if like != null and like.instance_count == idx.size():
+		var data := like.buffer
+		if data.size() == idx.size() * 16:     # 12 floats of transform + 4 of custom data (nothing comes back without a renderer)
+			mm.buffer = data
+			return mm
 	for k in idx.size():
 		var xf := xfs[idx[k]]
 		xf.origin -= mid

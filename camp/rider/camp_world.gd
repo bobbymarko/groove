@@ -6,12 +6,17 @@ const SKY_TOP := Color("3a3f96")
 const SKY_MID := Color("9a6cc4")
 const SKY_LOW := Color("ffa27a")
 
+static var _sky_shader: Shader     # made once: every camp scene has the same sky
+
 
 ## Adds a WorldEnvironment and a sun to parent; returns the sun.
 static func dusk(parent: Node, fog := true) -> DirectionalLight3D:
+	# Every scene starts from dusk: a mood set by the one before (the lab's camp) does not carry over.
+	CampLook.set_mood(CampLook.DUSK)
 	var sky_mat := ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = """
+	if _sky_shader == null:
+		_sky_shader = Shader.new()
+		_sky_shader.code = """
 shader_type sky;
 uniform vec3 top : source_color;
 uniform vec3 mid : source_color;
@@ -23,7 +28,7 @@ void sky() {
 	COLOR = c;
 }
 """
-	sky_mat.shader = sh
+	sky_mat.shader = _sky_shader
 	sky_mat.set_shader_parameter("top", SKY_TOP)
 	sky_mat.set_shader_parameter("mid", SKY_MID)
 	sky_mat.set_shader_parameter("low", SKY_LOW)

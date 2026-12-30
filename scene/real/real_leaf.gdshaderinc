@@ -31,6 +31,9 @@ varying vec3 v_tan;
 varying vec3 v_bin;
 varying vec3 v_face;
 varying float above;    // metres above the root
+#ifndef BAKE
+varying vec4 v_shade;   // the land's Shade here (rgb ambient, a sun), from the vertex as the grass has it
+#endif
 
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
@@ -40,16 +43,33 @@ void vertex() {
 #else
 	plant_d = plant_distance(MODEL_MATRIX);
 	gone = far_gone(origin, plant_d);
-	if (lod_gone(plant_d, gone)) {
+	bool folded = lod_gone(plant_d, gone);
+	if (folded) {
 		VERTEX = vec3(0.0);
 	} else {
 #ifndef STILL
-		VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * sway_at(plant_d);
+		// (past sway_end nothing sways: its dozen sines are left out)
+		float sway_k = sway_at(plant_d);
+		if (sway_k > 0.0) {
+			// (sway_size: a bigger tree must not sway by its size twice over; the same in real_bark / real_leaf, so leaves stay on their branches)
+			VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * (sway_k * sway_size(MODEL_MATRIX));
+		}
 #endif
 	}
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	tint = INSTANCE_CUSTOM.a > 0.0 ? INSTANCE_CUSTOM.rgb : vec3(1.0);
 	above = wp.y - origin.y;
+	// The land's shade (canopy, cloud, hill: three map lookups) once a vertex,
+	// not once a pixel of every card: it changes over metres, a card is a
+	// hand or two across. Not for the sun's shadow maps, which draw no colour.
+	v_shade = vec4(1.0);
+	if (!folded && PROJECTION_MATRIX[3][3] < 0.5) {
+		float eye_d = length((VIEW_MATRIX * vec4(wp, 1.0)).xyz);
+		// Solid wood (a far tree's trunk and limbs) stands under its own crown as bark does (real_bark).
+		// (no dark foot here: fragment() adds it, see there)
+		Shade sh = shade_plant(wp, eye_d, above, UV.x < -0.5 ? min(shade_own, 0.4) : shade_own, 0.0, 1.0);
+		v_shade = vec4(sh.amb, sh.sun);
+	}
 #endif
 	ao = COLOR.a;
 	mat3 mv = mat3(MODELVIEW_MATRIX);
@@ -67,6 +87,7 @@ void fragment() {
 		discard;
 	}
 #endif
+	vec3 face = normalize(v_face);
 	vec3 alb;
 	vec3 n;
 	float shade = ao;
@@ -86,13 +107,13 @@ void fragment() {
 #ifndef BAKE
 		rough *= 1.0 - smoothstep(10.0, 30.0, plant_d);     // (finer than a pixel further off)
 #endif
-		n = normalize(normalize(v_face) * (FRONT_FACING ? 1.0 : -1.0) + (VIEW_MATRIX * vec4(rough, 0.0)).xyz);
+		n = normalize(face * (FRONT_FACING ? 1.0 : -1.0) + (VIEW_MATRIX * vec4(rough, 0.0)).xyz);
 		shade = mix(0.72, 1.0, smoothstep(0.0, 0.5, ao));
 		leafy = 0.0;
 	} else if (UV.x < -0.5) {
 		// Solid wood.
 		alb = COLOR.rgb * (0.7 + 0.5 * vnoise(wp.xy * vec2(9.0, 2.0) + wp.z * 5.0));
-		n = normalize(v_face) * (FRONT_FACING ? 1.0 : -1.0);
+		n = face * (FRONT_FACING ? 1.0 : -1.0);
 		leafy = 0.0;
 	} else {
 		// Relax the negative mip bias once clusters shrink to a few pixels.
@@ -112,7 +133,7 @@ void fragment() {
 		}
 #ifndef BAKE
 		if (edge_fade > 0.0 && PROJECTION_MATRIX[3][3] < 0.5) {
-			float facing = abs(dot(normalize(v_face), VIEW));
+			float facing = abs(dot(face, VIEW));
 			if (dither_moving(FRAGCOORD.xy + vec2(11.0, 5.0), TIME, false) >= smoothstep(0.06, 0.26, facing) * edge_fade + 1.0 - edge_fade) {
 				discard;
 			}
@@ -136,23 +157,25 @@ void fragment() {
 		leafy = 1.0 - wood;
 		vec3 t = data.rgb * 2.0 - 1.0;
 		t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
-		vec3 nc = normalize(v_tan) * t.x + normalize(v_bin) * t.y + normalize(v_face) * t.z;
+		vec3 nc = normalize(v_tan) * t.x + normalize(v_bin) * t.y + face * t.z;
 		if (!FRONT_FACING) {
 			nc = -nc;
 		}
 		n = normalize(mix(nc, normalize(v_bent), roundness * mix(1.0, 0.5, close)));
-		n = normalize(mix(n, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, skyward));
+		n = normalize(mix(n, VIEW_MATRIX[1].xyz, skyward));     // (the world's up, as the eye sees it)
 	}
-	vec3 wn = (INV_VIEW_MATRIX * vec4(n, 0.0)).xyz;
 	// Snow lies in clumps on the upper faces of the outer branches.
 	float s = 0.0;
 	if (snow > 0.0 && heap < 0.5) {
-		// (small ragged clumps caught among the needles: one wash over a whole card read as grey paper)
-		float clumps = smoothstep(0.42, 0.62, vnoise(wp.xz * 2.3 + wp.y * 1.7) * 0.45 + vnoise(wp.xz * 11.0 + wp.y * 7.0) * 0.55);
-		s = snow * 1.6 * smoothstep(0.4, 0.8, wn.y) * smoothstep(0.3, 0.7, ao) * clumps;
-		s = min(s, 1.0);
-		alb = mix(alb, vec3(0.88, 0.9, 0.95), s);
-		shade = mix(shade, max(shade, ao), s);     // it lies on top of the needles, out of the shade between them
+		// (none on a face turned down or deep in the crown: there the clumps' noise is not worked out)
+		float lie = smoothstep(0.4, 0.8, (INV_VIEW_MATRIX * vec4(n, 0.0)).y) * smoothstep(0.3, 0.7, ao);
+		if (lie > 0.0) {
+			// (small ragged clumps caught among the needles: one wash over a whole card read as grey paper)
+			float clumps = smoothstep(0.42, 0.62, vnoise(wp.xz * 2.3 + wp.y * 1.7) * 0.45 + vnoise(wp.xz * 11.0 + wp.y * 7.0) * 0.55);
+			s = min(snow * 1.6 * lie * clumps, 1.0);
+			alb = mix(alb, vec3(0.88, 0.9, 0.95), s);
+			shade = mix(shade, max(shade, ao), s);     // it lies on top of the needles, out of the shade between them
+		}
 	}
 	s = max(s, heap);
 	vec3 lit = alb * mix(0.42, 1.0, shade);
@@ -170,9 +193,14 @@ void fragment() {
 	float transmit = shade_bounce.w * smoothstep(0.29, 0.95, shade);
 	vec3 filter_col = mix(alb, sqrt(max(alb, vec3(0.0))) * vec3(1.25, 1.04, 0.82), 0.56 * transmit);
 	BACKLIGHT = filter_col * translucency * leafy * (1.0 - s) * mix(0.4, 1.0, shade);
-	// Solid wood (a far tree's trunk and limbs) stands under its own crown as bark does (real_bark).
-	Shade sh = UV.x < -0.5 ? shade_plant(wp, length(VERTEX), above, min(shade_own, 0.4), 0.4, 1.2)
-			: shade_plant(wp, length(VERTEX), above, shade_own, 0.3, 0.5);
+	Shade sh;       // (worked out in vertex())
+	// All but the dark foot (shade_plant's rule: 0.4 over 1.2 m for solid wood,
+	// 0.3 over 0.5 m for leaves). That is done here, a pixel at a time: a far
+	// tree's trunk has a ring of vertices only every few metres, and from the
+	// vertex the foot's shade ran up the whole of the first length of it.
+	float foot_k = UV.x < -0.5 ? 1.0 - 0.4 * (1.0 - smoothstep(0.0, 1.2, above)) : 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.5, above));
+	sh.amb = v_shade.rgb * foot_k;
+	sh.sun = v_shade.a * mix(1.0, foot_k, 0.4);
 	SHADE_APPLY(sh)
 #endif
 }

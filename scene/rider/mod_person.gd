@@ -35,6 +35,8 @@ var seat_back := 0.0
 var problem := ""                  ## why build() said no
 
 static var _scenes: Dictionary = {}    # path -> PackedScene, so a second rider is quick
+static var _measured: Dictionary = {}  # "path|bones|size|turn" -> _depths(), which reads every mesh back: once a model
+var _measure_key := ""
 
 
 ## Build from {"path", "bones": {game bone: model bone}, "size", "turn" (radians)}. False (see `problem`) if it cannot ride.
@@ -60,6 +62,7 @@ func build(person: Dictionary) -> bool:
 	if problem != "":
 		skeleton = null
 		return false
+	_measure_key = "%s|%s|%s|%s" % [str(person.get("path", "")), str(person.get("bones", {})), float(person.get("size", 1.0)), float(person.get("turn", 0.0))]
 	_rebuild(map, float(person.get("size", 1.0)), float(person.get("turn", 0.0)))
 	return true
 
@@ -153,6 +156,9 @@ static func _what_is(bone: String) -> String:
 
 static func forget(path: String) -> void:
 	_scenes.erase(path)
+	for key: String in _measured.keys():
+		if key.begins_with(path + "|"):
+			_measured.erase(key)
 
 
 static func _load(path: String) -> PackedScene:
@@ -223,7 +229,9 @@ func _rebuild(map: Dictionary, size: float, turn: float) -> void:
 	# The neck, and three spine bones between it and the hips.
 	if not idx.has("neck_01"):
 		var h: int = idx.head
-		add.call("neck_01", Transform3D(rest[h].basis, rest[h].origin.lerp(rest[parent[h]].origin, 0.3)), parent[h], h)
+		# (a head with nothing above it: an index of -1 would read the last bone, whichever that is)
+		var below: Vector3 = rest[parent[h]].origin if parent[h] >= 0 else rest[h].origin
+		add.call("neck_01", Transform3D(rest[h].basis, rest[h].origin.lerp(below, 0.3)), parent[h], h)
 	var spine: Array[int] = []
 	var b: int = parent[idx.neck_01]
 	while b >= 0 and b != idx.pelvis:
@@ -233,7 +241,8 @@ func _rebuild(map: Dictionary, size: float, turn: float) -> void:
 	while spine.size() < 3:
 		var above: int = spine[0] if not spine.is_empty() else top
 		var n := "added_spine_%d" % spine.size()
-		add.call(n, Transform3D(rest[above].basis, rest[above].origin.lerp(rest[parent[above]].origin, 0.5)), parent[above], above)
+		var lower: Vector3 = rest[parent[above]].origin if parent[above] >= 0 else rest[above].origin
+		add.call(n, Transform3D(rest[above].basis, rest[above].origin.lerp(lower, 0.5)), parent[above], above)
 		spine.push_front(idx[n])
 	for pair in [["spine_01", 0], ["spine_02", spine.size() / 2], ["spine_03", spine.size() - 1]]:
 		idx[pair[0]] = spine[pair[1]]
@@ -255,7 +264,9 @@ func _rebuild(map: Dictionary, size: float, turn: float) -> void:
 	var off: Vector3 = -rest[idx.pelvis].origin          # from the hip bone to the hip joints
 	seat_lift = HIP_UP - off.y
 	seat_back = HIP_BACK + off.z
-	var depths := _depths()
+	if not _measured.has(_measure_key):
+		_measured[_measure_key] = _depths()
+	var depths: Vector2 = _measured[_measure_key]
 	ground_offset = depths.x
 	seat_lift += clampf(depths.y - SEAT_DEPTH, -0.08, 0.1)     # a slim robot sits lower, a big monster higher
 
