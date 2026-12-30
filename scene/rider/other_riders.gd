@@ -9,6 +9,11 @@ const PEDAL := 90.0              ## metres within which legs and wheels turn
 const TAG_FADE := 90.0           ## names begin to fade here,
 const TAG_END := 140.0           ## and are gone here (the list still has them)
 const HEAD := 1.95               ## metres above the ground: just over a head
+const TRACKS := 45.0             ## metres within which a rider leaves a tyre track and dust
+const TRACK_KEEP := 140          ## samples of track each of them keeps (about 20 m),
+const TRACK_KEEP_REAL := 60      ## and in the realistic look, where they lie further apart
+const DUSTY := 28.0              ## metres within which their dust is drawn: past that it is a few pixels
+const PUFFS := 44                ## puffs each: a rider ahead is seen through their own dust, not ours
 
 const APART := 0.15              ## seconds between new riders: building one takes a few frames' time
 const GONE_AFTER := 20.0         ## seconds out of sight, and
@@ -113,6 +118,7 @@ func update(delta: float, distance: float) -> void:
 		s.near = near
 		if not near:
 			s.tag.visible = false
+			(s.dust as WheelDust).emitting = false
 			# Long gone and far off: their rider, its pictures and its light are let go.
 			s.away += delta
 			if s.away > GONE_AFTER and (not track.fresh or gap > SEE + GONE_PAST or gap < -SEE_BACK - GONE_PAST):
@@ -130,6 +136,7 @@ func update(delta: float, distance: float) -> void:
 				r.animate(track.cadence if track.riding else 0.0, track.speed, s.owed)
 				s.owed = 0.0
 		s.gap = gap
+		_trail_behind(s, r, track, absf(gap))
 	if _forget_in > 0:
 		_forget_in -= 1
 		# Pictures loaded ahead for riders still on their way are kept (they would load again, on the
@@ -158,6 +165,17 @@ func place_tags() -> void:
 		if s.near:
 			_place_tag(s, s.rider, s.gap)
 	_spread_tags()
+
+
+## What a rider leaves behind, as we do: dust off the rear wheel and a tyre track.
+func _trail_behind(s: Dictionary, r: Rider, track: RiderTrack, away: float) -> void:
+	var rolling := away < TRACKS and track.riding
+	var snow: float = _scene.snow_at(r.global_position) if rolling and _scene.real else 0.0
+	(s.dust as WheelDust).update(track.speed if rolling and away < DUSTY else 0.0, _scene._rain, snow)
+	if rolling and track.speed > 0.05:
+		var marks: TreadMarks = s.marks
+		marks.snow = snow
+		marks.add(r.to_global(Vector3(0.0, 0.0, -0.55)), r.global_transform.basis.x, _scene.terrain.surface)
 
 
 func _let_go(id: Variant) -> void:
@@ -198,7 +216,17 @@ func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	r.animate(0.0, 0.0, 0.0)
 	var tag := _outlined(_tags, rider_name, 600)
 	tag.visible = false              # until place_tags has somewhere to put it
-	return {"rider": r, "tag": tag, "look": look, "away": 0.0, "owed": 0.0, "near": false, "gap": 0.0}
+	var dust := WheelDust.new()
+	dust.position = Vector3(0.0, 0.04, -0.62)
+	dust.set_real(_scene.real != null, PUFFS)
+	dust.set_ground(_scene.snowy(), bool(ScenePreset.get_preset(Palette.preset_id).get("dust_dark", false)), _scene.biome_here())
+	r.add_child(dust)
+	var marks := TreadMarks.new(_scene.real != null)       # (its own place in the world; it goes when its rider does)
+	marks.keep = TRACK_KEEP_REAL if _scene.real else TRACK_KEEP
+	marks.lift = _scene.track_lift()
+	marks.set_tyre(RideScene.tyre_width(r))
+	r.add_child(marks)
+	return {"rider": r, "tag": tag, "look": look, "away": 0.0, "owed": 0.0, "near": false, "gap": 0.0, "dust": dust, "marks": marks}
 
 
 ## Bikes are painted for the Pixel and Smooth looks, whose bands of light glare in the

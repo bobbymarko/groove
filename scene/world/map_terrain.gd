@@ -214,6 +214,11 @@ func grass_at(x: float, z: float) -> Vector4:
 	return Vector4(h, n.y if n.z > 0.0 else 30.0, thick, float(maxi(_grass_ids.find(id), 0)))
 
 
+## How far over the ground the trail itself is laid (_build_ribbon).
+func trail_lift() -> float:
+	return 0.03 if sheets.is_empty() else (0.04 if alpine else 0.07)
+
+
 ## What the wheels roll on: the deck on a bridge, else the ground.
 func surface(x: float, z: float, t: Trail = null) -> float:
 	if not rt.bridges.is_empty():
@@ -950,11 +955,11 @@ func _build_ribbon(c: Vector2, reach := RIBBON_R + 300.0, fine := true) -> Dicti
 				for a in across + 1:
 					var o := lerpf(-half, half, float(a) / across)
 					var q := p + side * o
-					var lift := 0.03
+					var lift := trail_lift()
 					if narrow:
 						# Its edges tuck into the ground, and it goes under where another
 						# leg of a switchback is nearer: two surfaces at one height shimmer.
-						lift = lerpf(0.04 if alpine else 0.07, -0.2, smoothstep(half - 0.3, half, absf(o)))
+						lift = lerpf(lift, -0.2, smoothstep(half - 0.3, half, absf(o)))
 						var own := rt.nearest(q.x, q.z, 3.0)
 						if own.z > 0.0 and absf(own.x - zz) > 7.0 and not rt.is_loop_end(own.x, zz):
 							lift = -0.45
