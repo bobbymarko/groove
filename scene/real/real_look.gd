@@ -45,7 +45,6 @@ var sun: DirectionalLight3D
 var sky_mat: ShaderMaterial
 var clouds: RealClouds              ## the clouds, marched into a picture of the sky a few tiles a frame
 var _wind := Vector3.ZERO
-var _frame := 0
 var _preset: Dictionary = {}
 var flora: RealFlora
 ## The first-person camera's exposure, gently automatic (see METER_TARGET).
@@ -80,9 +79,19 @@ var _ssao_allowed := true
 ## Shade under the canopy, contact shade and cloud shadows on the land (R43 stage 5).
 var shade: RealShade
 ## The sky's cloud settings its shadows must match (cloud_shape.gdshaderinc), copied to RealShade's cloud map.
-const CLOUD_PARAMS := ["coverage", "cloud_type", "cloud_density", "cloud_bottom", "cloud_top", "wind", "wind_dir", "light_dir"]
+const CLOUD_PARAMS: Array[StringName] = [&"coverage", &"cloud_type", &"cloud_density", &"cloud_bottom", &"cloud_top", &"wind", &"wind_dir", &"light_dir"]
+var _meterlog := false             ## the `meterlog` and `scalelog` preview switches (read once: asking makes a list each time)
+var _scalelog := false
 ## Preview tool (`clouds=<0..1>`): this much cloud cover whatever the biome says.
 var _clouds_override := -1.0
+## What the sky's own material was last given (see _sky), and how far a setting
+## must move before it is given again: 10 m of the eye, a second of cloud drift,
+## a thirteenth of the sun's radius. Anything not listed: SKY_STEP_OTHER.
+var _sky_sent: Dictionary = {}
+const SKY_STEP := {&"cam_km": 0.01, &"wind": 0.008, &"light_dir": 0.0005}
+const SKY_STEP_OTHER := 0.002
+const EXPOSURE_STEP := 0.005       ## the sky takes a new exposure once it has moved this share (half a percent)
+var _sky_exposure := -1.0          ## the exposure the sky was last given
 
 ## Ground colour seen by the sky (light bounced up into clouds and ambient), per ground type.
 const GROUND_ALBEDO := {
@@ -99,6 +108,10 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	shade = RealShade.new()
 	add_child(shade)
 	_preset = ScenePreset.get_preset(preset_id)
+	# (The engine runs the under-skin passes for any skin in view, whatever strength
+	# its shader asks for: only the quality setting leaves them out.)
+	RenderingServer.sub_surface_scattering_set_quality(RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_MEDIUM if RealQuality.get_value("sss")
+		else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED)
 	flora = RealFlora.for_biome(preset_id)
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://scene/real/real_sky.gdshader")
@@ -113,8 +126,10 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	# With the sky as the source, the energy setting does nothing; the
-	# contribution blends the sky's light with this (black) colour instead.
+	# The contribution blends the sky's light with this (black) colour. The
+	# energy below is only a starting value: RideScene._apply_daylight sets it
+	# every quarter second (the tuning's ambient energy times the hour's), and
+	# with the sky as the source that does scale the sky's light.
 	env.ambient_light_sky_contribution = SKY_AMBIENT
 	env.ambient_light_color = Color.BLACK
 	env.ambient_light_energy = 1.0
@@ -208,19 +223,46 @@ func setup(e: Environment, s: DirectionalLight3D, viewport: SubViewport, preset_
 		governor_enabled = false
 	if args.has("noauto"):
 		auto_exposure = false
+	_meterlog = args.has("meterlog")
+	_scalelog = args.has("scalelog")
 	for arg in args:
 		if arg.begins_with("clouds="):
 			_clouds_override = float(arg.trim_prefix("clouds="))
-	var noise := CloudNoise.new()
-	noise.baked.connect(_on_noise)
-	add_child(noise)
+	if CloudNoise.ready_now():
+		# (baked by an earlier ride: bound before the sky's first march, so it is not marched twice)
+		_on_noise()
+	else:
+		var noise := CloudNoise.new()
+		noise.baked.connect(_on_noise)
+		add_child(noise)
 
 
 
-## A sky parameter, set on the sky and on the clouds' march alike.
-func _sky(param: String, value: Variant) -> void:
-	sky_mat.set_shader_parameter(param, value)
+## A sky parameter, set on the sky and on the clouds' march alike, and on the
+## cloud shadows' map where it shapes them too (CLOUD_PARAMS).
+## The sky itself is told only when the value has moved enough to see: any write to
+## its material, changed or not, makes Godot draw the sky's reflection map again
+## from the start (six faces and their blurred copies), which was every frame.
+func _sky(param: StringName, value: Variant) -> void:
+	if sky_moved(_sky_sent.get(param), value, float(SKY_STEP.get(param, SKY_STEP_OTHER))):
+		_sky_sent[param] = value
+		sky_mat.set_shader_parameter(param, value)
 	clouds.mat.set_shader_parameter(param, value)
+	if param in CLOUD_PARAMS:
+		shade.cloud_mat.set_shader_parameter(param, value)
+
+## Whether a sky setting has moved from `was` to `now` by more than `step` (numbers
+## and directions; anything else: whether it changed at all). A number arriving at
+## zero always counts, so a fading thing (the stars) is switched fully off. Pure (unit-tested).
+static func sky_moved(was: Variant, now: Variant, step: float) -> bool:
+	if typeof(was) != typeof(now):
+		return true
+	if now is float:
+		return absf(float(now) - float(was)) > step or (float(now) == 0.0 and float(was) != 0.0)
+	if now is Vector3:
+		return (now as Vector3).distance_to(was as Vector3) > step
+	return was != now
+
 
 ## On a Retina display the extra occlusion pass costs more than a step
 ## of render resolution. The canopy, contact and crevice maps still shade
@@ -414,20 +456,19 @@ func set_mist_floor(y: float) -> void:
 ## Every frame: where the eye is, how far the clouds have drifted, the TAA jitter.
 func update(cam_pos: Vector3, delta: float, wet := 0.0) -> void:
 	# Puddles reflect: screen-space reflections only while the ground is wet.
-	env.ssr_enabled = _ssr_allowed and wet > 0.08
+	var ssr := _ssr_allowed and wet > 0.08
+	if env.ssr_enabled != ssr:
+		env.ssr_enabled = ssr
 	if governor_enabled and _viewport != null:
 		_govern(delta)
 	_expose(delta)
 	_wind += Vector3(1.0, 0.0, 0.35).normalized() * WIND_KMPS * delta
-	_frame = (_frame + 1) % 64
-	RenderingServer.global_shader_parameter_set("eye_pos", cam_pos)
-	_sky("cam_km", Vector3(cam_pos.x / 1000.0, 0.25 + cam_pos.y / 1000.0, cam_pos.z / 1000.0))
-	_sky("wind", _wind)
-	_sky("frame", float(_frame))
-	for p: String in CLOUD_PARAMS:
-		shade.cloud_mat.set_shader_parameter(p, sky_mat.get_shader_parameter(p))
-	if _viewport != null and _viewport.get_camera_3d() != null:
-		clouds.update(_viewport.get_camera_3d())
+	RenderingServer.global_shader_parameter_set(&"eye_pos", cam_pos)
+	# (the cloud shadows' settings go with these, in _sky)
+	_sky(&"cam_km", Vector3(cam_pos.x / 1000.0, 0.25 + cam_pos.y / 1000.0, cam_pos.z / 1000.0))
+	_sky(&"wind", _wind)
+	# (with no camera yet the clouds still take their turn: left alone they march the whole sky every frame)
+	clouds.update(_viewport.get_camera_3d() if _viewport != null else null)
 	shade.update(cam_pos)
 
 
@@ -474,7 +515,9 @@ func _expose(delta: float) -> void:
 	var time := EXPOSE_TIME if _exposure_age > 1.5 else 0.25
 	_exposure = lerpf(_exposure, _exposure_want, 1.0 - exp(-delta / time))
 	camera_attributes.exposure_multiplier = _exposure
-	sky_mat.set_shader_parameter("screen_exposure", _exposure)
+	if absf(_exposure - _sky_exposure) > _sky_exposure * EXPOSURE_STEP:
+		_sky_exposure = _exposure
+		sky_mat.set_shader_parameter(&"screen_exposure", _exposure)
 
 
 ## The readings the renderer has left since the last frame (see _meter_inbox).
@@ -501,7 +544,7 @@ func _on_meter(data: PackedByteArray) -> void:
 	if _exposure_age < 0.0:
 		_exposure_age = 0.0
 		_exposure = _exposure_want
-	if OS.get_cmdline_user_args().has("meterlog"):
+	if _meterlog:
 		print("[meter] seen %.3f at exposure %.2f -> want %.2f" % [seen, _meter_at, _exposure_want])
 
 
@@ -526,7 +569,7 @@ func _govern(delta: float) -> void:
 	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(_viewport.get_viewport_rid())
 	if gpu > 0.0:
 		cost = minf(cost, gpu)
-	elif OS.get_name() == "macOS":
+	elif RealQuality.on_mac():
 		_frames.sample(elapsed)
 	if _avg_ms <= 0.0:
 		_avg_ms = cost
@@ -543,5 +586,5 @@ func _govern(delta: float) -> void:
 	if not is_equal_approx(want, now):
 		_frames.reset()
 		_viewport.scaling_3d_scale = want
-		if OS.get_cmdline_user_args().has("scalelog"):
+		if _scalelog:
 			print("[scale] %.2f -> %.2f at avg %.1f ms%s" % [now, want, _avg_ms, " (probe)" if _gov.probing else ""])

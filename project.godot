@@ -150,8 +150,21 @@ cel_smooth_terrain={
 "value": 0.0
 }
 
+[physics]
+
+; Nothing in the game uses physics (no bodies, areas or ray casts), so neither
+; engine is started or stepped. Take these two lines out the day something does.
+3d/physics_engine="Dummy"
+2d/physics_engine="Dummy"
+
 [rendering]
 
+; Shader TIME starts again from 0 after this many seconds (the engine's own
+; default is one hour), and everything that moves by it jumps at that moment:
+; water, grass, clouds. TIME counts from when the app starts, not the ride, so
+; the jump comes once for every four hours Groove has been open (it was once
+; an hour): rarer, not gone, and a long ride or an app left open still meets it.
+limits/time/time_rollover_secs=14400.0
 textures/vram_compression/import_etc2_astc=true
 
 renderer/rendering_method="forward_plus"

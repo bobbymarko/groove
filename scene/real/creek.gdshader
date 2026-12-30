@@ -66,22 +66,28 @@ void fragment() {
 	float foam = smoothstep(mix(0.86, 0.5, quick), mix(1.0, 0.78, quick), w);
 	foam = mix(quick * 0.3 + 0.03, foam, seen);
 	// Falls: strands that part and join on their way down.
-	vec2 big = threads(UV, 1.5, 0.11, 0.42);
-	vec2 fine = threads(UV + vec2(3.7, 0.0), 0.55, 0.23, 0.11);
 	float white = 0.0;
-	white = max(white, big.x * (0.5 + 0.7 * vnoise(vec2(UV.x * 11.0, UV.y * 1.1 - TIME * 5.0 + big.y * 9.0))));
-	white = max(white, fine.x * 0.75 * (0.35 + 0.9 * vnoise(vec2(UV.x * 23.0, UV.y * 1.9 - TIME * 6.0 + fine.y * 5.0))));
-	white *= mix(1.0, 0.5 + 0.9 * vnoise(vec2(UV.x * 30.0, UV.y * 0.5 - TIME * 3.0)), seen);
-	white = clamp(white, 0.0, 1.0);
-	white = mix(0.32, white, smoothstep(0.7, 0.15, px));
-	float rock = vnoise(vec2(UV.x * 0.9, UV.y * 0.7)) * 0.6 + vnoise(UV * 3.3) * 0.4;
-	vec3 black = mix(vec3(0.018, 0.018, 0.02), vec3(0.06, 0.056, 0.052), rock);
+	vec3 black = vec3(0.0);
+	if (falls > 0.0) {      // (two thirds of this shader's noise, and none of it shows on a level creek)
+		vec2 big = threads(UV, 1.5, 0.11, 0.42);
+		vec2 fine = threads(UV + vec2(3.7, 0.0), 0.55, 0.23, 0.11);
+		white = max(white, big.x * (0.5 + 0.7 * vnoise(vec2(UV.x * 11.0, UV.y * 1.1 - TIME * 5.0 + big.y * 9.0))));
+		white = max(white, fine.x * 0.75 * (0.35 + 0.9 * vnoise(vec2(UV.x * 23.0, UV.y * 1.9 - TIME * 6.0 + fine.y * 5.0))));
+		white *= mix(1.0, 0.5 + 0.9 * vnoise(vec2(UV.x * 30.0, UV.y * 0.5 - TIME * 3.0)), seen);
+		white = clamp(white, 0.0, 1.0);
+		white = mix(0.32, white, smoothstep(0.7, 0.15, px));
+		float rock = vnoise(vec2(UV.x * 0.9, UV.y * 0.7)) * 0.6 + vnoise(UV * 3.3) * 0.4;
+		black = mix(vec3(0.018, 0.018, 0.02), vec3(0.06, 0.056, 0.052), rock);
+	}
 	col = mix(mix(col, vec3(0.74, 0.8, 0.82), foam * 0.8), mix(black, vec3(0.8, 0.85, 0.88), white), falls);
 	// Ripples.
-	float e = 0.05;
-	vec2 slope = vec2(waves(UV + vec2(e, 0.0), TIME * speed) - w, waves(UV + vec2(0.0, e), TIME * speed) - w) / e;
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(FRONT_FACING ? NORMAL : -NORMAL, 0.0)).xyz);
-	vec3 bump = vec3(slope.x, 0.0, slope.y) * mix(0.07, 0.2, quick) * seen;
+	vec3 bump = vec3(0.0);
+	if (seen > 0.0) {       // (a creek far off shows no ripples: their two extra readings of the waves are left out)
+		float e = 0.05;
+		vec2 slope = vec2(waves(UV + vec2(e, 0.0), TIME * speed) - w, waves(UV + vec2(0.0, e), TIME * speed) - w) / e;
+		bump = vec3(slope.x, 0.0, slope.y) * mix(0.07, 0.2, quick) * seen;
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(nw - bump), 0.0)).xyz);
 	ALBEDO = col;
 	ROUGHNESS = mix(mix(0.07, 0.6, foam), mix(0.3, 0.7, white), falls);

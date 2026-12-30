@@ -11,6 +11,7 @@ var _panel: PanelContainer
 var _holder: Control         # plain Control: children cannot widen the sheet, overflow is clipped
 var _scrim: ColorRect
 var _tween: Tween
+var _closing := false        # sliding out: still visible (is_open), but on its way
 
 
 func _ready() -> void:
@@ -20,7 +21,7 @@ func _ready() -> void:
 	_scrim.color = Color(HudStyle.SCRIM, 0.45)
 	_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_scrim.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:   # (the wheel is a button too)
 			close())
 	add_child(_scrim)
 	# Glass frosts the screen as it was drawn before it: copy it here, so the
@@ -54,10 +55,17 @@ func is_open() -> bool:
 	return visible
 
 
+## Sliding out after close(): is_open() still says yes for that fifth of a
+## second, and what is in the sheet goes when it ends.
+func is_closing() -> bool:
+	return visible and _closing
+
+
 ## Replace the sheet's content and slide it in.
 func show_content(content: Control) -> void:
 	_mount(content)
 	visible = true
+	_closing = false
 	_scrim.modulate.a = 0.0
 	_panel.offset_left = 0.0
 	_panel.offset_right = width
@@ -70,20 +78,30 @@ func show_content(content: Control) -> void:
 
 
 func close() -> void:
-	if not visible:
+	if not visible or _closing:      # (again while it slides out: each click used to start the slide over)
 		return
+	_closing = true
 	if _tween:
 		_tween.kill()
 	_tween = create_tween().set_parallel(true).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
 	_tween.tween_property(_panel, "offset_left", 0.0, 0.2)
 	_tween.tween_property(_panel, "offset_right", width, 0.2)
 	_tween.tween_property(_scrim, "modulate:a", 0.0, 0.2)
-	_tween.chain().tween_callback(func() -> void: visible = false; closed.emit())
+	_tween.chain().tween_callback(func() -> void: visible = false; _closing = false; closed.emit())
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		close()
+
+
+## Let the content go (after `closed`): what is in a shut sheet is built again
+## the next time it opens, and can be as big as Settings' preview world.
+func clear() -> void:
+	if visible:
+		return
+	for c in _holder.get_children():
+		c.queue_free()
 
 
 ## Swap the content without the slide-in (navigating within the sheet).

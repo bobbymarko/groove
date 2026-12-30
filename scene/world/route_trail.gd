@@ -18,6 +18,7 @@ const RAMP := 15             ## samples (30 m) of approach to lift a deck clear 
 const DECK_CLEAR := 1.3      ## deck top above the water
 const CORNER := 4.0          ## m/s²: how hard a rider corners
 const BRAKE := 2.5           ## m/s²: and brakes
+const SEAM := 0.001          ## metres: see _to_end
 const H_SMOOTH := 12         ## ground profile: moving average over ±12 samples (±24 m), twice
 
 ## Where the ground is fine enough to show it (a showcase's sheets) the trail keeps its real line and its steps.
@@ -38,6 +39,10 @@ var _h := PackedFloat32Array()
 ## Where the trail crosses water: [{from, to (route metres), level, repeat}].
 var bridges: Array[Dictionary] = []
 var _repeat := PackedFloat32Array()  ## per sample: how fully it lies on an earlier pass (0..1)
+var _spans := PackedFloat64Array()   ## the bridges' from, to, from, to… (asked for every height near the trail)
+## The longest gap between two path samples next to each other. A step, until a
+## later pass is pulled onto an earlier one: that can stretch the gap at its edge.
+var _seg := STEP_R
 
 
 func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> void:
@@ -57,6 +62,12 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 		var sx := _px.duplicate()
 		var sz := _pz.duplicate()
 		for i in n:
+			# Away from the ends the window needs no clamping: the same sums in the
+			# same order written out (a 100 km route has 50 000 samples, twice over).
+			if smooth == 4 and i >= 4 and i < n - 4:
+				_px[i] = (0.0 + sx[i - 4] + sx[i - 3] + sx[i - 2] + sx[i - 1] + sx[i] + sx[i + 1] + sx[i + 2] + sx[i + 3] + sx[i + 4]) / 9
+				_pz[i] = (0.0 + sz[i - 4] + sz[i - 3] + sz[i - 2] + sz[i - 1] + sz[i] + sz[i + 1] + sz[i + 2] + sz[i + 3] + sz[i + 4]) / 9
+				continue
 			var ax := 0.0
 			var az := 0.0
 			var c := 0
@@ -67,10 +78,12 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 				c += 1
 			_px[i] = ax / c
 			_pz[i] = az / c
-	is_loop = Vector2(_px[0], _pz[0]).distance_to(Vector2(_px[n - 1], _pz[n - 1])) < 60.0
+	is_loop = Vector2(_px[0], _pz[0]).distance_to(Vector2(_px[n - 1], _pz[n - 1])) < 60.0 and not _is_out_and_back(n)
 	_build_grid()
 	var snaps := _snap_repeats()
 	_repeat = snaps[1]
+	for i in n - 1:
+		_seg = maxf(_seg, Vector2(_px[i], _pz[i]).distance_to(Vector2(_px[i + 1], _pz[i + 1])) + 0.001)
 	_build_grid()
 	if dem != null and dem.has_data():
 		_h.resize(n)
@@ -94,6 +107,36 @@ func _init(r: Route, g: Geo, dem: RouteDem = null, grid: CoverGrid = null) -> vo
 				for i in range(1, n - 1):
 					if _repeat[i] < 0.999 and (_repeat[mini(i + 6, n - 1)] > 0.0 or _repeat[maxi(i - 6, 0)] > 0.0):
 						_h[i] = (_h[i - 1] + _h[i] * 2.0 + _h[i + 1]) * 0.25
+
+
+## Out and back along the same road: every point on the way out is passed again
+## on the way home. Its ends meet as a loop's do, but past the end the rider
+## turns round, where a loop carries on round.
+func _is_out_and_back(n: int) -> bool:
+	if n < 40:
+		return false
+	for k in range(1, 9):
+		var i := int(n * k / 18.0)       # eight spots over the first half
+		if Vector2(_px[i], _pz[i]).distance_to(Vector2(_px[n - 1 - i], _pz[n - 1 - i])) > 40.0:
+			return false
+	return true
+
+
+
+## Whether a ride past the end of route r carries on round (a loop) or turns
+## back, for anything that must say so without building the trail: the same
+## test on the route's own line (ends within 60 m, and not out and back).
+static func loops(r: Route, g: Geo) -> bool:
+	var L := r.length
+	if g.to_local(r.latlon_at(0.0)).distance_to(g.to_local(r.latlon_at(L))) >= 60.0:
+		return false
+	if L < 40 * STEP_R:
+		return true
+	for k in range(1, 9):
+		var s := L * k / 18.0
+		if g.to_local(r.latlon_at(s)).distance_to(g.to_local(r.latlon_at(L - s))) > 40.0:
+			return true
+	return false
 
 
 func _build_grid() -> void:
@@ -129,10 +172,14 @@ func _snap_repeats() -> Array:
 		var best := snap_out * snap_out
 		var bq := Vector2.ZERO
 		var bj := -1.0
+		# Only the cells a road that near can be listed in: a segment within
+		# snap_out of here starts within 4 snap_out + 2 steps of it (its own
+		# length, and both its ends may have been pulled since the grid was made).
+		var look := 4.0 * snap_out + 2.0 * STEP_R
 		var cx := floori(p.x / CELL)
 		var cz := floori(p.y / CELL)
-		for gx in range(cx - 1, cx + 2):
-			for gz in range(cz - 1, cz + 2):
+		for gx in range(maxi(floori((p.x - look) / CELL), cx - 1), mini(floori((p.x + look) / CELL), cx + 1) + 1):
+			for gz in range(maxi(floori((p.y - look) / CELL), cz - 1), mini(floori((p.y + look) / CELL), cz + 1) + 1):
 				var cell: Variant = _grid.get(Vector2i(gx, gz))
 				if cell == null:
 					continue
@@ -199,8 +246,9 @@ func _cross_water(grid: CoverGrid) -> void:
 				var end := ha if j < run.x else hb
 				_h[j] = maxf(_h[j], end + lift * smoothstep(0.0, 1.0, 1.0 - out / RAMP))
 		if bridge:
-			bridges.append({"from": run.x * STEP_R, "to": run.y * STEP_R, "level": level,
-				"repeat": is_repeat((run.x + run.y) / 2)})
+			# (the last sample sits at the route's end, less than a whole step on: see sample_z)
+			_add_bridge({"from": run.x * STEP_R, "to": minf(run.y * STEP_R, route.length), "level": level,
+				"repeat": is_repeat((run.x + run.y) >> 1)})
 
 
 ## A footbridge wherever the path passes a creek's crossing (there, and back again).
@@ -226,7 +274,13 @@ func _cross_creek(c: Dictionary) -> void:
 		for j in range(maxi(a - 5, 0), mini(b + 5, n - 1) + 1):
 			var out := maxi(maxi(a - j, j - b), 0)
 			_h[j] = maxf(_h[j], lerpf(ha, hb, clampf(float(j - a) / (b - a), 0.0, 1.0)) + lift) if out == 0 else _h[j] + lift * (1.0 - out / 6.0)
-		bridges.append({"from": a * STEP_R, "to": b * STEP_R, "level": c.level, "repeat": is_repeat(mid), "rails": c.rails, "short": true})
+		_add_bridge({"from": a * STEP_R, "to": minf(b * STEP_R, route.length), "level": c.level, "repeat": is_repeat(mid), "rails": c.rails, "short": true})
+
+
+func _add_bridge(b: Dictionary) -> void:
+	bridges.append(b)
+	_spans.append(float(b.from))
+	_spans.append(float(b.to))
 
 
 ## How far inside a bridge span trail z is (metres from its nearer end; 0 off any bridge).
@@ -234,6 +288,11 @@ func bridge_depth(z: float) -> float:
 	if bridges.is_empty():
 		return 0.0
 	var s := _route_s(z).x
+	if _spans.size() == bridges.size() * 2:
+		for k in range(0, _spans.size(), 2):
+			if s >= _spans[k] and s <= _spans[k + 1]:
+				return minf(s - _spans[k], _spans[k + 1] - s)
+		return 0.0
 	for b in bridges:
 		if s >= float(b.from) and s <= float(b.to):
 			return minf(s - float(b.from), float(b.to) - s)
@@ -245,8 +304,12 @@ func off_deck(z: float) -> float:
 	var near := 3.0
 	if not bridges.is_empty():
 		var s := _route_s(z).x
-		for b in bridges:
-			near = minf(near, maxf(maxf(float(b.from) - s, s - float(b.to)), 0.0))
+		if _spans.size() == bridges.size() * 2:
+			for k in range(0, _spans.size(), 2):
+				near = minf(near, maxf(maxf(_spans[k] - s, s - _spans[k + 1]), 0.0))
+		else:
+			for b in bridges:
+				near = minf(near, maxf(maxf(float(b.from) - s, s - float(b.to)), 0.0))
 	return near / 3.0
 
 
@@ -286,8 +349,17 @@ func _xz(s: float) -> Vector2:
 		return Vector2(_px[0], _pz[0]) + d0 * s
 	var f := minf(s, route.length) / STEP_R
 	var i := mini(int(f), _px.size() - 2)
-	var t := clampf(f - i, 0.0, 1.0)
+	var t := _along(f, i, _px.size())
 	return Vector2(lerpf(_px[i], _px[i + 1], t), lerpf(_pz[i], _pz[i + 1], t))
+
+
+## How far along the gap from sample i to the next (0..1) step count f lies.
+## The last sample sits at the route's end, not a whole step on from the one
+## before, so the last gap is as short as what was left over.
+func _along(f: float, i: int, n: int) -> float:
+	if i < n - 2:
+		return clampf(f - i, 0.0, 1.0)
+	return clampf((f - i) * STEP_R / maxf(route.length - i * STEP_R, 0.001), 0.0, 1.0)
 
 
 func h_at(z: float) -> float:
@@ -296,7 +368,7 @@ func h_at(z: float) -> float:
 		return route.ele_at(s) + datum
 	var f := minf(s, route.length) / STEP_R
 	var i := mini(int(f), _h.size() - 2)
-	return lerpf(_h[i], _h[i + 1], clampf(f - i, 0.0, 1.0))
+	return lerpf(_h[i], _h[i + 1], _along(f, i, _h.size()))
 
 
 func x_at(z: float) -> float:
@@ -314,9 +386,45 @@ func position_at(z: float) -> Vector3:
 
 
 func heading_at(z: float) -> Vector3:
-	var a := position_at(z - 1.0)
-	var b := position_at(z + 1.0)
+	var a := position_at(_from_seam(z - 1.0, z))
+	var b := position_at(_to_end(z + 1.0, z))
 	return (b - a).normalized()
+
+
+## z, but for a rider at `from` still on the route never past its end: there a
+## loop jumps to its start (up to 60 m off) and an out-and-back turns round, and
+## looking across that reads as the sharpest bend on the trail.
+## The same holds at the end of every later lap, for a rider who carries on.
+func _to_end(z: float, from: float) -> float:
+	var L := route.length
+	if L <= 0.0:
+		return z
+	var lap := ceilf((from - start) / L)
+	if lap <= 1.0:
+		return minf(z, start + L)
+	if _on_later_line(from):
+		lap += 1.0
+	# (a later lap's end, to the digit, already reads as the route's start: stop a millimetre short)
+	return maxf(minf(z, start + L * lap - SEAM), from)
+
+
+## A rider to the digit on the line of a loop's second or later lap, where the
+## trail already reads as the route's start (_route_s): the lap ahead is theirs,
+## the one behind is across the seam.
+func _on_later_line(from: float) -> bool:
+	var laps := (from - start) / route.length
+	return is_loop and laps > 1.0 and laps == ceilf(laps) and _route_s(from).x < route.length * 0.5
+
+
+## z, but never back past the seam a rider at `from` has just crossed (the
+## start of the lap `from` is in): looking back is looking across it too.
+func _from_seam(z: float, from: float) -> float:
+	var L := route.length
+	if L <= 0.0 or from <= start + L:
+		return z
+	if _on_later_line(from):
+		return from
+	return minf(maxf(z, start + L * (ceilf((from - start) / L) - 1.0) + SEAM), from)
 
 
 ## Grade (%) the way the rider is going: from the same heights the ground shows,
@@ -325,7 +433,24 @@ func grade_at(z: float) -> float:
 	if _h.is_empty():
 		var rs := _route_s(z)
 		return route.grade_at(maxf(rs.x, 0.0)) * rs.y
-	return clampf((h_at(z + 10.0) - h_at(z - 10.0)) / 20.0 * 100.0, -Route.MAX_GRADE, Route.MAX_GRADE)
+	var a := z - 10.0
+	var b := z + 10.0
+	var span := 20.0
+	if is_loop:
+		# A loop's two ends can sit metres apart in height (they only have to meet
+		# within 60 m on the ground). Measured across the seam that step reads as a
+		# wall, up to the 20 % cap, for the last and first 10 m of every lap: so
+		# near the seam only the side the rider is on is measured.
+		a = _from_seam(a, z)
+		b = _to_end(b, z)
+		if _route_s(b).x < _route_s(a).x:      # (to the digit on a later lap's seam, z already reads as the start)
+			a = z
+			b = z + 10.0
+		if a != z - 10.0 or b != z + 10.0:
+			span = b - a
+			if span < 0.5:
+				return 0.0
+	return clampf((h_at(b) - h_at(a)) / span * 100.0, -Route.MAX_GRADE, Route.MAX_GRADE)
 
 
 ## The two distances are the same spot, where a loop closes.
@@ -339,22 +464,23 @@ func brake_speed(z: float) -> float:
 	var most := 14.0
 	for i in 12:
 		var ahead := i * 2.5
-		var at := z + ahead
+		var at := _to_end(z + ahead, z)
 		var v := minf(sqrt(CORNER / maxf(absf(curvature_at(at)), 0.001)), 14.0)
-		var drop := (h_at(at) - h_at(at + 3.0)) / 3.0
+		var drop := (h_at(at) - h_at(_to_end(at + 3.0, z))) / 3.0
 		if drop > 0.2:
 			v = minf(v, lerpf(9.0, 4.0, smoothstep(0.2, 0.7, drop)))
 		most = minf(most, sqrt(v * v + 2.0 * BRAKE * ahead))
 	return maxf(most, 1.8)
 
 
-## Signed curvature (1/m) in the ground plane; positive turns toward +x of the travel direction's left… as Trail: bends right positive.
+## Signed curvature (1/m) in the ground plane, as Trail's: a bend to the right is positive.
 func curvature_at(z: float) -> float:
-	var a := position_at(z - 3.0)
-	var b := position_at(z)
-	var c := position_at(z + 3.0)
-	var t1 := Vector2(b.x - a.x, b.z - a.z).normalized()
-	var t2 := Vector2(c.x - b.x, c.z - b.z).normalized()
+	# (where the path is, without its heights: brake_speed asks a dozen times a frame)
+	var a := _xz(_route_s(_from_seam(z - 3.0, z)).x)
+	var b := _xz(_route_s(z).x)
+	var c := _xz(_route_s(_to_end(z + 3.0, z)).x)
+	var t1 := Vector2(b.x - a.x, b.y - a.y).normalized()
+	var t2 := Vector2(c.x - b.x, c.y - b.y).normalized()
 	return (t1.y * t2.x - t1.x * t2.y) / 3.0
 
 
@@ -370,12 +496,16 @@ func nearest(x: float, z: float, reach: float) -> Vector3:
 	var p := Vector2(x, z)
 	var best := reach
 	var out := Vector3.ZERO
-	var r := int(ceil((reach + STEP_R) / CELL))
+	var r := int(ceil((reach + _seg) / CELL))
 	var cx := floori(x / CELL)
 	var cz := floori(z / CELL)
 	var last := _px.size() - 1
-	for gx in range(cx - r, cx + r + 1):
-		for gz in range(cz - r, cz + r + 1):
+	# Only the cells that can hold a sample within reach + the longest gap (a centimetre
+	# over, for rounding): every sample of the others fails the test below, so
+	# the answer is the same; for a short reach that is 1 to 4 cells, not 9.
+	var w := reach + _seg + 0.01
+	for gx in range(maxi(floori((x - w) / CELL), cx - r), mini(floori((x + w) / CELL), cx + r) + 1):
+		for gz in range(maxi(floori((z - w) / CELL), cz - r), mini(floori((z + w) / CELL), cz + r) + 1):
 			var cell: Variant = _grid.get(Vector2i(gx, gz))
 			if cell == null:
 				continue
@@ -384,12 +514,58 @@ func nearest(x: float, z: float, reach: float) -> Vector3:
 					continue
 				var dx := _px[j] - x
 				var dz := _pz[j] - z
-				if dx * dx + dz * dz > (best + STEP_R) * (best + STEP_R):
-					continue                   # its segment cannot be nearer
+				if dx * dx + dz * dz > (best + _seg) * (best + _seg):
+					continue                   # its segment cannot be nearer: none is longer than _seg
 				var hit := _on_segment(j, p)
 				if absf(hit.y) < best:
 					best = absf(hit.y)
 					out = hit
+	return out
+
+
+## nearest(), for a long reach (a plant asking whose land it stands on, 400 m
+## out): looks in the cell (x, z) is in, then ring by ring around it, and stops
+## as soon as no cell farther out could hold anything nearer. The same answer as
+## nearest() gives; near the trail that is a handful of cells, not hundreds.
+func nearest_wide(x: float, z: float, reach: float) -> Vector3:
+	var p := Vector2(x, z)
+	var best := reach
+	var out := Vector3.ZERO
+	var at := Vector2i.ZERO                # the cell `out` came from
+	var cx := floori(x / CELL)
+	var cz := floori(z / CELL)
+	var last := _px.size() - 1
+	var r := int(ceil((reach + _seg) / CELL))
+	var w := reach + _seg + 0.01
+	var x0 := maxi(floori((x - w) / CELL), cx - r)
+	var x1 := mini(floori((x + w) / CELL), cx + r)
+	var z0 := maxi(floori((z - w) / CELL), cz - r)
+	var z1 := mini(floori((z + w) / CELL), cz + r)
+	for ring in maxi(maxi(cx - x0, x1 - cx), maxi(cz - z0, z1 - cz)) + 1:
+		# Every sample from this ring on is more than (ring - 1) cells away.
+		if (ring - 1) * CELL >= best + _seg:
+			break
+		for gx in range(maxi(cx - ring, x0), mini(cx + ring, x1) + 1):
+			var edge := absi(gx - cx) == ring
+			var gz := maxi(cz - ring, z0) if edge else cz - ring
+			while gz <= mini(cz + ring, z1):
+				var cell: Variant = _grid.get(Vector2i(gx, gz)) if gz >= z0 else null
+				if cell != null:
+					for j in cell as PackedInt32Array:
+						if j >= last:
+							continue
+						var dx := _px[j] - x
+						var dz := _pz[j] - z
+						if dx * dx + dz * dz > (best + _seg) * (best + _seg):
+							continue
+						var hit := _on_segment(j, p)
+						var a := absf(hit.y)
+						# (two just as near: the one nearest() meets first, column by column)
+						if a < best or (a == best and out.z > 0.0 and (gx < at.x or (gx == at.x and gz < at.y))):
+							best = a
+							out = hit
+							at = Vector2i(gx, gz)
+				gz += 1 if edge or ring == 0 else 2 * ring
 	return out
 
 
@@ -399,9 +575,9 @@ func all_near(x: float, z: float, reach: float) -> PackedVector3Array:
 	var p := Vector2(x, z)
 	var out := PackedVector3Array()
 	var last := _px.size() - 1
-	var far2 := (reach + STEP_R) * (reach + STEP_R)
-	for gx in range(floori((x - reach - STEP_R) / CELL), floori((x + reach + STEP_R) / CELL) + 1):
-		for gz in range(floori((z - reach - STEP_R) / CELL), floori((z + reach + STEP_R) / CELL) + 1):
+	var far2 := (reach + _seg) * (reach + _seg)
+	for gx in range(floori((x - reach - _seg) / CELL), floori((x + reach + _seg) / CELL) + 1):
+		for gz in range(floori((z - reach - _seg) / CELL), floori((z + reach + _seg) / CELL) + 1):
 			var cell: Variant = _grid.get(Vector2i(gx, gz))
 			if cell == null:
 				continue
@@ -473,6 +649,9 @@ func _on_segment(j: int, p: Vector2) -> Vector3:
 	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
 	var d := p.distance_to(a + ab * t)
 	var side := signf(ab.x * (p.y - a.y) - ab.y * (p.x - a.x))
+	if j >= _px.size() - 2:
+		# (the last gap ends at the route's end, short of a whole step: see _along)
+		return Vector3(lerpf(j * STEP_R, maxf(route.length, j * STEP_R), t) + start, d * (side if side != 0.0 else 1.0), 1.0)
 	return Vector3((j + t) * STEP_R + start, d * (side if side != 0.0 else 1.0), 1.0)
 
 
@@ -489,6 +668,6 @@ func sample_xz(i: int) -> Vector2:
 	return Vector2(_px[i], _pz[i])
 
 
-## Trail z of path sample i.
+## Trail z of path sample i (the last one sits at the route's end).
 func sample_z(i: int) -> float:
-	return i * STEP_R + start
+	return minf(i * STEP_R, route.length) + start

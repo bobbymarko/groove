@@ -12,6 +12,8 @@ const TEXELS := 512
 const REFRESH := 40.0           ## metres ridden between refreshes
 const REACH := 9000.0           ## out to the horizon
 
+static var _made: ArrayMesh      ## the sheet (see _sheet)
+
 var terrain: TerrainStreamer
 var _mat := ShaderMaterial.new()
 var _img := Image.create_empty(TEXELS, 1, false, Image.FORMAT_RGBAF)
@@ -51,6 +53,8 @@ func setup(t: TerrainStreamer, biome: Dictionary) -> void:
 ## A grid fine near its origin and opening out with distance: x from a little
 ## left of the trail out to sea, z from behind the rider to far ahead.
 static func _sheet() -> ArrayMesh:
+	if _made != null:
+		return _made                 # (the same for every coast: built once a run, never changed after)
 	var xs := _spread(-60.0, REACH, 1.06, 1.5)
 	var zs := _spread(-REACH * 0.4, REACH, 1.06, 1.5)
 	var verts := PackedVector3Array()
@@ -70,6 +74,7 @@ static func _sheet() -> ArrayMesh:
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	m.custom_aabb = AABB(Vector3(-REACH, -2000.0, -REACH), Vector3(REACH * 2.0, 4000.0, REACH * 2.0))
+	_made = m
 	return m
 
 

@@ -4,6 +4,7 @@ var rec: RideRecorder
 
 
 func setup() -> void:
+	RideRecorder.RIDES_DIR = "user://test-rides"     # never the folder real rides are in
 	rec = RideRecorder.new()
 
 
@@ -11,6 +12,7 @@ func teardown() -> void:
 	if rec.ride_id != "":
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(rec.journal_path()))
 	rec.free()
+	RideRecorder.RIDES_DIR = "user://rides"
 
 
 ## The summary and Recent rides show the rider's own clock, not UTC's (0.0.17
@@ -76,3 +78,33 @@ func test_samples_carry_the_cadence_target() -> void:
 	var b := rec.record_sample(1.0, 1800000001)
 	assert_eq(int(b.ct), 95)
 	assert_eq(int(b.c), 93)
+
+
+## A finished workout's last tick lands on its final second: an hour is 3,600 samples, not 3,601.
+func test_the_end_of_a_workout_is_not_one_more_second() -> void:
+	rec.begin("End", 200)
+	for e in [0.0, 1.0, 2.0]:
+		rec._on_tick({"state": WorkoutRunner.State.RUNNING, "elapsed": e, "remaining": 3.0 - e})
+	rec._on_tick({"state": WorkoutRunner.State.RUNNING, "elapsed": 3.0, "remaining": 0.0})
+	assert_eq(rec.samples.size(), 3)
+	rec.finish(true)
+
+
+## Home asks for unfinished journals on every visit; a finished one is told by its last line.
+func test_finished_journals_are_not_unfinished() -> void:
+	rec.begin("Done", 200, 1756800000)
+	for i in 400:
+		rec.record_sample(float(i), 1756800000 + i)
+	assert_true(rec.journal_path() in RideRecorder.unfinished_journals(), "still going")
+	assert_false(RideRecorder._ends_cleanly(rec.journal_path()))
+	rec.finish(true, 1756800400)
+	assert_true(RideRecorder._ends_cleanly(rec.journal_path()))
+	assert_false(rec.journal_path() in RideRecorder.unfinished_journals())
+	# As Home's recovery writes it, with one more key.
+	var f := FileAccess.open(rec.journal_path(), FileAccess.WRITE)
+	f.store_line(JSON.stringify({"meta": rec.meta}))
+	f.store_line(JSON.stringify({"s": {"t": 1, "p": 100}}))
+	f.store_line(JSON.stringify({"end": {"ended_at": 1, "completed": false, "recovered": true}}))
+	f.close()
+	assert_true(RideRecorder._ends_cleanly(rec.journal_path()))
+	assert_false(RideRecorder._ends_cleanly("user://test-rides/not-there.jsonl"))

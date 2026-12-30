@@ -3,7 +3,7 @@ extends TestCase
 ## assigning it the result of a call whose lambda uses that same local, hands the lambda
 ## null: 0.0.13's Settings voice menu, a message in the editor and a crash in an export.
 
-const DIRS := ["res://app", "res://core", "res://scene", "res://ui", "res://camp"]
+const DIRS := ["res://app", "res://core", "res://scene", "res://ui", "res://camp", "res://devices", "res://connectors"]
 const BAD := """func _build() -> void:
 	var pick: Button
 	pick = HudStyle.button(row, "x", 13, func() -> void:

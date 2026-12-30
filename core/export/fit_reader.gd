@@ -36,19 +36,28 @@ static func read(bytes: PackedByteArray) -> Dictionary:
 			continue
 		var local := rh & 0x0F
 		if rh & 0x40:
+			# A definition cut short by the end of the data: what was read stands.
+			if i + 5 > data_end:
+				break
 			var arch := bytes[i + 1]
 			var big := arch == 1
 			var global := ((bytes[i + 2] << 8) | bytes[i + 3]) if big else bytes.decode_u16(i + 2)
 			var nfields := bytes[i + 4]
 			i += 5
+			if i + nfields * 3 > data_end:
+				break
 			var fields := []
 			for _f in nfields:
 				fields.append([bytes[i], bytes[i + 1], bytes[i + 2]])
 				i += 3
 			var dev_size := 0
 			if rh & 0x20:   # developer fields: skipped on read, but their bytes must be consumed
+				if i >= data_end:
+					break
 				var ndev := bytes[i]
 				i += 1
+				if i + ndev * 3 > data_end:
+					break
 				for _d in ndev:
 					dev_size += bytes[i + 1]
 					i += 3

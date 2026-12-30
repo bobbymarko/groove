@@ -89,14 +89,19 @@ void fragment() {
 	ALBEDO = c;
 	vec2 crease = (texture(skin_normal, UV).xy * 2.0 - 1.0) * crease_strength;
 	// Tiled pores on every skin, two sizes of them so no tiling shows.
-	vec2 pore = (texture(pores, UV * pore_scale).xy * 2.0 - 1.0) * pore_strength
-		+ (texture(pores, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * UV * pore_scale * 0.43).xy * 2.0 - 1.0) * pore_strength * 0.7;
-	if (has_detail) {
+	// (Past a dozen metres a pore is far smaller than a pixel: other riders go without the three lookups.)
+	float pored = 1.0 - smoothstep(9.0, 13.0, -VERTEX.z);
+	vec2 pore = vec2(0.0);
+	if (pored > 0.0) {
+		pore = (texture(pores, UV * pore_scale).xy * 2.0 - 1.0) * pore_strength
+			+ (texture(pores, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * UV * pore_scale * 0.43).xy * 2.0 - 1.0) * pore_strength * 0.7;
+	}
+	if (has_detail && pored > 0.0) {
 		pore += (texture(detail, UV).xy * 2.0 - 1.0) * detail_strength;
 	}
 	// The body's part of the picture is stretched over more skin: its pores would come out as spots.
 	float body = 1.0 - smoothstep(0.6, 0.66, UV.x);
-	pore *= (1.0 - 0.6 * rich) * (1.0 - 0.5 * body);
+	pore *= (1.0 - 0.6 * rich) * (1.0 - 0.5 * body) * pored;
 	NORMAL_MAP = blend_normals(crease, pore) * 0.5 + 0.5;
 	// Where the surface dips (pores, creases), less light gets in and it is rougher.
 	float dip = smoothstep(0.04, 0.35, length(pore) + length(crease) * 0.5);

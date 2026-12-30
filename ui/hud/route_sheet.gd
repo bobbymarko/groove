@@ -26,6 +26,12 @@ func _ready() -> void:
 
 
 func open(gpx_path: String) -> void:
+	# Built again while open (its scenery lookup has finished, or "Look up again"):
+	# the workout picked stays picked, not back to the first in the list.
+	var keep := ""
+	if is_open() and gpx_path == path and is_instance_valid(_workout_pick) \
+			and _workout_pick.selected >= 0 and _workout_pick.selected < _workout_files.size():
+		keep = _workout_files[_workout_pick.selected]
 	path = gpx_path
 	route = RouteLibrary.load_route(gpx_path)
 	if route == null:
@@ -33,6 +39,9 @@ func open(gpx_path: String) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_build(v)
+	var kept := _workout_files.find(keep)
+	if kept >= 0:
+		_workout_pick.select(kept)
 	if is_open():
 		replace_content(v)
 	else:
@@ -53,7 +62,8 @@ func _build(v: VBoxContainer) -> void:
 	grid.add_theme_constant_override("h_separation", 28)
 	v.add_child(grid)
 	_stat(grid, App.distance_text(route.length), App.distance_unit().to_lower())
-	_stat(grid, "%d" % int(round(route.climb)), "m of climbing" if route.has_elevation else "m (the file has no heights: flat)")
+	var climb_unit: String = App.climb_unit().to_lower()
+	_stat(grid, "%d" % int(round(App.climb(route.climb))), ("%s of climbing" % climb_unit) if route.has_elevation else ("%s (the file has no heights: flat)" % climb_unit))
 	var steepest := 0.0
 	var d := 0.0
 	while d < route.length:
@@ -103,10 +113,24 @@ func _build(v: VBoxContainer) -> void:
 	s.value = App.route_difficulty * 100.0
 	var val := HudStyle.label(hill, "%d %%" % int(s.value), 14, 700)
 	val.custom_minimum_size.x = 56
+	# A drag is saved when the slider is let go (each step of it wrote the whole
+	# settings file); a key or the wheel at once. (A Dictionary: the lambdas share it.)
+	var held := {"drag": false, "unsaved": false}
+	var save := func() -> void:
+		if held.unsaved:
+			held.unsaved = false
+			App.save_settings()
 	s.value_changed.connect(func(x: float) -> void:
 		val.text = "%d %%" % int(x)
 		App.route_difficulty = x / 100.0
-		App.save_settings())
+		held.unsaved = true
+		if not held.drag:
+			save.call())
+	s.drag_started.connect(func() -> void: held.drag = true)
+	s.drag_ended.connect(func(_moved: bool) -> void:
+		held.drag = false
+		save.call())
+	s.tree_exiting.connect(save)      # closed with the slider still held
 	var hill_note := HudStyle.label(v, "Free ride: the trainer gets harder up the real climbs. 100 % is the true grade; 50 % (like Zwift's default) halves it.", 12, 500, HudStyle.TEXT_DIM)
 	hill_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -123,7 +147,7 @@ func _build(v: VBoxContainer) -> void:
 	wrow.add_child(_workout_pick)
 	_workout_files.clear()
 	for f in App.list_workout_files():
-		var w := WorkoutLoader.load_file(f, App.ftp)
+		var w := LibraryPage.shown_workout(f, App.ftp)   # for its name and length only: Ride reads the one picked afresh
 		if w == null:
 			continue
 		_workout_files.append(f)

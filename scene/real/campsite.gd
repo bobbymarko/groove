@@ -80,6 +80,10 @@ func dress(env: Environment) -> void:
 	env.glow_hdr_threshold = 1.3
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.ssao_enabled = RealQuality.tier != "low"
+	# The light under the skin is one setting for the whole game, left as the last ride or
+	# menu backdrop had it (RealLook.setup): set here too, so this place never depends on them.
+	RenderingServer.sub_surface_scattering_set_quality(RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_MEDIUM if RealQuality.get_value("sss")
+		else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED)
 	env.ssao_radius = 0.7
 	env.ssao_intensity = 1.6
 
@@ -143,8 +147,8 @@ func _ground(van: Node3D) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scene/real/camp_ground.gdshader")
 	m.set_shader_parameter("noise_tex", _noise)
-	var wood := SurfaceTex.tex_set("forest_floor")
-	var dirt := SurfaceTex.tex_set("trail_gravel")
+	var wood := SurfaceTex.tex_set("forest_floor", ["albedo", "normal"])
+	var dirt := SurfaceTex.tex_set("trail_gravel", ["albedo", "normal"])
 	if not wood.is_empty() and not dirt.is_empty():
 		m.set_shader_parameter("scanned", true)
 		m.set_shader_parameter("floor_albedo", wood.albedo)
@@ -185,11 +189,18 @@ func _woods() -> void:
 			continue
 		var close := false
 		for q in stood:
-			close = close or q.distance_to(p) < 2.3
+			if q.distance_to(p) < 2.3:
+				close = true
+				break
 		if close:
 			continue
 		stood.append(p)
-		_tree(f, rng, x, z, Vector2(x, z - 5.0).length(), near, z < -6.0 or p.length() > ROOM + 2.6)     # room for the camera to go round
+		# A fir whose trunk stands within 1.5 m of the van's body (2.98 m by 1.0 m each way) puts its
+		# boughs through the wall and into the doorway's view. Left out here, after the spot is taken
+		# and with its dice still thrown in _tree, so every other tree and plant stays where it is.
+		var by_van := Vector2(x - VAN_AT.x, z - VAN_AT.z).rotated(VAN_TURN)     # as _open: x along the van, y across it
+		var off_van := absf(by_van.x) > 4.48 or absf(by_van.y) > 2.5
+		_tree(f, rng, x, z, Vector2(x, z - 5.0).length(), near, (z < -6.0 or p.length() > ROOM + 2.6) and off_van)     # room for the camera to go round
 	_undergrowth(f, rng)
 	# Behind the first view: seen once the camera goes round.
 	rng.seed = 97

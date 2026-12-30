@@ -91,6 +91,8 @@ func height(x: float, z: float) -> float:
 	for l in lakes:
 		var c: Vector2 = l.c
 		var d := p.distance_to(c)
+		if d > float(l.r) * 1.25 + 400.0:
+			continue                   # (lake_r is never over 1.24 r: no need to work the shore out)
 		var rr := lake_r(l, (p - c).angle())
 		if d > rr + 400.0:
 			continue

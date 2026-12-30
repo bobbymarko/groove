@@ -30,6 +30,7 @@ var _disc: GradientTexture2D
 var _whole_disc: GradientTexture2D
 var _lo := Vector2.ZERO          ## the road and lakes' bounds, for the whole route
 var _hi := Vector2.ZERO
+var _half_px := 0.0              ## metres of road that half a pixel of the map drawn last stands for
 
 
 func _ready() -> void:
@@ -95,8 +96,10 @@ func set_route(r: Route) -> void:
 	queue_redraw()
 
 
+## Called every frame: the map is drawn again once the rider has moved half a
+## pixel of it (some 7 m on the ride's map; a full draw walks the whole road).
 func set_at(d: float) -> void:
-	if absf(d - at) < 2.0:
+	if absf(d - at) < _half_px:
 		return
 	at = d
 	queue_redraw()
@@ -127,6 +130,7 @@ func _draw() -> void:
 		var span := (_hi - _lo).max(Vector2(1, 1))
 		var room := size - Vector2(PAD, PAD) * 6.0
 		var kw := minf(room.x / span.x, room.y / span.y)
+		_half_px = 0.5 / kw if kw > 0.0 else 0.0
 		var mid := (_lo + _hi) * 0.5
 		draw_texture_rect(_whole_disc, Rect2(Vector2.ZERO, size), false)
 		to_px = func(p: Vector2) -> Vector2: return c + (p - mid) * kw
@@ -136,6 +140,7 @@ func _draw() -> void:
 			return 1.0 - smoothstep(0.0, PAD * 2.0, out)
 	else:
 		var k := radius / SPAN
+		_half_px = 0.5 / k if k > 0.0 else 0.0
 		draw_texture_rect(_disc, Rect2(c - Vector2(radius, radius) / 0.9, Vector2(radius, radius) * 2.0 / 0.9), false)
 		to_px = func(p: Vector2) -> Vector2: return c + (p - me) * k
 		fade = func(q: Vector2) -> float: return 1.0 - smoothstep(FADE * radius, radius, q.distance_to(c))
@@ -155,10 +160,12 @@ func _draw() -> void:
 	done.append(me)
 	var ahead := PackedVector2Array([me])
 	ahead.append_array(_xz.slice(j))
-	_faded_line(ahead, to_px, fade, EDGE, ROAD_W + 3.0)
-	_faded_line(done, to_px, fade, EDGE, ROAD_W + 3.0)
-	_faded_line(ahead, to_px, fade, FAR, ROAD_W)
-	_faded_line(done, to_px, fade, DONE, ROAD_W)
+	var ahead_px := _on_map(ahead, to_px, fade)     # placed once, drawn twice (edge, then colour)
+	var done_px := _on_map(done, to_px, fade)
+	_faded_px(ahead_px[0], ahead_px[1], EDGE, ROAD_W + 3.0)
+	_faded_px(done_px[0], done_px[1], EDGE, ROAD_W + 3.0)
+	_faded_px(ahead_px[0], ahead_px[1], FAR, ROAD_W)
+	_faded_px(done_px[0], done_px[1], DONE, ROAD_W)
 	for p in _peaks:
 		var q: Vector2 = to_px.call(p)
 		var a: float = fade.call(q)
@@ -179,11 +186,29 @@ func _draw() -> void:
 
 ## A line in metres drawn in runs that stay on the map, fading at its edge.
 func _faded_line(line: PackedVector2Array, to_px: Callable, fade: Callable, color: Color, width: float) -> void:
+	var px := _on_map(line, to_px, fade)
+	_faded_px(px[0], px[1], color, width)
+
+
+## A line in metres as where its points fall on the map, and how much of each shows there.
+func _on_map(line: PackedVector2Array, to_px: Callable, fade: Callable) -> Array:
+	var qs := PackedVector2Array()
+	var shows := PackedFloat64Array()
+	qs.resize(line.size())
+	shows.resize(line.size())
+	for i in line.size():
+		var q: Vector2 = to_px.call(line[i])
+		qs[i] = q
+		shows[i] = fade.call(q)
+	return [qs, shows]
+
+
+func _faded_px(qs: PackedVector2Array, shows: PackedFloat64Array, color: Color, width: float) -> void:
 	var pts := PackedVector2Array()
 	var cols := PackedColorArray()
-	for p in line:
-		var q: Vector2 = to_px.call(p)
-		var a: float = fade.call(q)
+	for i in qs.size():
+		var q := qs[i]
+		var a := shows[i]
 		if a <= 0.0:
 			if pts.size() >= 2:
 				pts.append(q)

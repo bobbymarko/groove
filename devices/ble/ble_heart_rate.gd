@@ -55,11 +55,33 @@ func disconnect_device() -> void:
 		peripheral.disconnect_peripheral()
 
 
+## Stop using the device without hanging up. For a bike that is trainer and
+## heart rate in one, when only the heart-rate role is let go: the link is the
+## trainer's too. Our handlers come off, so nothing of ours answers its events.
+func let_go() -> void:
+	_want_connection = false
+	_reconnect_wait = 0.0
+	var p := peripheral
+	if p == null:
+		return
+	if _ready_flag and p.is_peripheral_connected():
+		p.unsubscribe(Gatt.HEART_RATE_SERVICE, Gatt.HEART_RATE_MEASUREMENT)
+	_ready_flag = false
+	for sig: Signal in [p.connected, p.disconnected, p.connection_failed, p.services_discovered, p.notified]:
+		for c in sig.get_connections():
+			if c.callable.get_object() == self:
+				sig.disconnect(c.callable)
+	peripheral = null
+
+
 func is_device_connected() -> bool:
 	return peripheral != null and peripheral.is_peripheral_connected() and _ready_flag
 
 
 func _on_connected() -> void:
+	if not _want_connection:
+		peripheral.disconnect_peripheral()   # forgotten while the connect was on its way: do not leave it connected and unheard
+		return
 	peripheral.discover_services()
 
 
@@ -77,12 +99,15 @@ func _on_disconnected() -> void:
 	var was_ready := _ready_flag
 	_ready_flag = false
 	if was_ready:
+		heart_rate_changed.emit(0)   # or the last beat stands for the rest of the ride (0 is "none" in the ride file)
 		disconnected.emit()
 	if _want_connection and auto_reconnect:
 		_schedule_reconnect()
 
 
 func _on_notified(char_uuid: String, data: PackedByteArray) -> void:
+	if not _ready_flag:
+		return       # a beat still on its way when the link dropped: the "none" just sent must stand
 	_since_data = 0.0
 	if char_uuid == Gatt.HEART_RATE_MEASUREMENT:
 		var bpm := Gatt.parse_heart_rate(data)

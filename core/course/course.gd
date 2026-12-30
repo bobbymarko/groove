@@ -60,7 +60,19 @@ static func season_of(chosen: String) -> String:
 
 ## The course for a workout at an FTP and a total mass (rider + bike), in a scenery.
 static func make(w: Workout, ftp: float, mass: float, biome := "summer") -> Route:
-	return build(w, ftp, mass, biome).route
+	# The picker makes the course to show it and the ride makes it again: keep
+	# the last one. The same name and plan always lay the same road, so hand out
+	# a copy of its route (each caller sets its own season on its own).
+	var plan := plan_for(w, ftp, mass)
+	if _made == null or _made.route.name != w.name or _made.plan != plan:
+		_made = build(w, ftp, mass, biome)
+	var r := _made.route.copy()
+	for b in r.biomes:
+		b.id = biome
+	return r
+
+
+static var _made: Course = null      ## the course make() laid last
 
 
 static func build(w: Workout, ftp: float, mass: float, biome := "summer") -> Course:

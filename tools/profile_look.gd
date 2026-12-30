@@ -1,6 +1,7 @@
 extends SceneTree
 ## Dev helper (Windows check): median frame time for any look while riding.
-##   godot --path . --disable-vsync -s tools/profile_look.gd -- look=16bit|off|real [preset=winter] [quality=low|medium|high] [frames=600]
+##   godot --path . --disable-vsync -s tools/profile_look.gd -- look=16bit|off|real [preset=winter] [quality=low|medium|high] [frames=600] [rain=0] no-radio
+## "no-radio" keeps the Bluetooth search from starting during the measurement.
 var rs: RideScene
 
 func _initialize() -> void:
@@ -33,7 +34,14 @@ func _run() -> void:
 	rs.preset_override = _arg("preset", "winter")
 	rs.distance = float(_arg("at", "200"))
 	rs.hour_override = float(_arg("hour", "14"))
+	# The same load every run: no rain unless asked for (the game's weather goes
+	# by the real clock; rain=-1 gives that), and the same animals.
+	rs.rain_override = clampf(float(_arg("rain", "0")), -1.0, 1.0)
+	if rs.rain_override >= 0.0:
+		rs._rain = rs.rain_override
 	root.add_child(rs)
+	if rs.wildlife:
+		rs.wildlife.reseed(7)
 	for i in 240:
 		await process_frame
 	var vp: SubViewport = rs._viewport

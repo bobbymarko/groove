@@ -24,7 +24,7 @@ rm -rf "$OUT"
 cp -R "$GODOT_APP" "$OUT"
 
 PLIST="$OUT/Contents/Info.plist"
-DESC="Ride connects to your smart trainer and sensors over Bluetooth."
+DESC="Groove connects to your smart trainer and sensors over Bluetooth."
 plutil -replace NSBluetoothAlwaysUsageDescription -string "$DESC" "$PLIST"
 plutil -replace NSBluetoothPeripheralUsageDescription -string "$DESC" "$PLIST"
 plutil -replace CFBundleIdentifier -string "app.groove.dev" "$PLIST"

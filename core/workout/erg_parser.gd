@@ -32,7 +32,11 @@ static func parse(text: String, ext: String, ftp: int, fallback_name := "Workout
 	var section := ""
 	var watts := ext == "erg"
 	var file_ftp := 0
-	var points: Array[Vector2] = []   # (seconds, fraction of FTP)
+	# (seconds, fraction of FTP), as two lists of full-size numbers: a Vector2
+	# holds half-size ones, and 0.65 kept that way is 0.64999998, which is
+	# 162 W at an FTP of 250 where the file means 162.5, shown as 163.
+	var times := PackedFloat64Array()
+	var fracs := PackedFloat64Array()
 	var texts: Array[Dictionary] = []
 	for raw in text.split("\n"):
 		var line := raw.strip_edges()
@@ -61,24 +65,23 @@ static func parse(text: String, ext: String, ftp: int, fallback_name := "Workout
 					var p := float(cols[1])
 					var f_ftp := file_ftp if file_ftp > 0 else ftp
 					var frac := (p / maxf(float(f_ftp), 1.0)) if watts else (p / 100.0)
-					points.append(Vector2(float(cols[0]) * 60.0, frac))
+					times.append(float(cols[0]) * 60.0)
+					fracs.append(frac)
 			"[COURSE TEXT]":
 				var cols := line.split("\t", false) if "\t" in line else line.split(" ", false)
 				if cols.size() >= 2 and cols[0].is_valid_float():
-					var msg := cols[1]
-					if cols.size() >= 3 and not cols[-1].is_valid_float():
-						msg = " ".join(cols.slice(1))
-					texts.append({"time": float(cols[0]), "message": msg})
-	for i in points.size() - 1:
-		var a := points[i]
-		var b := points[i + 1]
-		var dur := b.x - a.x
+					# The message is everything after the time, less a closing duration:
+					# split on spaces, "0 Spin easy 10" must not come out as "Spin".
+					var last := cols.size() - (1 if cols.size() >= 3 and cols[-1].is_valid_float() else 0)
+					texts.append({"time": float(cols[0]), "message": " ".join(cols.slice(1, last))})
+	for i in times.size() - 1:
+		var dur := times[i + 1] - times[i]
 		if dur <= 0.0:
 			continue
 		var s := WorkoutSegment.new()
 		s.duration = dur
-		s.power_low = a.y
-		s.power_high = b.y
+		s.power_low = fracs[i]
+		s.power_high = fracs[i + 1]
 		if s.is_ramp():
 			s.kind = WorkoutSegment.Kind.RAMP
 		else:

@@ -1,8 +1,10 @@
 extends Node
 ## `Groove --headless -- ridecheck`: presses Where to ride's and the ride's new
 ## controls in the exported game, as a rider would: every tab and season, the
-## arrow keys, Ride on a course made for the workout (simulated trainer), then
-## Start, Skip (the rider jumps along the course), H and End. A script error
+## arrow keys, Settings' Look tab and back (Home's world must wake), Ride on a
+## course made for the workout (simulated trainer), then Start, Skip (the rider
+## jumps along the course), H and End, and the Summary of a small ride written
+## for the check (outside the rider's rides, and deleted after). A script error
 ## that only prints in the editor closes an exported game (0.0.13), so a crash
 ## shows as no answer. Dry run: nothing is recorded or saved. Prints
 ## "[ridecheck] ok: …" and quits 0, or "[ridecheck] failed: …" and quits 1.
@@ -25,6 +27,47 @@ func _frames(n: int) -> void:
 		await get_tree().process_frame
 
 
+## Frames go by until `done` says yes (true), or `seconds` have passed (false).
+func _until(done: Callable, seconds: float) -> bool:
+	var stop := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not done.call():
+		if Time.get_ticks_msec() > stop:
+			return false
+		await get_tree().process_frame
+	return true
+
+
+## Start the ride as the rider would, with the Start button (pedalling may have
+## started it already, R38: then the button says Pause). False, and said, when
+## there is no such button or the ride does not run after it.
+func _start(rs: Node) -> bool:
+	if rs._runner.state != WorkoutRunner.State.RUNNING:
+		var start := _button(rs, "Start")
+		if start == null:
+			_fail("no Start button")
+			return false
+		start.pressed.emit()
+		await _frames(2)
+	if rs._runner.state != WorkoutRunner.State.RUNNING:
+		_fail("Start did not start the ride")
+		return false
+	return true
+
+
+## End the ride with the End button. False, and said, when there is none or the ride goes on.
+func _end(rs: Node) -> bool:
+	var end := _button(rs, "End")
+	if end == null:
+		_fail("no End button")
+		return false
+	end.pressed.emit()
+	await _frames(60)
+	if rs._runner.state != WorkoutRunner.State.FINISHED:
+		_fail("End did not end the ride")
+		return false
+	return true
+
+
 ## `ridecheck showcase`: a free ride on each route that comes with Groove, on the
 ## ground and scenery packed in the app.
 func _showcase() -> void:
@@ -45,9 +88,8 @@ func _showcase() -> void:
 		if land == null or land.dem.sheets.is_empty():
 			_fail("%s has no ground of its own" % r.name)
 			return
-		var start := _button(rs, "Start")
-		if start:
-			start.pressed.emit()
+		if not await _start(rs):
+			return
 		var before := scene.distance
 		await get_tree().create_timer(8.0).timeout
 		if scene.distance < before + 5.0:
@@ -152,9 +194,8 @@ func _run() -> void:
 	if rs._map == null:
 		_fail("the ride has no route map")
 		return
-	var start := _button(rs, "Start")
-	if start:
-		start.pressed.emit()
+	if not await _start(rs):
+		return
 	await _frames(60)
 	var before: float = rs._scene.distance
 	var skip := _button(rs, "Skip")
@@ -167,8 +208,16 @@ func _run() -> void:
 	if jumped < 500.0:
 		_fail("Skip moved the rider %.0f m along the course" % jumped)
 		return
+	# H hides every part of the HUD, and H again brings back the ones that were up.
+	var shown: Array = rs._hud_parts.filter(func(part: CanvasItem) -> bool: return part.visible)
 	await _key(KEY_H)
+	if shown.is_empty() or not rs._hud_hidden or rs._hud_parts.any(func(part: CanvasItem) -> bool: return part.visible):
+		_fail("H did not hide the HUD (%d parts were up)" % shown.size())
+		return
 	await _key(KEY_H)
+	if rs._hud_hidden or rs._hud_parts.filter(func(part: CanvasItem) -> bool: return part.visible) != shown:
+		_fail("H again did not bring the HUD back")
+		return
 	for id: String in App.RIDE_VIEWS.slice(1) + ["first"]:
 		await _key(KEY_V)
 		await _frames(20)
@@ -176,12 +225,87 @@ func _run() -> void:
 			_fail("V did not change to the %s view" % id)
 			return
 	await _frames(10)
-	var end := _button(rs, "End")
-	if end:
-		end.pressed.emit()
-	await _frames(60)
-	print("[ridecheck] ok: %d tabs, %d seasons, Skip jumped %.0f m, %s after End" % [tabs.size(), seasons.size(), jumped, get_tree().current_scene.name])
+	if not await _end(rs):
+		return
+	if not await _summary():
+		return
+	print("[ridecheck] ok: %d tabs, %d seasons, Settings' kg and lbs, Look and back, Skip jumped %.0f m, H hid %d parts of the HUD and showed them again, End, then the Summary" % [tabs.size(), seasons.size(), jumped, shown.size()])
 	get_tree().quit(0)
+
+
+## The Summary. A dry run records nothing, so End leaves the ride screen up: the
+## Summary is opened on a two-minute ride and one screenshot written for the
+## check in the computer's temporary folder (never among the rider's rides),
+## its picture is opened in the viewer, and the files are deleted.
+func _summary() -> bool:
+	var dir := OS.get_temp_dir().path_join("groove-ridecheck-%d" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(dir)
+	var journal := dir.path_join("check.jsonl")
+	var shot := dir.path_join("check-finish.png")
+	var now := int(Time.get_unix_time_from_system())
+	var f := FileAccess.open(journal, FileAccess.WRITE)
+	if f == null:
+		_fail("could not write the check's ride to %s" % dir)
+		return false
+	f.store_line(JSON.stringify({"meta": {"workout": "Ride check", "ftp": 200, "started_at": now - 120, "version": 1, "tz": 0}}))
+	for i in 120:
+		f.store_line(JSON.stringify({"s": {"t": now - 120 + i, "e": i, "p": 150 + i % 40, "c": 85, "h": 130, "v": 28.0, "tg": 160, "sg": 0}}))
+	f.store_line(JSON.stringify({"end": {"ended_at": now, "completed": false}}))
+	f.close()
+	var img := Image.create(320, 180, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.1, 0.3, 0.5))
+	img.save_png(shot)
+	App.last_ride_journal = journal
+	get_tree().change_scene_to_file("res://ui/screens/summary_screen.tscn")
+	await _frames(30)
+	var problem := await _summary_problem(shot)
+	# Its thumbnail is read by a worker: the screen goes (and waits for it) before the files do.
+	get_tree().change_scene_to_file("res://ui/screens/home_screen.tscn")
+	await _frames(5)
+	App.last_ride_journal = ""
+	for file: String in [journal, shot]:
+		DirAccess.remove_absolute(file)
+	DirAccess.remove_absolute(dir)
+	if problem != "":
+		_fail(problem)
+		return false
+	return true
+
+
+## What is wrong with the Summary that is up ("" when nothing is).
+func _summary_problem(shot: String) -> String:
+	var sm := get_tree().current_scene
+	if sm == null or sm.scene_file_path != "res://ui/screens/summary_screen.tscn":
+		return "the Summary did not open"
+	if int(sm._ride.samples) != 120 or not bool(sm._ride.finished):
+		return "the Summary read %d of the ride's 120 samples" % int(sm._ride.samples)
+	if sm.find_children("*", "RideTrace", true, false).is_empty() or _button(sm, "Home") == null:
+		return "the Summary has no trace of the ride, or no Home button"
+	var worlds := sm.find_children("*", "MenuBackdrop", true, false)
+	if worlds.is_empty() or not await _until(func() -> bool: return (worlds[0] as MenuBackdrop).is_revealed() and (worlds[0] as MenuBackdrop).scene != null, 10.0):
+		return "the Summary has no world behind it"
+	# The screenshot's thumbnail (the one picture that can be clicked), then the viewer on it.
+	var thumb: TextureRect = null
+	for t in sm.find_children("*", "TextureRect", true, false):
+		if (t as TextureRect).mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND:
+			thumb = t
+	if thumb == null or not await _until(func() -> bool: return is_instance_valid(thumb) and thumb.texture != null, 10.0):
+		return "the Summary did not show the ride's screenshot"
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	thumb.gui_input.emit(click)
+	await _frames(10)
+	var viewers := sm.find_children("*", "Lightbox", true, false)
+	if viewers.is_empty() or (viewers[0] as Lightbox)._image.texture == null or not (viewers[0] as Lightbox)._caption.text.begins_with(shot.get_file()):
+		return "the screenshot did not open in the viewer"
+	# Space, the viewer's other way out: with no window the engine itself takes the
+	# first Escape (the second closes it; in a window the first does).
+	await _key(KEY_SPACE)
+	await _frames(5)
+	if not sm.find_children("*", "Lightbox", true, false).is_empty():
+		return "Space did not close the screenshot viewer"
+	return ""
 
 
 ## Every tab of Home and what opens from it: a workout, the filter, the rider's
@@ -219,8 +343,15 @@ func _tabs(home: Node) -> bool:
 	if not home._side.is_open():
 		_fail("the rider's menu did not open Settings")
 		return false
+	if not await _units(home):
+		return false
 	home._side.close()
+	if not await _look(home):
+		return false
 	if not await _character(home):
+		return false
+	if not await _awake(home):
+		_fail("Home's world did not come back after the Character screen")
 		return false
 	home._content._who.pressed.emit()
 	await _click_menu(home, "Solo")
@@ -236,6 +367,35 @@ func _tabs(home: Node) -> bool:
 		_fail("Choose did not come back to Today")
 		return false
 	return true
+
+
+## Settings' Look tab: its preview is a world of its own, so Home's is stilled
+## while it is up (MenuBackdrop.hold) and must come back once the sheet has shut.
+func _look(home: Node) -> bool:
+	if not await _until(func() -> bool: return not home._side.is_open(), 5.0):
+		_fail("Settings did not close")
+		return false
+	var panel: SettingsPanel = home.open_settings()
+	await _frames(5)
+	panel.show_page(1)
+	if not await _until(func() -> bool: return is_instance_valid(panel) and panel._preview != null and panel._preview.is_node_ready(), 30.0):
+		_fail("Settings' Look tab did not build its preview")
+		return false
+	if not home._backdrop.is_held() or home._backdrop.scene != null:
+		_fail("Home's world went on running behind the Look tab's preview")
+		return false
+	await _frames(20)
+	home._side.close()
+	if not await _awake(home):
+		_fail("Home's world did not come back after Settings' Look tab closed")
+		return false
+	return true
+
+
+## Home's world, live again: nobody holds it, it is built and has framed its shot.
+func _awake(home: Node) -> bool:
+	var world: MenuBackdrop = home._backdrop
+	return await _until(func() -> bool: return not world.is_held() and world.scene != null and world._clock >= 0.0, 15.0)
 
 
 ## The Character screen: every category, look and both views, then Done.
@@ -276,6 +436,30 @@ func _click_menu(home: Node, text: String) -> void:
 		if is_instance_valid(m) and not m.is_queued_for_deletion():
 			m.queue_free()
 	await _frames(5)
+
+
+## Settings' kg / lbs switch: the weight in its box and the speed's unit change,
+## and switching back puts both as they were. (A dry run: nothing is saved.)
+func _units(home: Node) -> bool:
+	var panels: Array = home._side.find_children("*", "SettingsPanel", true, false)
+	var other := _button(home._side, "kg" if App.imperial() else "lbs")
+	var back := _button(home._side, "lbs" if App.imperial() else "kg")
+	if panels.is_empty() or other == null or back == null:
+		_fail("Settings has no kg / lbs switch")
+		return false
+	var box: LineEdit = panels[0]._weight
+	var was := [App.units, App.weight_kg, box.text, App.speed_unit()]
+	other.pressed.emit()
+	await _frames(2)
+	var changed: bool = App.units != was[0] and box.text != was[2] and App.speed_unit() != was[3]
+	back.pressed.emit()
+	await _frames(2)
+	var restored: bool = App.units == was[0] and box.text == was[2] and App.speed_unit() == was[3]
+	App.weight_kg = was[1]             # (there and back rounds it to a whole pound)
+	if not changed or not restored:
+		_fail("the kg / lbs switch %s" % ("changed nothing" if not changed else "did not switch back"))
+		return false
+	return true
 
 
 ## Until joining has worked or not (a refusal takes the server a second).
@@ -327,9 +511,8 @@ func _group(home: Node, server: String) -> void:
 	home._content.start(true)
 	await _frames(90)
 	var rs := get_tree().current_scene
-	var start := _button(rs, "Start")
-	if start:
-		start.pressed.emit()
+	if not await _start(rs):
+		return
 	await get_tree().create_timer(6.0).timeout
 	var drawn: int = rs._scene.others._shown.size()
 	if drawn == 0:
@@ -338,10 +521,9 @@ func _group(home: Node, server: String) -> void:
 	var known: int = Group.riders.values().filter(func(r: Dictionary) -> bool: return not r.look.is_empty()).size()
 	await _key(KEY_H)
 	await _key(KEY_H)
-	var end := _button(rs, "End")
-	if end:
-		end.pressed.emit()
-	await _frames(60)
+	if not await _end(rs):
+		Group.leave()
+		return
 	Group.leave()
 	print("[ridecheck] ok: rode %s with %d others in sight, %d looks known" % [App.group_server, drawn, known])
 	get_tree().quit(0)

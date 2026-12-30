@@ -159,10 +159,15 @@ func _on_completed(result: int, code: int, _headers: PackedStringArray, body: Pa
 	elif code < 200 or code >= 300:
 		status = "Calendar: intervals.icu returned %d" % code
 	else:
-		status = ""
 		var json: Variant = JSON.parse_string(body.get_string_from_utf8())
 		last_summary = summarize(json)
-		_store(parse_events(json, today()))
+		if json is Array:
+			status = ""
+			_store(parse_events(json, today()))
+		else:
+			# Not the list asked for (a sign-in page from a hotel's Wi-Fi, say):
+			# storing it would empty the cache of workouts already fetched.
+			status = "Calendar: unexpected answer, showing cached workouts"
 	updated.emit()
 
 
@@ -175,7 +180,7 @@ func _store(parsed: Array[Dictionary]) -> void:
 				d.remove(f)
 	entries = []
 	for p in parsed:
-		var path := CACHE_DIR.path_join("%s.zwo" % p.id)
+		var path := CACHE_DIR.path_join("%s.zwo" % str(p.id).validate_filename())   # the id is the server's word: never a path
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f == null:
 			continue

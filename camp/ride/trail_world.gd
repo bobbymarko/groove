@@ -11,6 +11,7 @@ const STEP := 0.5              ## metres between ground columns
 
 var trail: PowerTrail
 var _chunks: Dictionary = {}   # index -> Node3D
+var _here := -1000000          # the chunk the rider was in when the chunks were last gone through
 var _backdrop: Node3D
 var _colours := {"grass": Color("4a8440"), "dirt": Color("7e4e34"), "cliff": Color("4a2f2e"),
 	"cliff2": Color("3a2428")}
@@ -42,6 +43,9 @@ func setup(t: PowerTrail) -> void:
 func update(rider_x: float, camera_x: float) -> void:
 	_backdrop.position.x = camera_x * 0.92
 	var here := int(floor(rider_x / CHUNK))
+	if here == _here:
+		return                 # same chunk as last frame: the same chunks are wanted
+	_here = here
 	for i in range(here - BEHIND, here + AHEAD + 1):
 		if i >= -1 and not _chunks.has(i) and i * CHUNK <= trail.length() + CHUNK:
 			_chunks[i] = _build_chunk(i)

@@ -9,6 +9,9 @@ const DELETED_DIR := "user://routes/deleted"
 const FILTER := "*.gpx ; GPX routes"
 
 static var last_error := ""
+## Routes read so far: path -> [the file's modified time and size, Route as parsed]. The
+## pickers ask for every route each time they open; reading a long GPX takes a while.
+static var _read: Dictionary = {}
 
 
 static func supported(path: String) -> bool:
@@ -55,7 +58,7 @@ static func sidecar_path(gpx_path: String) -> String:
 
 ## The route with its saved scenery (no scenery yet if never looked up).
 static func load_route(gpx_path: String) -> Route:
-	var r := GpxParser.parse_file(gpx_path)
+	var r := _parsed(gpx_path)
 	if r == null:
 		last_error = GpxParser.last_error
 		return null
@@ -68,6 +71,27 @@ static func load_route(gpx_path: String) -> Route:
 		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
 		if data is Dictionary:
 			apply_sidecar(r, data)
+	return r
+
+
+## The route as its file gives it: a fresh copy each time (callers dress and
+## change theirs), read again only when the file has changed.
+static func _parsed(gpx_path: String) -> Route:
+	# (a route that comes with Groove never changes, and a packed file has no time to ask for)
+	var stamp := "packed"
+	if not Showcase.is_showcase(gpx_path):
+		if not FileAccess.file_exists(gpx_path):
+			_read.erase(gpx_path)
+			return GpxParser.parse_file(gpx_path)      # (gone: the parser says so)
+		stamp = "%d %d" % [FileAccess.get_modified_time(gpx_path), FileAccess.get_size(gpx_path)]
+	var have: Variant = _read.get(gpx_path)
+	if have != null and str(have[0]) == stamp:
+		return (have[1] as Route).copy()
+	var r := GpxParser.parse_file(gpx_path)
+	if r != null:
+		_read[gpx_path] = [stamp, r.copy()]
+	else:
+		_read.erase(gpx_path)
 	return r
 
 

@@ -23,6 +23,15 @@ var _rescan_wait := 0.0
 
 const REDISCOVERY_SCAN_SECONDS := 15.0
 const RESCAN_PAUSE := 1.0
+## Scanning shares the radio with the trainer's link. A device that has not come
+## back after this many searches on end (a little over 5 minutes) is looked for
+## with a rest of RESCAN_PAUSE_EASED between searches, but only while the
+## trainer is connected (`spare_radio`, set by Devices): a dropped trainer is
+## the ride itself and is always looked for without pause.
+const RESCANS_EAGER := 20
+const RESCAN_PAUSE_EASED := 30.0
+var spare_radio := false
+var _rescans := 0
 
 
 func _ready() -> void:
@@ -87,8 +96,14 @@ func open(address: String, device_name := "") -> BlePeripheral:
 ## A peripheral GDBLE no longer knows (it forgets devices after a disconnect)
 ## asks to be reconnected as soon as a scan sees it again.
 func request_rediscovery(p: GdblePeripheral) -> void:
+	# Only the first asking searches at once. A profile asks again on every
+	# retry of its own (every 20 s and more); those leave the pace to _process,
+	# or they would add a search inside each rest of the eased-off phase.
+	var fresh := not _waiting.has(p.address)
 	_waiting[p.address] = p
-	start_scan(REDISCOVERY_SCAN_SECONDS)
+	if fresh:
+		_rescan_wait = 0.0           # (a rest left over from a device that has since come back is not this one's)
+		start_scan(REDISCOVERY_SCAN_SECONDS)
 
 
 func cancel_rediscovery(address: String) -> void:
@@ -97,11 +112,19 @@ func cancel_rediscovery(address: String) -> void:
 
 func _process(delta: float) -> void:
 	# Keep scanning while anyone is waiting to be rediscovered.
+	# The count runs for as long as anyone is waiting, trainer on the line or
+	# not: a trainer that blips must not earn a long-gone strap a fresh five
+	# minutes of searching without rest once the trainer is back.
+	if _waiting.is_empty():
+		_rescans = 0
+	if not spare_radio:
+		_rescan_wait = minf(_rescan_wait, RESCAN_PAUSE)   # the trainer is gone: no long rest, not even one already begun
 	if _waiting.is_empty() or _scanning or not _ready_ok:
 		return
 	_rescan_wait -= delta
 	if _rescan_wait <= 0.0:
-		_rescan_wait = RESCAN_PAUSE
+		_rescans += 1
+		_rescan_wait = RESCAN_PAUSE_EASED if spare_radio and _rescans >= RESCANS_EAGER else RESCAN_PAUSE
 		start_scan(REDISCOVERY_SCAN_SECONDS)
 
 
@@ -228,6 +251,10 @@ class GdblePeripheral:
 		connected.emit()
 
 	func _on_disconnected() -> void:
+		if not _connected and _needs_rediscovery:
+			# Already said: mark_lost asks the backend to hang up, and it reports
+			# that here too. Twice would double the profile's wait to reconnect.
+			return
 		_connected = false
 		_services = []
 		_needs_rediscovery = true

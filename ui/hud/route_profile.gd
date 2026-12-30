@@ -19,14 +19,29 @@ const BIOME_COLORS := {
 }
 
 
+var _pts := PackedVector2Array()  ## the profile's line, kept from one draw to the next
+var _pts_for: Array = []          ## what it was worked out for: the route, the size, the band
+var _drawn_px := NAN              ## where the marker was drawn (NAN: no marker in the picture)
+
+
 func set_route(r: Route) -> void:
 	route = r
+	_pts_for = []                 # the same route may have been given new heights
 	queue_redraw()
 
 
+## Called every frame of a free ride: drawn again only once the marker has
+## moved half a pixel (or comes, or goes).
 func set_progress(metres: float) -> void:
 	progress = metres
+	if route != null and route.length > 0.0 and absf(_marker_px() - _drawn_px) < 0.5:
+		return
 	queue_redraw()
+
+
+## Where the marker belongs, in pixels from the left; NAN with no marker.
+func _marker_px() -> float:
+	return size.x * clampf(progress / route.length, 0.0, 1.0) if progress >= 0.0 else NAN
 
 
 ## A biome segment's colour: darker for woods, paler for open country.
@@ -45,19 +60,26 @@ func _draw() -> void:
 		return
 	var w := size.x
 	var h := size.y - band_height - 2.0
-	var lo := INF
-	var hi := -INF
-	var n := int(clampf(w / 2.0, 16.0, 600.0))
-	var eles := PackedFloat64Array()
-	for i in n + 1:
-		var e := route.ele_at(route.length * i / n)
-		eles.append(e)
-		lo = minf(lo, e)
-		hi = maxf(hi, e)
-	var span := maxf(hi - lo, 30.0)     # flat routes stay low instead of filling the box
-	var pts := PackedVector2Array()
-	for i in n + 1:
-		pts.append(Vector2(w * i / n, h - (eles[i] - lo) / span * (h - 4.0)))
+	_drawn_px = _marker_px()
+	# The line is the same until the route or the box changes: up to 600 heights
+	# looked up along the route, not something to do again for each marker move.
+	var made_for := [route, size, band_height]
+	if made_for != _pts_for:
+		_pts_for = made_for
+		var lo := INF
+		var hi := -INF
+		var n := int(clampf(w / 2.0, 16.0, 600.0))
+		var eles := PackedFloat64Array()
+		for i in n + 1:
+			var e := route.ele_at(route.length * i / n)
+			eles.append(e)
+			lo = minf(lo, e)
+			hi = maxf(hi, e)
+		var span := maxf(hi - lo, 30.0)     # flat routes stay low instead of filling the box
+		_pts = PackedVector2Array()
+		for i in n + 1:
+			_pts.append(Vector2(w * i / n, h - (eles[i] - lo) / span * (h - 4.0)))
+	var pts := _pts
 	var poly := pts.duplicate()
 	poly.append(Vector2(w, h))
 	poly.append(Vector2(0.0, h))

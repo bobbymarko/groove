@@ -35,14 +35,27 @@ void fragment() {
 	if (mask <= 0.0) {
 		discard;
 	}
-	vec2 n = normalize(vec2(sd_box(p + vec2(1.0, 0.0), half_size, r) - sd_box(p - vec2(1.0, 0.0), half_size, r),
-			sd_box(p + vec2(0.0, 1.0), half_size, r) - sd_box(p - vec2(0.0, 1.0), half_size, r)) + 1e-5);
-	float side = edges.x * max(-n.x, 0.0) + edges.y * max(-n.y, 0.0) + edges.z * max(n.x, 0.0) + edges.w * max(n.y, 0.0);
-	float rim = smoothstep(-lens * 1.8, 0.0, d) * clamp(side, 0.0, 1.0);   // 0 well inside .. 1 at the edge
+	// The edge's normal: only the rim's bend and its highlight line use it,
+	// and both are nought further in than this.
+	vec2 n = vec2(0.0);
+	float side = 0.0;
+	if (d > -max(lens * 1.8, 2.5)) {
+		n = normalize(vec2(sd_box(p + vec2(1.0, 0.0), half_size, r) - sd_box(p - vec2(1.0, 0.0), half_size, r),
+				sd_box(p + vec2(0.0, 1.0), half_size, r) - sd_box(p - vec2(0.0, 1.0), half_size, r)) + 1e-5);
+		side = edges.x * max(-n.x, 0.0) + edges.y * max(-n.y, 0.0) + edges.z * max(n.x, 0.0) + edges.w * max(n.y, 0.0);
+	}
+	// (never a zero-wide step: smoothstep between two equal edges is undefined, and lens may be set to 0)
+	float rim = smoothstep(-max(lens * 1.8, 0.001), 0.0, d) * clamp(side, 0.0, 1.0);   // 0 well inside .. 1 at the edge
 	vec2 bend = -n * rim * rim * lens * SCREEN_PIXEL_SIZE;
-	vec3 bg = vec3(textureLod(screen, SCREEN_UV + bend * 1.06, frost).r,
-			textureLod(screen, SCREEN_UV + bend, frost).g,
-			textureLod(screen, SCREEN_UV + bend * 0.94, frost).b);
+	// (away from the rim nothing bends and the three colours would be read at one spot: one reading there)
+	vec3 bg;
+	if (rim > 0.0) {
+		bg = vec3(textureLod(screen, SCREEN_UV + bend * 1.06, frost).r,
+				textureLod(screen, SCREEN_UV + bend, frost).g,
+				textureLod(screen, SCREEN_UV + bend * 0.94, frost).b);
+	} else {
+		bg = textureLod(screen, SCREEN_UV, frost).rgb;
+	}
 	vec3 col = mix(bg, tint.rgb, tint.a);
 	col += vec3(tint_boost);
 	col = mix(col, vec3(0.0, 0.72, 0.96), picked * 0.16);

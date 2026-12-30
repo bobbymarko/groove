@@ -7,6 +7,8 @@ extends RefCounted
 ## their timeoffset is relative to the start of that block, which for
 ## IntervalsT means the start of the whole repeat set (Zwift's behavior).
 
+const MAX_REPEATS := 500           # more is a broken file (or a hostile one), and would fill memory
+
 static var last_error := ""
 
 
@@ -40,10 +42,10 @@ static func parse(text: String) -> Workout:
 				if n == "workout":
 					in_workout = true
 				elif in_workout:
-					if n == "textevent":
+					if n.to_lower() == "textevent":       # some editors write TextEvent
 						block_events.append({
 							"offset": float(attrs.get("timeoffset", "0")),
-							"message": _unescape(attrs.get("message", "")),
+							"message": str(attrs.get("message", "")),
 						})
 					elif block.is_empty():
 						block = {"name": n, "attrs": attrs}
@@ -52,10 +54,16 @@ static func parse(text: String) -> Workout:
 							_add_block(w, block, block_events)
 							block = {}
 				elif n in ["name", "author", "description", "sportType"]:
-					text_field = n
-			XMLParser.NODE_TEXT:
+					# An empty <description/> has no end tag to close it: left open,
+					# the next text in the file (a <category>, say) became the description.
+					text_field = n if not p.is_empty() else ""
+				else:
+					text_field = ""          # text of an element we do not know belongs to no field of ours
+			XMLParser.NODE_TEXT, XMLParser.NODE_CDATA:
 				if text_field != "":
-					var t := _unescape(p.get_node_data().strip_edges())
+					# <![CDATA[...]]> is text as written; the parser hands it over as the node's name.
+					# (Other text and attributes arrive with &amp; and friends already turned back.)
+					var t := p.get_node_name().strip_edges() if p.get_node_type() == XMLParser.NODE_CDATA else p.get_node_data().strip_edges()
 					if t != "":
 						match text_field:
 							"name": w.name = t
@@ -104,7 +112,7 @@ static func _add_block(w: Workout, block: Dictionary, events: Array[Dictionary])
 			s.cadence = _cadence(a, "Cadence")
 			_append(w, s)
 		"IntervalsT":
-			var reps := int(_num(a, "Repeat", 1))
+			var reps := mini(int(_num(a, "Repeat", 1)), MAX_REPEATS)
 			for r in reps:
 				var on := WorkoutSegment.new()
 				on.kind = WorkoutSegment.Kind.INTERVAL_ON
@@ -147,8 +155,8 @@ static func _add_ramp(w: Workout, a: Dictionary, kind: WorkoutSegment.Kind) -> v
 	s.kind = kind
 	s.duration = _num(a, "Duration")
 	var flat := _num(a, "Power", -1.0)
-	s.power_low = _num(a, "PowerLow", flat if flat >= 0.0 else 0.5)
-	s.power_high = _num(a, "PowerHigh", flat if flat >= 0.0 else s.power_low)
+	s.power_low = maxf(_num(a, "PowerLow", flat if flat >= 0.0 else 0.5), 0.0)
+	s.power_high = maxf(_num(a, "PowerHigh", flat if flat >= 0.0 else s.power_low), 0.0)
 	s.cadence = _cadence(a, "Cadence")
 	_append(w, s)
 
@@ -211,8 +219,3 @@ static func _cadence(a: Dictionary, key: String) -> int:
 static func _num(a: Dictionary, key: String, default_value: float = 0.0) -> float:
 	var v: String = a.get(key, "")
 	return float(v) if v.is_valid_float() else default_value
-
-
-static func _unescape(s: String) -> String:
-	return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"") \
-		.replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")

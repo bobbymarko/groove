@@ -633,3 +633,89 @@ func test_clear_sun_correction_resets_in_rain_and_at_night() -> void:
 		assert_near(look.env.fog_density, 0.00046 + RealLook.RAIN_FOG * rain, 0.000001)
 	look.sun.free()
 	look.free()
+
+
+## TerrainStreamer._land as it was before it learned to answer early on the
+## trail (and to work the river out once): kept here only to be compared with.
+class LandBefore extends TerrainStreamer:
+	func land_before(x: float, z: float, t: Trail = trail) -> float:
+		var tx := t.x_at(z)
+		var d := x - tx
+		var ad := absf(d)
+		var base := t.h_at(z)
+		var groove := _groove(ad)
+		var off := smoothstep(TRAIL_HALF_WIDTH + BANK_WIDTH, TRAIL_HALF_WIDTH + SHOULDER, ad)
+		var rough_fade := smoothstep(SHOULDER, SHOULDER + 18.0, ad)
+		var rough := (_noise.get_noise_2d(x, z) * 2.2 + _detail.get_noise_2d(x, z) * 0.12) * rough_fade
+		var drifts := _drift.get_noise_2d(x, z) * 0.25 * smoothstep(TRAIL_HALF_WIDTH + BANK_WIDTH, SHOULDER, ad)
+		base += groove + drifts
+		var hillside := 0.0
+		# The downhill side falls to the valley floor: the river's middle where it
+		# runs here, else VALLEY_FLOOR out; past it the land climbs again, gently.
+		var valley := VALLEY_FLOOR
+		var rise := 0.0                   # (no river: the floor runs on flat, as it always has)
+		if d > 0.0 and water and not coast and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
+			valley = minf(river(z, t).x, VALLEY_FLOOR)
+			rise = VALLEY_RISE
+		var down := -(minf(ad, valley) - TRAIL_HALF_WIDTH) * 0.18 + maxf(ad - valley, 0.0) * rise
+		if d < 0.0:
+			hillside = (ad - TRAIL_HALF_WIDTH) * 0.32 + pow(maxf(ad - 25.0, 0.0), 1.3) * 0.18   # uphill side
+		else:
+			hillside = down                                                                     # downhill side
+		var hs := hill_scale
+		var relief := far_relief
+		var r_from := relief_from
+		var ridged := 0.0
+		if biome_map != null and biome_map.segments.size() > 1:
+			hs = biome_map.param(z, "hills", 1.0)
+			relief = biome_map.param(z, "relief", 70.0)
+			r_from = biome_map.param(z, "relief_from", 70.0)
+			ridged = biome_map.share_of(z, "desert")
+		hillside *= hs
+		if coast and d > 0.0:
+			return _coast_land(x, z, d, base, off, rough, t)
+		if ad > 70.0:
+			# Beyond the near field: the downhill side levels into a valley floor, the
+			# uphill side stops climbing at a ridge, and broad hills roll over both.
+			var far := smoothstep(r_from, r_from + 190.0 + relief * 0.6, ad)
+			if d < 0.0:
+				hillside = minf(hillside, 70.0 + (ad - 70.0) * 0.25)
+			else:
+				hillside = down
+			var fn := _far.get_noise_2d(x, z) * 0.5 + 0.5
+			if ridged > 0.0:
+				fn = lerpf(fn, _far_ridged.get_noise_2d(x, z) * 0.5 + 0.5, ridged)
+			hillside += fn * relief * far
+		# Two lips of exposed bedrock. The heel runs out into the hillside.
+		# Use the same surface for the mesh, grass field and object placement.
+		if d < -2.4 and ad < 23.0 and _has_cuts(t):
+			var exposure := bluff(z)
+			if exposure > 0.0:
+				var seam := _crag_noise.get_noise_2d(x * 2.0, z * 2.0)
+				var face := ad + seam * 1.45
+				var ledges := 4.7 * smoothstep(3.0, 4.9, face) + 3.8 * smoothstep(5.9, 7.6, face)
+				hillside += exposure * ledges * (0.95 + seam * 0.48) * (1.0 - smoothstep(9.0, 23.0, ad))
+		var h := base + off * (rough + hillside)
+		if water and not coast and d > 20.0 and (biome_map == null or biome_map.segments.size() == 1 or biome_map.water_at(z) > 0.0):
+			h = _carve_to(h, d, river(z, t))
+		return h
+
+
+func test_land_height_is_what_it_was_everywhere() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	for real in [false, true]:
+		var t := Trail.new()
+		var ts := LandBefore.new(t)
+		if real:
+			ts.use_real_ground("grass", RealFlora.for_biome("summer"))
+		var wrong := 0
+		for k in 6000:
+			var z := rng.randf_range(0.0, 3000.0)
+			var reach: float = [0.6, 1.45, 4.0, 40.0, 300.0][k % 5]     # the tread, its banks, the verge, the hillside, far out
+			var x := t.x_at(z) + rng.randf_range(-reach, reach)
+			if ts._land(x, z) != ts.land_before(x, z):
+				wrong += 1
+		assert_eq(wrong, 0, "real ground: %s" % real)
+		ts.free()
+

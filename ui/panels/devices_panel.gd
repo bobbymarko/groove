@@ -26,8 +26,8 @@ func _ready() -> void:
 	Devices.adapter_state_changed.connect(func(_ok: bool, _e: String) -> void: _refresh())
 	Devices.scan_state_changed.connect(func(_s: bool) -> void: _refresh())
 	Devices.device_found.connect(_on_device_found)
-	Devices.trainer_changed.connect(func(_t: Trainer) -> void: _wire_live(); _refresh())
-	Devices.heart_rate_sensor_changed.connect(func(_h: HeartRateSensor) -> void: _wire_live(); _refresh())
+	Devices.trainer_changed.connect(func(_t: Trainer) -> void: _device_changed(true))
+	Devices.heart_rate_sensor_changed.connect(func(_h: HeartRateSensor) -> void: _device_changed(false))
 	Devices.status.connect(func(s: String) -> void: _status_l.text = s)
 	for addr in Devices.discovered:
 		_on_device_found(Devices.discovered[addr])
@@ -37,9 +37,18 @@ func _ready() -> void:
 		Devices.start_scan(15.0)
 
 
+## Another trainer (or strap) is the one in use: its last reading is not the
+## new one's. Only its own: pairing a strap used to blank the trainer's watts too.
+func _device_changed(trainer: bool) -> void:
+	if trainer:
+		_live_power = -1
+	else:
+		_live_bpm = -1
+	_wire_live()
+	_refresh()
+
+
 func _wire_live() -> void:
-	_live_power = -1
-	_live_bpm = -1
 	if Devices.trainer != null and not Devices.trainer.power_changed.is_connected(_on_power):
 		Devices.trainer.power_changed.connect(_on_power)
 		Devices.trainer.connected.connect(_refresh)
@@ -72,6 +81,8 @@ func _refresh() -> void:
 	_trainer_name.text = t.display_name() if t else str(remembered_t.get("name", "No trainer"))
 	_trainer_forget.visible = not remembered_t.is_empty() or (t != null and not (t is SimulatedTrainer))
 	_trainer_state.text = _state_text(t, remembered_t)
+	if t == null or not t.is_device_connected():
+		_live_power = -1             # dropped out: its last watts are not a reading any more
 	if _live_power < 0:
 		_trainer_live.text = ""
 	var h := Devices.heart_rate
@@ -79,6 +90,8 @@ func _refresh() -> void:
 	_hr_name.text = h.display_name() if h else str(remembered_h.get("name", "No heart-rate sensor"))
 	_hr_forget.visible = not remembered_h.is_empty() or (h != null and not (h is SimulatedHeartRate))
 	_hr_state.text = _state_text(h, remembered_h)
+	if h == null or not h.is_device_connected():
+		_live_bpm = -1
 	if _live_bpm < 0:
 		_hr_live.text = ""
 

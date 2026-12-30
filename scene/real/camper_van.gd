@@ -24,6 +24,9 @@ const LOW := [Vector2(-2.97, 0.52), Vector2(-2.9, 0.42), Vector2(2.7, 0.36), Vec
 const WIDE := [Vector2(-2.97, 0.93), Vector2(-2.92, 0.985), Vector2(-2.7, 1.0), Vector2(1.2, 1.0), Vector2(2.1, 0.985), Vector2(2.6, 0.94), Vector2(2.85, 0.86), Vector2(2.98, 0.72)]
 
 
+static var _made: Dictionary = {}          ## the van's meshes, built once a run (the Character screen makes a van each time it opens)
+
+
 static func _along(t: Array, x: float) -> float:
 	for i in t.size() - 1:
 		if x <= t[i + 1].x:
@@ -131,10 +134,13 @@ func _init() -> void:
 	skin_mat.shader = load("res://scene/real/camper_van.gdshader")
 	skin_mat.set_shader_parameter("door", DOOR)
 	skin_mat.set_shader_parameter("axles", Vector2(AXLES[0], AXLES[1]))
-	_part(_body(), skin_mat)
-	_part(_fittings().mesh(PropMaker.material(0.55)))
-	_part(_wheels().mesh(PropMaker.material(0.6)))
-	_part(_kitchen().mesh(PropMaker.material(0.6)))
+	if _made.is_empty():
+		_made = {"body": _body(), "fittings": _fittings().mesh(PropMaker.material(0.55)),
+			"wheels": _wheels().mesh(PropMaker.material(0.6)), "kitchen": _kitchen().mesh(PropMaker.material(0.6))}
+	_part(_made.body, skin_mat)
+	_part(_made.fittings)
+	_part(_made.wheels)
+	_part(_made.kitchen)
 	_inside_lights()
 
 

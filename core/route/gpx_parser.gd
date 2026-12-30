@@ -17,6 +17,11 @@ static func parse_file(path: String) -> Route:
 	return r
 
 
+## A <name> counts as the route's only straight under one of these (a
+## waypoint's or the author's is not the route's).
+const NAME_UNDER: Array[String] = ["gpx", "metadata", "trk", "rte"]
+
+
 static func parse_bytes(bytes: PackedByteArray) -> Route:
 	last_error = ""
 	var x := XMLParser.new()
@@ -25,41 +30,57 @@ static func parse_bytes(bytes: PackedByteArray) -> Route:
 		return null
 	var trk := {"lat": PackedFloat64Array(), "lon": PackedFloat64Array(), "ele": PackedFloat64Array(), "has": false}
 	var rte := {"lat": PackedFloat64Array(), "lon": PackedFloat64Array(), "ele": PackedFloat64Array(), "has": false}
-	var name := ""
+	var name := ""                   # the first one found (the file's, else the track's)
 	var current: Dictionary = {}     # the list the open point belongs to
 	var in_point := false
 	var reading := ""                # "ele" or "name" while inside that element
-	var depth_name_ok := true        # only the first <name> (the route's or the track's) counts
+	var open: Array[String] = []     # the elements we are inside, outermost first
 	while x.read() == OK:
 		match x.get_node_type():
 			XMLParser.NODE_ELEMENT:
-				var tag := x.get_node_name().to_lower()
+				var tag := _bare(x.get_node_name())
+				var under: String = open[-1] if not open.is_empty() else ""
+				if not x.is_empty():
+					open.append(tag)
+				# Text belongs to the element that opened last. An empty <ele/> or <name/>
+				# has no closing tag to end the reading, so without this the next number in
+				# the file (heart rate, cadence) would be taken as the point's height.
+				reading = ""
 				if tag == "trkpt" or tag == "rtept":
-					current = trk if tag == "trkpt" else rte
-					current.lat.append(float(x.get_named_attribute_value_safe("lat")))
-					current.lon.append(float(x.get_named_attribute_value_safe("lon")))
-					current.ele.append(0.0)
-					in_point = not x.is_empty()
+					in_point = false
+					# A point without a place (no or broken lat/lon) is left out: read as 0, 0
+					# it would send the route to the Gulf of Guinea and back.
+					var la := x.get_named_attribute_value_safe("lat").strip_edges()
+					var lo := x.get_named_attribute_value_safe("lon").strip_edges()
+					if la.is_valid_float() and lo.is_valid_float() and absf(float(la)) <= 90.0 and absf(float(lo)) <= 180.0:
+						current = trk if tag == "trkpt" else rte
+						current.lat.append(float(la))
+						current.lon.append(float(lo))
+						current.ele.append(NAN)          # (none given: filled in from its neighbours below)
+						in_point = not x.is_empty()
 				elif tag == "ele" and in_point:
-					reading = "ele"
-				elif tag == "name" and not in_point and depth_name_ok:
-					reading = "name"
+					reading = "" if x.is_empty() else "ele"
+				elif tag == "name" and not in_point and name == "" and under in NAME_UNDER:
+					reading = "" if x.is_empty() else "name"
 			XMLParser.NODE_TEXT:
 				var text := x.get_node_data().strip_edges()
 				if text == "":
 					continue
 				if reading == "ele":
-					current.ele[current.ele.size() - 1] = float(text)
-					current.has = true
+					if text.is_valid_float():
+						current.ele[current.ele.size() - 1] = float(text)
+						current.has = true
 				elif reading == "name":
 					name = text
-					depth_name_ok = false
 			XMLParser.NODE_CDATA:
+				# <![CDATA[...]]> is text as written; the parser hands it over as the node's
+				# name (get_node_data() answers for plain text only, and logs an error here).
 				if reading == "name" and name == "":
-					name = x.get_node_data().strip_edges()
-					depth_name_ok = false
+					name = x.get_node_name().strip_edges()
 			XMLParser.NODE_ELEMENT_END:
-				var tag := x.get_node_name().to_lower()
+				var tag := _bare(x.get_node_name())
+				if not open.is_empty() and open[-1] == tag:
+					open.pop_back()
 				if tag == "trkpt" or tag == "rtept":
 					in_point = false
 				if tag == "ele" or tag == "name":
@@ -72,10 +93,32 @@ static func parse_bytes(bytes: PackedByteArray) -> Route:
 	r.name = name
 	r.lats = src.lat
 	r.lons = src.lon
-	r.eles = src.ele
+	r.eles = fill_gaps(src.ele)
 	r.has_elevation = src.has
 	r.finish()
-	if r.length < 100.0:
+	if not is_finite(r.length) or r.length < 100.0:
 		last_error = "the route is shorter than 100 m"
 		return null
 	return r
+
+
+## An element's name without its namespace prefix, lower case: some exporters
+## write <gpx:trkpt> for <trkpt>.
+static func _bare(tag: String) -> String:
+	return tag.get_slice(":", tag.get_slice_count(":") - 1).to_lower()
+
+
+## Heights with the missing ones (NAN) filled in: straight between the known
+## ones either side, level out to the ends; all 0 when none is known.
+static func fill_gaps(ele: PackedFloat64Array) -> PackedFloat64Array:
+	var out := ele.duplicate()
+	var last := -1                   # the last known one so far
+	for i in out.size():
+		if is_nan(out[i]):
+			continue
+		for j in range(last + 1, i):
+			out[j] = out[i] if last < 0 else lerpf(out[last], out[i], float(j - last) / float(i - last))
+		last = i
+	for j in range(last + 1, out.size()):
+		out[j] = out[last] if last >= 0 else 0.0
+	return out

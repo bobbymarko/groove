@@ -459,7 +459,7 @@ def there_and_back(gpx, src, box, out, name):
         meet(home, spur[j], 0)
         meet(home, up[0], -1)
         print("legs %s m, home leaves the spur %d m up it" % ([len(q) * 2 for q in (up, spur, home)], j * 2))
-        all_ = up + spur[1:] + loop(spur[-1], spur[-4]) + spur[:j - 1:-1] + home[1:]
+        all_ = up + spur[1:] + loop(spur[-1], spur[-4]) + spur[j:][::-1] + home[1:]
     rows = "\n".join('<trkpt lat="%.7f" lon="%.7f"><ele>%.1f</ele></trkpt>' % q for q in all_)
     open(f"{out}/route.gpx", "w").write(f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- Path (c) OpenStreetMap contributors, ODbL. Heights: USGS 3DEP. -->

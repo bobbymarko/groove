@@ -9,6 +9,7 @@ extends Node3D
 const DROPS := 14000
 const WET_IN := 1.0 / 20.0      ## wetness per second as rain arrives
 const DRY_OUT := 1.0 / 120.0    ## and as it dries
+const FIELD_LINGER := 3.0       ## seconds the ground's height field outlives the rain (the last drops still land)
 
 var _streaks: GPUParticles3D
 var _splash: GPUParticles3D
@@ -18,6 +19,7 @@ var _splash_mat: ShaderMaterial
 var _intensity := 0.0
 var _wet := 0.0
 var _light := 1.0
+var _field_t := 0.0               ## seconds the height field stays after the rain stops
 
 
 func _ready() -> void:
@@ -48,6 +50,9 @@ func _ready() -> void:
 	sq.material = _splash_mat
 	_splash.draw_pass_1 = sq
 	_splash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Its splashes are set off by the drops (a sub-emitter); emitting on its own too,
+	# it sent out 4000 more from where the node stands, which is at the camera.
+	_splash.emitting = false
 	add_child(_splash)
 
 	_streaks = GPUParticles3D.new()
@@ -84,8 +89,14 @@ func _ready() -> void:
 	_field.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_512
 	_field.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_ALWAYS
 	_field.follow_camera_enabled = true
-	add_child(_field)
+	# (in the tree only while it rains: it draws the land around the eye from above every frame)
 	set_intensity(0.0)
+
+
+func _notification(what: int) -> void:
+	# (out of the tree while dry, so it would not go with the rest)
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(_field) and _field.get_parent() == null:
+		_field.free()
 
 
 ## 0..1: how hard it rains.
@@ -94,6 +105,10 @@ func set_intensity(k: float) -> void:
 	if _streaks:
 		_streaks.emitting = _intensity > 0.02
 		_streaks.amount_ratio = _intensity
+	if _field and _intensity > 0.02:
+		_field_t = FIELD_LINGER
+		if not _field.is_inside_tree():
+			add_child(_field)
 
 
 ## How bright the light is (1 by day, low at night), so drops never glow in the dark.
@@ -109,8 +124,14 @@ func follow(cam: Camera3D, delta: float) -> void:
 	var ahead := -cam.global_transform.basis.z
 	ahead.y = 0.0
 	_streaks.global_position = cam.global_position + ahead.normalized() * 8.0 + Vector3.UP * 11.0
+	# (the splashes stay where they burst, but the box they are culled by must come along)
+	_splash.global_position = cam.global_position
+	if _intensity <= 0.02 and _field.is_inside_tree():
+		_field_t -= delta
+		if _field_t <= 0.0:
+			remove_child(_field)
 	_wet = move_toward(_wet, _intensity, delta * (WET_IN if _intensity > _wet else DRY_OUT))
-	RenderingServer.global_shader_parameter_set("rain_wet", _wet)
+	RenderingServer.global_shader_parameter_set(&"rain_wet", _wet)
 
 
 func wetness() -> float:

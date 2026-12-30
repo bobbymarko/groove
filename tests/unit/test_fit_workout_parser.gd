@@ -99,3 +99,60 @@ func test_cadence_targets() -> void:
 	assert_eq(w.segments[0].cadence, 100)
 	assert_eq(w.segments[1].kind, WorkoutSegment.Kind.FREE_RIDE)
 	assert_eq(w.segments[1].cadence, 115)
+
+
+## A repeat with no count given (FIT's empty value), or a silly one, must not
+## hang the import; a time step with no time is an open one.
+func test_broken_repeats_and_durations_are_bounded() -> void:
+	var w := FitWorkoutParser.parse(_fit("Empty count", [
+		{"dur": 60000, "low": 90, "high": 100},
+		{"dur_type": 6, "dur": 0, "tgt_type": 0, "tgt": 0xFFFFFFFF},
+		{"dur": 0xFFFFFFFF, "low": 50, "high": 60},
+	]), 250)
+	assert_true(w != null, FitWorkoutParser.last_error)
+	assert_eq(w.segments.size(), 2, "the block once, then the open step")
+	assert_near(w.segments[1].duration, FitWorkoutParser.OPEN_STEP_S)
+	w = FitWorkoutParser.parse(_fit("Silly count", [
+		{"dur": 60000, "low": 90, "high": 100},
+		{"dur_type": 6, "dur": 0, "tgt_type": 0, "tgt": 4000000},
+	]), 250)
+	assert_true(w != null, FitWorkoutParser.last_error)
+	assert_eq(w.segments.size(), FitWorkoutParser.MAX_REPEATS)
+
+
+## "Repeat until 20 minutes have passed" and its kin are not steps to ride:
+## each used to become five minutes of free ride after its block.
+func test_a_repeat_until_step_is_not_a_block_of_its_own() -> void:
+	for kind in range(FitWorkoutParser.DURATION_REPEAT_UNTIL_FIRST, FitWorkoutParser.DURATION_REPEAT_UNTIL_LAST + 1):
+		var w := FitWorkoutParser.parse(_fit("Until", [
+			{"dur": 60000, "low": 90, "high": 100},
+			{"dur": 30000, "low": 50, "high": 60},
+			{"dur_type": kind, "dur": 0, "tgt_type": 0, "tgt": 1200000},
+			{"dur": 120000, "low": 40, "high": 50},
+		]), 250)
+		assert_true(w != null, FitWorkoutParser.last_error)
+		assert_eq(w.segments.size(), 3, "kind %d: the block once, then the last step" % kind)
+		assert_near(w.total_duration(), 210.0, 0.001, "and no five minutes added")
+		assert_true(w.segments.all(func(s: WorkoutSegment) -> bool: return s.kind != WorkoutSegment.Kind.FREE_RIDE))
+
+
+## A file cut off inside a message definition gives what came before it, not an error.
+func test_a_cut_off_definition_is_survived() -> void:
+	var whole := _fit("Cut", [{"dur": 60000, "low": 90, "high": 100}])
+	var b := StreamPeerBuffer.new()
+	b.put_u8(0x42); b.put_u8(0); b.put_u8(0); b.put_u16(27); b.put_u8(200)    # says 200 fields follow; none do
+	var data := whole.slice(14, whole.size() - 2)
+	data.append_array(b.data_array)
+	var h := StreamPeerBuffer.new()
+	h.put_u8(14); h.put_u8(0x20); h.put_u16(2132); h.put_u32(data.size()); h.put_data(".FIT".to_utf8_buffer()); h.put_u16(0)
+	var out := h.data_array
+	out.append_array(data)
+	out.append(0); out.append(0)
+	var decoded := FitReader.read(out)
+	assert_eq(FitReader.of_type(decoded, 27).size(), 1)
+	for cut in [1, 3, 5]:    # and cut off inside the definition's own header
+		var short := h.data_array
+		short.encode_u32(4, data.size() - cut)
+		short.append_array(data.slice(0, data.size() - cut))
+		short.append(0); short.append(0)
+		assert_eq(FitReader.of_type(FitReader.read(short), 27).size(), 1, "cut %d" % cut)

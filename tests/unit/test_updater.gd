@@ -80,3 +80,16 @@ func test_only_connection_and_server_trouble_is_retried() -> void:
 	assert_true(Updater.worth_retrying(HTTPRequest.RESULT_SUCCESS, 503))
 	assert_false(Updater.worth_retrying(HTTPRequest.RESULT_SUCCESS, 404))
 	assert_false(Updater.worth_retrying(HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR, 200))
+
+
+## Only GitHub's own download, under a plain file name and with a checksum, is one to fetch and run.
+func test_only_a_proper_github_download_is_installed() -> void:
+	var good := {"asset_name": "Groove-0.0.3-windows-setup.exe", "asset_url": "https://github.com/bobbymarko/groove/releases/download/v0.0.3/Groove-0.0.3-windows-setup.exe", "sha256": "abc"}
+	assert_eq(Updater.asset_blocker(good), "")
+	for change: Dictionary in [{"asset_url": "https://example.com/setup.exe"}, {"asset_url": "http://github.com/x/setup.exe"},
+			{"asset_url": "https://github.com.example.com/setup.exe"}, {"asset_name": "../../Startup/setup.exe"},
+			{"asset_name": "..\\setup.exe"}, {"asset_name": ""}, {"asset_name": "setup.bat"}, {"sha256": ""}]:
+		var bad := good.duplicate()
+		bad.merge(change, true)
+		assert_true(Updater.asset_blocker(bad) != "", str(change))
+	assert_eq(Updater.asset_blocker({}) != "", true)

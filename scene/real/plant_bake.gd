@@ -127,6 +127,10 @@ static func impostors(variants: Array) -> Dictionary:
 		backs.append({"rect": Rect2(0.0, y, float(ANGLES), h), "color": variants[r].color})
 	var size := Vector2i(PICTURE_W * ANGLES, total)
 	var imgs := render(size, world, items, backs, 2)
+	# The twins were for this one drawing (the bake's own nodes hold them until they
+	# are freed): kept, they lived for the whole run, and a later material given a
+	# freed one's id would have been handed its twin.
+	_twins.clear()
 	if imgs.is_empty():
 		return {}
 	if OS.is_debug_build():
@@ -142,8 +146,13 @@ static func twin(live: ShaderMaterial, channel: int) -> ShaderMaterial:
 	var key := "%d:%d" % [live.get_instance_id(), channel]
 	if _twins.has(key):
 		return _twins[key]
+	var path := live.shader.resource_path.replace(".gdshader", "_bake.gdshader")
+	if not ResourceLoader.exists(path):
+		# (real_foliage and real_rock have none: no tree wears them today)
+		push_error("PlantBake: no bake version of %s" % live.shader.resource_path)
+		return live
 	var m := ShaderMaterial.new()
-	m.shader = load(live.shader.resource_path.replace(".gdshader", "_bake.gdshader"))
+	m.shader = load(path)
 	for u in live.shader.get_shader_uniform_list():
 		var v: Variant = live.get_shader_parameter(u.name)
 		if v != null:
@@ -208,10 +217,14 @@ static func render(size: Vector2i, world: Vector2, items: Array, backdrops: Arra
 			(child as Node3D).force_update_transform()
 		views.append(vp)
 	RenderingServer.force_draw(false)
+	# Both let go before anything can turn back (a failed first read used to leave
+	# the second viewport, as big again, under the root). They are freed at the
+	# frame's end: their pictures can still be read below, one at a time.
+	for vp in views:
+		vp.queue_free()
 	var out := []
 	for ch in 2:
 		var img := views[ch].get_texture().get_image()
-		views[ch].queue_free()
 		if img == null or img.is_empty():
 			return []
 		img.convert(Image.FORMAT_RGBA8)

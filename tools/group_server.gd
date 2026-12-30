@@ -57,5 +57,6 @@ class Bot extends Node:
 
 	func _process(delta: float) -> void:
 		var s := v + sin(Time.get_ticks_msec() / 9000.0 + i) * 0.1 * v
-		d += s * delta
+		# Round again well short of the furthest a server takes: left to grow, after two days the bots vanish.
+		d = fposmod(d + s * delta, GroupProtocol.MAX_DISTANCE * 0.5)
 		g.report(d, s, 82.0 + i % 12, true)

@@ -174,3 +174,88 @@ func test_a_flock_goes_up_in_a_ripple_nearest_first() -> void:
 	var _unused := d0
 	root.queue_free()
 	t.free()
+
+
+func test_a_flock_rolls_its_flush_distance_once() -> void:
+	# Rolled anew each frame, the first lucky roll decided: they all but always went at 1.3 x bolt.
+	var t := _flat()
+	var root := Node3D.new()
+	Engine.get_main_loop().root.add_child(root)
+	var bolt := float(WildSpecies.SPECIES["crow"].bolt)
+	var seen := {}
+	for seed_value in 12:
+		var f := WildFlock.new()
+		root.add_child(f)
+		f.setup("crow", t, Vector3(0.0, 0.0, 60.0), 5, Vector3.RIGHT, seed_value)
+		var at := f._flush_at
+		assert_true(at >= bolt * 0.9 and at <= bolt * 1.3, str(at))
+		for i in 30:
+			f.step(1.0 / 30.0, Vector3(0.0, 1.5, -200.0), true)
+		assert_eq(f._flush_at, at)
+		assert_true(not f._flushed, "too far to flush")
+		seen[snappedf(at, 0.5)] = true
+	assert_true(seen.size() > 3, "the distance varies from flock to flock: %s" % str(seen.keys()))
+	root.queue_free()
+	t.free()
+
+
+func test_a_hawk_starts_on_its_circle() -> void:
+	var t := _flat()
+	var root := Node3D.new()
+	Engine.get_main_loop().root.add_child(root)
+	var f := WildFlock.new()
+	root.add_child(f)
+	f.setup("hawk", t, Vector3(0.0, 0.0, 100.0), 1, Vector3.RIGHT, 2)
+	var before: Vector3 = f._birds[0].pos
+	f.step(1.0 / 60.0, Vector3.ZERO, true)
+	var after: Vector3 = f._birds[0].pos
+	assert_true(before.distance_to(after) < 0.5, "no jump on its first frame: %f" % before.distance_to(after))
+	root.queue_free()
+	t.free()
+
+
+## A flock that notes what it last wrote for drawing (the headless renderer keeps nothing to read back).
+class NotedFlock extends WildFlock:
+	var drawn: Array = []
+	var writes := 0
+
+	func _write(delta: float) -> void:
+		super._write(delta)
+		writes += 1
+		drawn.clear()
+		for b in _birds:
+			drawn.append([b.pos, b.yaw, b.mode, float(b.get("peck", 0.0)), float(b.get("hop", 0.0))])
+
+
+func test_birds_on_the_ground_keep_their_places_written() -> void:
+	# The flock writes its birds only while one moves: at every step what was
+	# last written must still be how each bird stands.
+	var t := _flat()
+	var root := Node3D.new()
+	Engine.get_main_loop().root.add_child(root)
+	var f := NotedFlock.new()
+	root.add_child(f)
+	f.setup("songbird", t, Vector3(0.0, 0.0, 60.0), 6, Vector3.RIGHT, 8)
+	var wrong := ""
+	for i in 900:
+		f.step(1.0 / 60.0, Vector3(0.0, 1.5, -200.0), false)
+		for k in 6:
+			var b: Dictionary = f._birds[k]
+			var now := [b.pos, b.yaw, b.mode, float(b.get("peck", 0.0)), float(b.get("hop", 0.0))]
+			if wrong == "" and f.drawn[k] != now:
+				wrong = "bird %d at step %d: drawn %s, is %s" % [k, i, f.drawn[k], now]
+	assert_eq(wrong, "")
+	assert_true(f.writes > 1 and f.writes < 900, "written while they hop and peck, not while they sit: %d" % f.writes)
+	root.queue_free()
+	t.free()
+
+
+
+func test_a_skip_is_not_metres_ridden() -> void:
+	assert_eq(Wildlife.ridden(-INF, 2000.0), 0.0)                  # the first frame
+	assert_near(Wildlife.ridden(2000.0, 2000.2), 0.2, 1e-4)        # riding
+	assert_near(Wildlife.ridden(2000.0, 2020.0), 20.0, 1e-4)       # a long stall at speed is still riding
+	assert_eq(Wildlife.ridden(2000.0, 1990.0), 0.0)                # back
+	assert_eq(Wildlife.ridden(2000.0, 7000.0), 0.0)                # a Skip
+	# Counted as ridden, 5 km skipped made a deer at a good spot all but sure on the next look.
+	assert_true(WildSpecies.encounter_chance("deer", 1.0, 1.0, 5000.0) > 0.7)

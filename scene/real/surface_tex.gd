@@ -15,16 +15,19 @@ extends RefCounted
 
 const DIR := "res://assets/textures/"
 ## Order is the layer index in the ground arrays (real_ground.gdshader's S_* constants).
+## (Only the sets the shader has an S_* for.)
 const GROUND := ["grass_ground", "forest_floor", "trail_gravel", "trail_mud", "snow", "snow_trail",
-		"sand", "desert_gravel", "rock_cliff", "rock_mossy"]
+		"sand", "desert_gravel"]
+## The pictures of a set the ground arrays are made of (its arm.jpg is not one of them).
+const GROUND_FILES := ["albedo", "normal", "height"]
 ## Metres one repeat of each set covers on the ground (assets/textures/README.md;
 ## the ambientCG ones are estimates, checked against the scene).
 const TILE := {"grass_ground": 2.5, "forest_floor": 1.5, "trail_gravel": 1.25, "trail_mud": 2.1, "snow": 2.4,
-		"snow_trail": 2.0, "sand": 1.8, "desert_gravel": 2.5, "rock_cliff": 2.5, "rock_mossy": 2.5}
+		"snow_trail": 2.0, "sand": 1.8, "desert_gravel": 2.5}
 ## Average albedo (linear luminance) each ground set is shown at: what the
 ## light was tuned for (grass 0.05-0.15, dry gravel 0.2-0.35, snow 0.8-0.9).
 const ALBEDO := {"grass_ground": 0.085, "forest_floor": 0.1, "trail_gravel": 0.22, "trail_mud": 0.13, "snow": 0.84,
-		"snow_trail": 0.62, "sand": 0.36, "desert_gravel": 0.3, "rock_cliff": 0.18, "rock_mossy": 0.12}
+		"snow_trail": 0.62, "sand": 0.36, "desert_gravel": 0.3}
 ## Bark: metres round the trunk and along it that one repeat covers (bark_oak's picture is 1 : 2).
 const BARK_TILE := {"bark_pine": Vector2(0.7, 0.7), "bark_oak": Vector2(0.45, 0.9), "bark_birch": Vector2(0.5, 0.5)}
 const ROCK_PX := 1024
@@ -34,26 +37,30 @@ static var _ground_tried := false
 static var _sets: Dictionary = {}
 static var _rock: Texture2D
 static var _rock_tried := false
+static var _notex := -1                ## the `notex` switch, 1 or 0 (asked once: asking makes a list each time)
 
 
-static func has_set(slot: String) -> bool:
+static func has_set(slot: String, files: Array = ["albedo", "normal", "arm", "height"]) -> bool:
 	if _off():
 		return false
-	for f in ["albedo", "normal", "arm", "height"]:
+	for f: String in files:
 		if not ResourceLoader.exists(DIR + slot + "/" + f + ".jpg"):
 			return false
 	return true
 
 
 ## One set's textures {albedo, normal, arm, height}, or {} when it is missing.
-static func tex_set(slot: String) -> Dictionary:
-	if _sets.has(slot):
-		return _sets[slot]
+## `files`: only these of them, for a caller that does not use all four (each
+## one left out is a 2K picture not loaded and not held on the graphics card).
+static func tex_set(slot: String, files: Array = ["albedo", "normal", "arm", "height"]) -> Dictionary:
+	var key := slot if files.size() == 4 else slot + ":" + "+".join(files)
+	if _sets.has(key):
+		return _sets[key]
 	var out := {}
-	if has_set(slot):
-		for f in ["albedo", "normal", "arm", "height"]:
+	if has_set(slot, files):
+		for f: String in files:
 			out[f] = load(DIR + slot + "/" + f + ".jpg")
-	_sets[slot] = out
+	_sets[key] = out
 	return out
 
 
@@ -73,17 +80,20 @@ static func bark(m: ShaderMaterial, slot: String) -> void:
 
 ## Give the bridge timber (real_wood) the plank scan, brought to the timber's albedo.
 static func wood(m: ShaderMaterial) -> void:
-	var t := tex_set("wood_planks")
+	var t := tex_set("wood_planks", ["albedo", "normal", "arm"])
 	if t.is_empty():
 		return
-	var img := (t.albedo as Texture2D).get_image()
-	if img == null or img.is_empty():
-		return
+	# (worked out once, as rock()'s mean is: reading the picture back and averaging it is slow)
+	if not t.has("gain"):
+		var img := (t.albedo as Texture2D).get_image()
+		if img == null or img.is_empty():
+			return
+		t["gain"] = 0.17 / maxf(_lum(_mean(img)), 1e-3)
 	m.set_shader_parameter("wood_tex", true)
 	m.set_shader_parameter("wood_albedo", t.albedo)
 	m.set_shader_parameter("wood_normal", t.normal)
 	m.set_shader_parameter("wood_arm", t.arm)
-	m.set_shader_parameter("wood_gain", 0.17 / maxf(_lum(_mean(img)), 1e-3))
+	m.set_shader_parameter("wood_gain", float(t.gain))
 
 
 ## Give a material that includes rock.gdshaderinc the baked rock detail and
@@ -93,7 +103,7 @@ static func rock(m: ShaderMaterial) -> void:
 	if t != null:
 		m.set_shader_parameter("rock_detail", t)
 		m.set_shader_parameter("rock_baked", true)
-	var sc := tex_set("rock_cliff")
+	var sc := tex_set("rock_cliff", ["albedo", "normal", "height"])
 	if sc.is_empty():
 		return
 	if not sc.has("mean"):
@@ -195,7 +205,9 @@ static func grass_field(grass: Color) -> Variant:
 ## "notex" on the command line: draw as a fresh clone without the sets would
 ## (the fallback), e.g. to measure what the materials cost.
 static func _off() -> bool:
-	return OS.get_cmdline_user_args().has("notex")
+	if _notex < 0:
+		_notex = int(OS.get_cmdline_user_args().has("notex"))
+	return _notex == 1
 
 
 static func _lum(c: Vector3) -> float:
@@ -211,11 +223,13 @@ static func ground() -> Dictionary:
 		return _ground
 	_ground_tried = true
 	var t0 := Time.get_ticks_msec()
-	var layers := {"albedo": [], "normal": [], "height": []}
+	var layers := {}
+	for f: String in GROUND_FILES:
+		layers[f] = []
 	var tile := PackedFloat32Array()
 	var mean := PackedVector3Array()
 	for slot: String in GROUND:
-		if not has_set(slot):
+		if not has_set(slot, GROUND_FILES):     # (only what is read below)
 			return _ground
 		for f: String in layers:
 			var tex := load(DIR + slot + "/" + f + ".jpg") as Texture2D

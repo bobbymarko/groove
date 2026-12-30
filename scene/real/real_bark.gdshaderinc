@@ -39,7 +39,12 @@ void vertex() {
 		VERTEX = vec3(0.0);
 	} else {
 #ifndef STILL
-		VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * sway_at(plant_d);
+		// (past sway_end nothing sways: its dozen sines are left out)
+		float sway_k = sway_at(plant_d);
+		if (sway_k > 0.0) {
+			// (sway_size: a bigger tree must not sway by its size twice over; the same in real_bark / real_leaf, so leaves stay on their branches)
+			VERTEX += wind_offset(transpose(MODEL_NORMAL_MATRIX), origin, UV2.x, UV2.y, TIME) * (sway_k * sway_size(MODEL_MATRIX));
+		}
 #endif
 	}
 #endif
@@ -49,7 +54,8 @@ void fragment() {
 #ifndef BAKE
 	bool still = PROJECTION_MATRIX[3][3] > 0.5;
 	float h = dither_moving(FRAGCOORD.xy, TIME, still);
-	if (lod_drop(plant_d, gone, h) || in_the_way((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, h, still)) {
+	vec3 wpos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;     // (once: the shade at the end wants it too)
+	if (lod_drop(plant_d, gone, h) || in_the_way(wpos, h, still)) {
 		discard;
 	}
 #endif
@@ -94,7 +100,7 @@ void fragment() {
 			alb = a.rgb * (COLOR.rgb / bark_ref) * vec3(1.08, 1.0, 0.88) * mix(0.5, 1.12, h) * mix(0.55, 1.0, arm.r);
 			// Moss follows the grooves in the scan, climbing the shaded
 			// side of the base in patches. Leave the upper bark exposed.
-			if (foot_moss > 0.0 && UV2.x < 1.8 && moss == 0.0) {
+			if (foot_moss > 0.0 && UV2.x < 1.8 && moss <= 0.0) {
 				float patch = vnoise(p * vec2(3.7, 1.9)) + 0.44 * (1.0 - h) + 0.15 * wn.z;
 				float mat = smoothstep(0.44, 0.86, patch + foot_moss * 0.4 - UV2.x * 0.48);
 				mat *= 1.0 - smoothstep(1.1, 1.8, UV2.x);
@@ -144,7 +150,7 @@ void fragment() {
 	// The scans are OpenGL normal maps (green up the picture, i.e. toward lower UV.y).
 	NORMAL = normalize(T * inv * tn.x - B * inv * tn.y + n * tn.z);
 	// UV2.x: metres above the root; the foot of the trunk darkens into the soil.
-	Shade sh = shade_plant((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, length(VERTEX), UV2.x, 0.4, 0.4, 1.2);
+	Shade sh = shade_plant(wpos, length(VERTEX), UV2.x, 0.4, 0.4, 1.2);
 	SHADE_APPLY(sh)
 #endif
 }

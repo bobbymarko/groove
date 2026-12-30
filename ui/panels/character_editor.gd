@@ -101,6 +101,7 @@ var _idle: IdlePose
 var _rider: Rider
 var _dirty := {"stand": true, "bike": true}
 var _full := AABB(Vector3(-0.4, 0.0, -0.3), Vector3(0.8, 1.8, 0.6))   ## the whole of who is shown (and the bike)
+var _sk: Skeleton3D               ## the shown rider's skeleton, once found (_skeleton); forgotten when who is shown changes
 var _measure_in := 0              ## frames until _full is measured again (a new rider needs one to pose)
 var _rebuild_queued := false
 
@@ -123,7 +124,7 @@ static func open(parent: Control) -> CharacterEditor:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	get_tree().call_group("menu_backdrop", "hold")     # Home's world stills while this one runs
+	get_tree().call_group("menu_backdrop", "hold", self)     # Home's world stills while this one runs
 	var app := _app()
 	look = CharacterLook.sanitize(app.character if app else {})
 	_opened = look.duplicate(true)
@@ -250,6 +251,7 @@ func _show_view(v: String) -> void:
 		_stander.visible = v == "stand"
 	if _rider:
 		_rider.visible = v == "bike"
+	_sk = null
 	_measure_in = 4                  # a mod's horse lifts its rider a frame or two later
 	_refresh_buttons()
 
@@ -284,6 +286,7 @@ func _build_view(v: String) -> void:
 		_pivot.add_child(_rider)
 		OtherRiders.light_bike(_rider)
 		BikeTrainer.fit(_rider)
+	_sk = null
 	_measure_in = 4
 
 
@@ -296,6 +299,7 @@ func _process(delta: float) -> void:
 	if _measure_in > 0:
 		_measure_in -= 1
 		if _measure_in == 0:
+			_sk = null               # (a mod's horse may have brought its rider by now)
 			_measure()
 	_place_camera(delta)
 
@@ -306,16 +310,15 @@ func _place_camera(delta: float) -> void:
 	var dist := _fit_distance(_full)
 	# Stand low in the picture, not in its middle, when there is height to spare (a bike).
 	target.y = maxf(target.y, _full.position.y + dist * tan(deg_to_rad(_cam.fov * 0.5)) * 0.74)
-	if _zoom < 1.0 and _skeleton() and _skeleton().find_bone("spine_03") >= 0:
+	var sk := _skeleton()
+	if _zoom < 1.0 and sk and sk.find_bone("spine_03") >= 0:
 		# Zooming in goes to the chest, not the middle of you.
-		var sk0 := _skeleton()
-		var chest := sk0.global_transform * sk0.get_bone_global_pose(sk0.find_bone("spine_03")).origin
+		var chest := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("spine_03")).origin
 		if CharacterLook.person_to_build(look).is_empty():
-			chest = bone_at(sk0, "spine_03", str(look.body))
+			chest = bone_at(sk, "spine_03", str(look.body))
 		target = target.lerp(chest + Vector3.UP * 0.17, smoothstep(1.0, 0.55, _zoom))
 	var pitch := HERO_PITCH
 	var f: Dictionary = FOCUS.get(_focus, {})
-	var sk := _skeleton()
 	if not f.is_empty() and sk:
 		var sum := Vector3.ZERO
 		var n := 0
@@ -374,18 +377,25 @@ static func bone_at(sk: Skeleton3D, bone: String, body: String) -> Vector3:
 	return sk.global_transform * p
 
 
-## The shown rider's skeleton.
+## The shown rider's skeleton. Asked every frame by the camera: on the bike it
+## is searched for through the rider and every piece of the bike, so the one
+## found is kept until who is shown changes.
 func _skeleton() -> Skeleton3D:
 	var who: Node3D = _stander if _view == "stand" else _rider
 	if not is_instance_valid(who):
 		return null
 	if who is MhCharacter or who is ModPerson:
 		return who.skeleton
+	if is_instance_valid(_sk) and who.is_ancestor_of(_sk):
+		return _sk
+	_sk = null
 	for n in who.find_children("*", "Node3D", true, false):   # the rider's, not that of a mod's horse
 		if n is MhCharacter or n is ModPerson:
-			return n.skeleton
+			_sk = n.skeleton
+			return _sk
 	var found := who.find_children("*", "Skeleton3D", true, false)
-	return found[0] as Skeleton3D if not found.is_empty() else null
+	_sk = found[0] as Skeleton3D if not found.is_empty() else null
+	return _sk
 
 
 ## The whole of who is shown, bike (or a mod's horse) and all, in the world,
@@ -910,4 +920,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 
 func close() -> void:
 	closed.emit()
+	get_tree().call_group_flags(SceneTree.GROUP_CALL_DEFERRED, "menu_backdrop", "resume", self)   # Home's world was stilled for this one
+	# The skins tried on here and not kept: let go once the people wearing them are gone.
+	get_tree().create_timer(0.5).timeout.connect(MhCharacter.forget_unused)
 	queue_free()

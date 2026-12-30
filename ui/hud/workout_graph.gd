@@ -18,6 +18,7 @@ var _pw_times: PackedFloat32Array = []
 var _pw_values: PackedFloat32Array = []   # fraction of FTP
 const HR_MIN := 60.0
 const HR_MAX := 190.0
+var _drawn_at := NAN           ## the elapsed time the picture on screen was drawn for
 
 
 func set_workout(w: Workout) -> void:
@@ -26,25 +27,44 @@ func set_workout(w: Workout) -> void:
 	queue_redraw()
 
 
+## Called every frame of a ride. The picture is drawn again only when it would
+## differ: the marker has moved half a pixel (it crawls: under a pixel a second
+## in an hour's workout), the bias changed, or the marker crossed into another
+## block (the block behind it brightens, and the marker may jump to a new height).
 func set_progress(t: float, b: int) -> void:
+	var same := b == bias and workout != null and not is_nan(_drawn_at)
+	if same:
+		var total := maxf(workout.total_duration(), 1.0)
+		same = absf(t - _drawn_at) / total * size.x < 0.5 \
+			and (t > 0.0) == (_drawn_at > 0.0) \
+			and workout.segment_index_at(clampf(t, 0.0, total)) == workout.segment_index_at(clampf(_drawn_at, 0.0, total))
 	elapsed = t
 	bias = b
-	queue_redraw()
+	if not same:
+		queue_redraw()
 
 
+## 0 is no reading (the strap is off, or dropped out): nothing is plotted, and
+## the line stops there instead of running straight across to the next beat.
 func add_heart_rate(t: float, bpm: int) -> void:
 	if bpm > 0:
 		_hr_times.append(t)
 		_hr_values.append(float(bpm))
+		queue_redraw()
+	elif _hr_values.size() > 0 and not is_nan(_hr_values[-1]):
+		_hr_times.append(t)           # one mark for the whole gap; it draws nothing, so no redraw
+		_hr_values.append(NAN)
 
 
 ## Actual power as a fraction of FTP, once a second.
 func add_power(t: float, fraction: float) -> void:
 	_pw_times.append(t)
 	_pw_values.append(fraction)
+	queue_redraw()
 
 
 func _draw() -> void:
+	_drawn_at = elapsed
 	var r := Rect2(Vector2.ZERO, size)
 	# Glass mode draws it smooth: soft-edged lines with rounded joins, a fill
 	# that fades toward the floor, and a rounded backing instead of a hard box.
@@ -124,8 +144,14 @@ func _draw() -> void:
 	if _hr_times.size() > 1:
 		var pts := PackedVector2Array()
 		for i in _hr_times.size():
+			if is_nan(_hr_values[i]):     # a gap: what came before it is one line, what comes after another
+				if pts.size() > 1:
+					draw_polyline(pts, Color(WorkoutColors.HR, 0.9), 1.5, true)
+				pts = PackedVector2Array()
+				continue
 			pts.append(Vector2(x_of.call(_hr_times[i]), pad + h - clampf((_hr_values[i] - HR_MIN) / (HR_MAX - HR_MIN), 0.0, 1.0) * h))
-		draw_polyline(pts, Color(WorkoutColors.HR, 0.9), 1.5, true)
+		if pts.size() > 1:
+			draw_polyline(pts, Color(WorkoutColors.HR, 0.9), 1.5, true)
 	# The marker: a white glow sitting on the groove at the current target.
 	if riding:
 		var t := clampf(elapsed, 0.0, total)

@@ -65,7 +65,7 @@ Status 2026-09-02: step 1 imported into COROS fine; Strava forwarding still bein
 
 ## Devices during a ride (R34)
 
-1. Start a ride with the heart-rate strap off. Put the strap on. Expect: within about 30 s the bpm appears without touching anything (background rescan).
+1. Start a ride with the heart-rate strap off. Put the strap on. Expect: within about 30 s the bpm appears without touching anything (background rescan). More than about five minutes into a ride the search runs less often (it shares the radio with the trainer): allow up to a minute then.
 2. Press Devices (or D) during a ride: the sheet opens over the ride, the ride keeps running, Escape closes the sheet and does not end the ride.
 
 ## Updates (R36)
@@ -73,7 +73,7 @@ Status 2026-09-02: step 1 imported into COROS fine; Strava forwarding still bein
 1. Settings → About shows the running version; Check now reports "Up to date" against GitHub.
 2. Launch the release build with `--args -- version=0.0.1`: the rider's button on Home has a dot and its menu "Update to <latest>"; the sheet shows the release notes and Download and install.
 3. macOS: Download and install. Expect: progress to 100 %, "Verifying", "Unpacking", "Installing", the app relaunches as the new version, and `Groove.previous.app` beside it disappears on that launch. A copy in `~/Downloads` that macOS translocated is refused with "Move Groove to Applications first".
-4. Windows: the sheet offers Download from GitHub and opens the release page.
+4. Windows (installed with the installer, running as `Groove.exe`): Download and install. Expect: progress to 100 %, "Verifying", then Groove closes, the installer runs without showing itself and Groove starts again as the new version. A development build says "Development build: install the release by hand" instead.
 
 ## Group rides (R52)
 

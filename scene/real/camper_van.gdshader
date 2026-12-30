@@ -55,7 +55,8 @@ void fragment() {
 		vec3 lining = mix(vec3(0.5, 0.4, 0.28), vec3(0.62, 0.52, 0.38), fract(sin(floor(q.y / 0.11) * 12.9) * 43758.5));
 		ALBEDO = lining * mix(0.45, 1.0, smoothstep(0.0, 0.06, min(b, 1.0 - b)));
 		ROUGHNESS = 0.7;
-		NORMAL = -NORMAL;
+		// (NORMAL is left as it comes: the engine has already turned it to face in
+		// here, so the lamps inside light the boards and the sun outside does not)
 	} else {
 		vec3 col = paint;
 		float rough = 0.32;
@@ -104,7 +105,9 @@ void fragment() {
 		// The pressed line at the waist turns the light a little.
 		float press = side * (1.0 - trim) * (1.0 - glass);
 		vec3 up = (VIEW_MATRIX * MODEL_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
-		NORMAL = normalize(NORMAL + up * press * (0.35 * exp(-pow((s.y - 1.36) / 0.02, 2.0)) - 0.3 * exp(-pow((s.y - 0.78) / 0.025, 2.0))));
+		float crease_a = (s.y - 1.36) / 0.02;       // (squared by hand: pow of a negative is undefined)
+		float crease_b = (s.y - 0.78) / 0.025;
+		NORMAL = normalize(NORMAL + up * press * (0.35 * exp(-crease_a * crease_a) - 0.3 * exp(-crease_b * crease_b)));
 		col = mix(col, vec3(0.012) + 0.02 * step(0.55, fract(s.y / 0.055)), grille);
 		rough = mix(rough, 0.4, grille);
 		// Tinted glass with a black band round it.

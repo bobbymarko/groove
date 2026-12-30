@@ -34,9 +34,10 @@ func _ready() -> void:
 
 
 func save() -> void:
-	App.ftp = clampi(int(_ftp.text), 50, 600)
+	if int(_ftp.text) > 0:           # emptied, or letters: the FTP stays what it was (it was saved as 50 W)
+		App.ftp = clampi(int(_ftp.text), 50, 600)
 	_ftp.text = str(App.ftp)
-	_save_weight()
+	_save_weight(false)              # one write of the settings file for the lot (it was up to three)
 	_save_name()
 	App.save_settings()
 	var key := _key.text.strip_edges()
@@ -55,14 +56,15 @@ func _weight_text() -> String:
 	return "%d" % int(round(App.weight_kg * (2.20462 if App.imperial() else 1.0)))
 
 
-func _save_weight() -> void:
+func _save_weight(write := true) -> void:
 	var v := float(_weight.text)
 	if v <= 0.0:
 		_weight.text = _weight_text()
 		return
 	var kg := v / (2.20462 if App.imperial() else 1.0)
 	App.weight_kg = clampf(kg, 30.0, 200.0)
-	App.save_settings()
+	if write:
+		App.save_settings()
 	_weight.text = _weight_text()
 
 
@@ -135,12 +137,15 @@ func _build_preview() -> void:
 	if _preview != null or _preview_slot == null or _preview_building:
 		return
 	_preview_building = true
-	get_tree().call_group("menu_backdrop", "hold")   # one realistic world at a time (MenuBackdrop.hold)
+	get_tree().call_group("menu_backdrop", "hold", self)   # one realistic world at a time (MenuBackdrop.hold)
+	# (Home's comes back when this panel leaves the tree: Home lets the sheet's
+	# content go as soon as the sheet has closed, and MenuBackdrop watches for it.)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_instance_valid(_preview_slot):
 		return
 	_preview = RideScene.new()
+	_preview.rest_when_hidden = true     # on another tab it was ridden and drawn all the same
 	_preview.custom_minimum_size = Vector2(0, 240)
 	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview.riding = true
@@ -149,6 +154,8 @@ func _build_preview() -> void:
 	var parent := _preview_slot.get_parent()
 	parent.add_child(_preview)
 	parent.move_child(_preview, _preview_slot.get_index())
+	if not _preview.is_visible_in_tree():      # the tab was left while it was built: it is told only of changes, so tell it now
+		_preview.notification(NOTIFICATION_VISIBILITY_CHANGED)
 	_preview_slot.queue_free()
 	_preview_slot = null
 	if _tuning:
@@ -393,9 +400,13 @@ func _build_voice(page: Control) -> void:
 	vol.value = App.coach_voice_volume
 	vol.value_changed.connect(func(v: float) -> void:
 		App.coach_voice_volume = v
+		if not vol.has_meta("held"):     # the wheel or a key: saved at once (a drag saves when it ends)
+			App.save_settings()
 		if _voice_sample:
 			_voice_sample.apply_settings())
+	vol.drag_started.connect(func() -> void: vol.set_meta("held", true))
 	vol.drag_ended.connect(func(_changed: bool) -> void:
+		vol.remove_meta("held")
 		App.save_settings()
 		if _voice_sample:
 			_voice_sample.say(VOICE_SAMPLE))

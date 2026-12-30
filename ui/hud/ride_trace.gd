@@ -35,6 +35,8 @@ func _draw() -> void:
 		return
 	var peak := maxf(1.5, _max(_power) / ftp * 1.05)
 	var buckets := mini(int(r.size.x), n)
+	if buckets <= 0:
+		return                       # narrower than a pixel: nothing to draw (and nothing to divide by)
 	var bw := r.size.x / buckets
 	var last_y := -1.0
 	for b in buckets:

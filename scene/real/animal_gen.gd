@@ -53,7 +53,7 @@ const COATS := {
 		"dark": Color(0.06, 0.06, 0.06)},
 }
 
-static var _meshes: Dictionary = {}     ## "species:variant" -> ArrayMesh
+static var _meshes: Dictionary = {}     ## "species:variant:coat" -> ArrayMesh
 static var _material: ShaderMaterial
 static var _models: Dictionary = {}     ## species -> ArrayMesh from tools/import_animal.gd, or null
 
@@ -161,12 +161,14 @@ static func material() -> ShaderMaterial:
 	if _material == null:
 		_material = ShaderMaterial.new()
 		_material.shader = load("res://scene/real/real_animal.gdshader")
+		_material.set_shader_parameter("rest_place", true)     # (the built meshes carry it: Parts.commit)
 	return _material
 
 
 ## The skinned mesh for a species ("buck" adds antlers; biome picks a coat).
 static func mesh(species: String, variant := "", biome := "summer") -> ArrayMesh:
-	var key := "%s:%s:%s" % [species, variant, biome]
+	# Only winter and desert have a coat of their own: every other place shares one mesh.
+	var key := "%s:%s:%s" % [species, variant, biome if biome in ["winter", "desert"] else ""]
 	if model(species) != null:
 		return model(species)
 	if not _meshes.has(key):
@@ -276,12 +278,10 @@ class Parts:
 	var bones := PackedInt32Array()
 	var weights := PackedFloat32Array()
 	var idx := PackedInt32Array()
-	var rng := RandomNumberGenerator.new()
 
 	func _init(sp: String, cl: Dictionary) -> void:
 		species = sp
 		coat = cl
-		rng.seed = hash(sp)
 
 	func _add(bone: int, p: Vector3, nrm: Vector3, col: Color) -> void:
 		v.append(p)
@@ -383,7 +383,7 @@ class Parts:
 					var seg := (bone - LEG0) % 3
 					col = col.lerp(dark, 1.0 if seg == 2 else smoothstep(0.4, 0.9, t) * (1.0 if seg == 1 else 0.0))   # black socks
 				elif bone == EAR_L or bone == EAR_R:
-					col = col.lerp(dark, smoothstep(-0.2, 0.4, -dir.y) * 0.0 + smoothstep(0.3, 0.8, t))
+					col = col.lerp(dark, smoothstep(0.3, 0.8, t))
 			"rabbit":
 				if bone == BODY:
 					col = col.lerp(belly, smoothstep(-0.5, -0.85, up))
@@ -420,7 +420,17 @@ class Parts:
 		arr[Mesh.ARRAY_BONES] = bones
 		arr[Mesh.ARRAY_WEIGHTS] = weights
 		arr[Mesh.ARRAY_INDEX] = idx
+		# Each point's own place once more, as a spare attribute (CUSTOM0). The bones move
+		# VERTEX before the shader sees it, so the fur's grain laid out by VERTEX slid over
+		# a leg or neck as it moved; laid out by this it stays on the coat.
+		var rest := PackedFloat32Array()
+		rest.resize(v.size() * 3)
+		for i in v.size():
+			rest[i * 3] = v[i].x
+			rest[i * 3 + 1] = v[i].y
+			rest[i * 3 + 2] = v[i].z
+		arr[Mesh.ARRAY_CUSTOM0] = rest
 		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 		m.surface_set_material(0, mat)
 		return m

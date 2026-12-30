@@ -11,6 +11,7 @@ const RUN := "Zombie|ZombieRun"
 const FLING_LIFE := 1.3
 
 static var _packed: PackedScene
+static var _fit := Vector2.ZERO  ## the scale that makes the model HEIGHT tall, and the lift that stands it on its feet
 
 var speed := 1.4                 # m/s toward the rider
 var flung := false
@@ -28,25 +29,22 @@ func _ready() -> void:
 	_model = _packed.instantiate()
 	add_child(_model)
 	# Scale the rig to a person's height whatever units it was authored in.
-	var aabb := _bounds(_model)
-	if aabb.size.y > 0.001:
-		_model.scale = Vector3.ONE * (HEIGHT / aabb.size.y)
-		_model.position.y = -aabb.position.y * _model.scale.y
+	# (measured on the first one: every zombie is the same model)
+	if _fit == Vector2.ZERO:
+		var aabb := _bounds(_model)
+		if aabb.size.y > 0.001:
+			_fit.x = HEIGHT / aabb.size.y
+			_fit.y = -aabb.position.y * _fit.x
+		if OS.is_debug_build():
+			print("[zombie] model bounds %s -> scale %.2f" % [aabb, _fit.x if _fit.x > 0.0 else 1.0])
+	if _fit.x > 0.0:
+		_model.scale = Vector3.ONE * _fit.x
+		_model.position.y = _fit.y
 	_model.rotation.y = PI   # the rig faces +Z; look_at points -Z at the rider
-	if OS.is_debug_build() and _packed.get_meta("logged", false) == false:
-		_packed.set_meta("logged", true)
-		print("[zombie] model bounds %s -> scale %.2f" % [aabb, _model.scale.x])
 	_anim = _model.find_child("AnimationPlayer", true, false)
 	if _anim:
 		_anim.play(WALK)
 		_anim.speed_scale = randf_range(0.85, 1.15)
-	for mi in _meshes(_model):
-		for i in mi.get_surface_override_material_count():
-			var m := mi.mesh.surface_get_material(i) if mi.get_surface_override_material(i) == null else mi.get_surface_override_material(i)
-			if m is StandardMaterial3D:
-				var d: StandardMaterial3D = m.duplicate()
-				mi.set_surface_override_material(i, d)
-				_mats.append(d)
 
 
 func run(fast: bool) -> void:
@@ -69,8 +67,16 @@ func fling(from: Vector3, oomph: float) -> void:
 	_spin = Vector3(randf_range(-6, 6), randf_range(-3, 3), randf_range(-6, 6))
 	if _anim:
 		_anim.pause()
-	for m in _mats:
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	# Its own copies of the materials, to fade out with. Only now: walkers all share the
+	# model's, and one that is left behind never needed any.
+	for mi in _meshes(_model):
+		for i in mi.get_surface_override_material_count():
+			var m := mi.mesh.surface_get_material(i) if mi.get_surface_override_material(i) == null else mi.get_surface_override_material(i)
+			if m is StandardMaterial3D:
+				var d: StandardMaterial3D = m.duplicate()
+				d.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mi.set_surface_override_material(i, d)
+				_mats.append(d)
 
 
 ## Called by the horde each frame. Returns false when the zombie is spent.

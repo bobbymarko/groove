@@ -36,3 +36,14 @@ func test_day_labels() -> void:
 	var l := IntervalsCalendar.day_label("2026-09-10", "2026-09-03")
 	assert_true(l == "Thursday, Sep 10", "got %s" % l)
 	assert_true(IntervalsCalendar.date_offset("2026-08-31", 1) == "2026-09-01", "month rollover")
+
+
+## An answer that is not the list asked for (a sign-in page, an error object) must
+## not empty the cache of workouts already fetched.
+func test_an_odd_answer_keeps_the_cached_workouts() -> void:
+	var c := IntervalsCalendar.new()
+	c.entries = [{"id": "7", "date": "2999-01-01", "name": "Kept", "type": "Ride", "path": "user://intervals/none.zwo"}]
+	c._on_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), "{\"error\":\"nope\"}".to_utf8_buffer())
+	assert_eq(c.entries.size(), 1)
+	assert_true(c.status.contains("unexpected"), c.status)
+	c.free()

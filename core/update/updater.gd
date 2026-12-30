@@ -41,6 +41,7 @@ var _try := 0
 var _got_bytes := 0              ## downloaded so far this try, and how long since that last grew
 var _quiet_for := 0.0
 var _zip_path := ""              ## the download (a zip on macOS, the installer on Windows)
+var _menu_asked := false         ## the menu's check is out: its answer opens the sheet, once
 
 
 func _ready() -> void:
@@ -57,7 +58,10 @@ func _ready() -> void:
 	_http.request_completed.connect(_on_check_completed)
 	add_child(_http)
 	_download = HTTPRequest.new()
-	_download.timeout = 600.0
+	# No time limit: it would be on the whole download, and a slow line that is
+	# still delivering must not be cut at ten minutes, every time. A dead one is
+	# caught by STALL_AFTER in _process.
+	_download.timeout = 0.0
 	# Not on a thread: a threaded request to GitHub often fails to connect within
 	# milliseconds (Godot 4.7.2). A large chunk a frame keeps the speed.
 	_download.download_chunk_size = 1 << 20
@@ -84,15 +88,16 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _installing and _download.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
 		var bytes := _download.get_downloaded_bytes()
-		_quiet_for = 0.0 if bytes != _got_bytes else _quiet_for + minf(delta, 0.5)
+		var grew := bytes != _got_bytes
+		_quiet_for = 0.0 if grew else _quiet_for + minf(delta, 0.5)
 		_got_bytes = bytes
 		if _quiet_for > STALL_AFTER:
 			_download.cancel_request()
 			_retry_or_fail("Download stalled")
 			return
 		var total := maxi(_download.get_body_size(), int(latest.get("asset_size", 0)))
-		if total > 0:
-			progress.emit("Downloading", float(_download.get_downloaded_bytes()) / float(total))
+		if total > 0 and grew:       # (said when it moves, not every frame)
+			progress.emit("Downloading", float(bytes) / float(total))
 
 
 ## macOS app menu: "Check for Updates…" under "About Groove", as Mac apps do.
@@ -106,10 +111,13 @@ func _add_menu_item() -> void:
 ## Ask GitHub now, then show the Update sheet on the home screen. Mid-ride the
 ## answer only feeds the home footer, so the workout is never interrupted.
 func _on_menu_check(_tag: Variant = null) -> void:
-	checked.connect(func(_available: bool, _msg: String) -> void:
-		var screen := get_tree().current_scene
-		if screen and screen.has_method("open_update"):
-			screen.call("open_update"), CONNECT_ONE_SHOT)
+	if not _menu_asked:              # picked again while the answer is on its way: still one sheet
+		_menu_asked = true
+		checked.connect(func(_available: bool, _msg: String) -> void:
+			_menu_asked = false
+			var screen := get_tree().current_scene
+			if screen and screen.has_method("open_update"):
+				screen.call("open_update"), CONNECT_ONE_SHOT)
 	check(true)
 
 
@@ -294,7 +302,7 @@ func install_blocker() -> String:
 			return "No Windows installer in this release"
 		if OS.get_executable_path().get_file().to_lower() != "groove.exe":
 			return "Development build: install the release by hand"
-		return ""
+		return asset_blocker(latest)
 	if OS.get_name() != "macOS":
 		return "In-app updates are macOS and Windows only for now"
 	if latest.is_empty() or str(latest.asset_url) == "":
@@ -310,6 +318,21 @@ func install_blocker() -> String:
 		return "No permission to replace %s" % bundle
 	f.close()
 	DirAccess.remove_absolute(probe)
+	return asset_blocker(latest)
+
+
+## Why a release's download is not one to fetch and run, or "". Its address and
+## name are GitHub's word, kept in a file between runs: only a download from
+## GitHub itself, under a plain file name, is taken. One with no checksum could
+## only fail once it had all arrived.
+static func asset_blocker(l: Dictionary) -> String:
+	var name := str(l.get("asset_name", ""))
+	var plain := name != "" and name == name.get_file() and name.is_valid_filename() \
+		and (name.to_lower().ends_with(".exe") or name.to_lower().ends_with(".zip"))
+	if not plain or not str(l.get("asset_url", "")).begins_with("https://github.com/"):
+		return "This release's download does not look right: get it from GitHub"
+	if str(l.get("sha256", "")) == "":
+		return "GitHub gave no checksum for this download: get it from GitHub"
 	return ""
 
 
@@ -449,7 +472,7 @@ func _cleanup_previous() -> void:
 	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(UPDATES_DIR)):
 		return                       # never updated from inside the game: listing a missing folder is an error
 	for f in DirAccess.get_files_at(UPDATES_DIR):
-		if f.ends_with(".exe"):
+		if f.ends_with(".exe") or f.ends_with(".zip"):     # (or a macOS download that failed part-way)
 			DirAccess.remove_absolute(UPDATES_DIR.path_join(f))
 
 
