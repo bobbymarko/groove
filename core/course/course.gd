@@ -175,8 +175,11 @@ static func plan_for(w: Workout, ftp: float, mass: float) -> Array[Dictionary]:
 ## targets (free blocks at 60 %) on the course's own grades, with the ride's
 ## physics. Skipping a block
 ## on a course jumps the rider here, so the climbs still meet the intervals.
-## `on`: past the route's end they carry on, round a loop or back the way they came.
-static func distance_at(r: Route, w: Workout, t: float, ftp: float, mass: float, on := false, loop := false) -> float:
+## `on`: past the route's end they carry on, round a loop or back the way they came;
+## `flat_after`: on the level there, as in a ride that is not on the true map.
+static func distance_at(r: Route, w: Workout, t: float, ftp: float, mass: float, on := false, loop := false, flat_after := false) -> float:
+	if r.length <= 0.0:
+		return 0.0                   # a file with no way in it
 	var ph := RidePhysics.new()
 	ph.grade_effect = 1.0
 	ph.crr = RidePhysics.GRAVEL_CRR
@@ -191,6 +194,8 @@ static func distance_at(r: Route, w: Workout, t: float, ftp: float, mass: float,
 		var lap := int(d / r.length)
 		var along := d - lap * r.length
 		var grade := r.grade_at(along) if loop or lap % 2 == 0 else -r.grade_at(r.length - along)
+		if flat_after and lap > 0:
+			grade = 0.0
 		d += ph.step(maxf((f if f > 0.0 else 0.6) * ftp, 60.0), grade, dt) * dt
 		at += dt
 	return d if on else minf(d, r.length)

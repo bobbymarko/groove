@@ -88,3 +88,21 @@ func test_past_the_end_the_estimate_carries_on() -> void:
 	var w := WorkoutLoader.load_file("res://workouts/endurance_60.zwo", 300)
 	assert_near(Course.distance_at(r, w, w.total_duration(), 300.0, 94.0), r.length, 0.1)
 	assert_true(Course.distance_at(r, w, w.total_duration(), 300.0, 94.0, true, true) > r.length + 500.0)
+
+
+func test_past_the_end_is_level_off_the_true_map() -> void:
+	var r := RouteLibrary.load_route("res://assets/routes/angels-landing/route.gpx")
+	var w := WorkoutLoader.load_file("res://workouts/endurance_60.zwo", 300)
+	assert_true(RideScene.on_true_map(r, "real"))
+	assert_false(RideScene.on_true_map(r, "16bit"), "the pixel look has no true map")
+	var t := w.total_duration()
+	var hills := Course.distance_at(r, w, t, 300.0, 94.0, true, true)
+	var level := Course.distance_at(r, w, t, 300.0, 94.0, true, true, true)
+	assert_true(level > hills + 100.0, "level %.0f m, hills %.0f m" % [level, hills])
+	# Before the end it is the same ride.
+	assert_near(Course.distance_at(r, w, 300.0, 300.0, 94.0, true, true, true), Course.distance_at(r, w, 300.0, 300.0, 94.0), 0.1)
+
+
+func test_a_route_with_no_length_goes_nowhere() -> void:
+	var w := WorkoutLoader.load_file("res://workouts/endurance_60.zwo", 200)
+	assert_near(Course.distance_at(Route.new(), w, 600.0, 200.0, 94.0, true, true), 0.0, 0.01)
