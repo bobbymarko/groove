@@ -57,4 +57,25 @@ func test_no_leg_is_ever_drawn_longer_than_it_is() -> void:
 					worst = maxf(worst, knee.distance_to(a._skel.get_bone_pose_position(b + 2)) / float(lens[1]))
 			assert_true(worst < 1.01, "%s %s: %.2f" % [sp, gait[0], worst])
 			a.free()
+	# Nor when a fox pounces: its hind feet leave the ground with it.
+	var fox := WildAnimal.new()
+	root.add_child(fox)
+	fox.set_process(false)
+	fox.setup("fox", "", "summer", ground, Vector3.ZERO, PI * 0.5, Vector3.RIGHT, 1.0, 3)
+	fox.state = WildAnimal.State.IDLE
+	fox._action = "pounce"
+	fox._timer = 2.2
+	fox.speed = 0.0
+	var far := 0.0
+	for f in 120:
+		fox._timer -= 1.0 / 60.0
+		fox._idle(1.0 / 60.0)
+		fox._want_speed = 0.0
+		fox._step_feet(1.0 / 60.0)
+		fox._pose()
+		for i in AnimalGen.LEGS:
+			far = maxf(far, fox._skel.get_bone_pose_position(AnimalGen.LEG0 + i * 3).distance_to(fox._foot_m[i]))
+	assert_true(fox.position.length() > 0.8, str(fox.position))
+	assert_true(far < fox._leg * 1.25, "%.2f of %.2f" % [far, fox._leg])
+	fox.free()
 	ground.free()

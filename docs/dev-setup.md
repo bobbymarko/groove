@@ -110,6 +110,12 @@ tools/shot.sh x build/rider.png scene closeup          # three-quarter close-up,
 tools/shot.sh x build/rider.png scene closeup lean=0.8 # try a different torso lean
 ```
 
+Every wild animal and what it does, up close (drag to look round, Space pauses, right arrow steps a frame):
+
+```
+tools/animals.sh          # or: tools/animals.sh rabbit
+```
+
 ## Bluetooth extension
 
 `addons/gdble/` is GDBLE (MIT), a Rust GDExtension over btleplug. The macOS arm64

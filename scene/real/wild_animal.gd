@@ -298,7 +298,12 @@ func _idle(delta: float) -> void:
 			_crouch = 0.09 * smoothstep(0.0, 0.6, t) * (1.0 - smoothstep(0.9, 1.0, t))
 			_leap = clampf((t - 0.9) / 0.45, 0.0, 1.0) if t < 1.6 else 0.0
 			if t > 0.9 and t < 1.35:
-				position += Vector3(sin(yaw), 0.0, cos(yaw)) * 2.6 * delta
+				var leapt := Vector3(sin(yaw), 0.0, cos(yaw)) * 2.6 * delta
+				position += leapt
+				for i in AnimalGen.LEGS:             # all four feet are off the ground and come along
+					_feet[i] += leapt
+					_sw_from[i] += leapt
+					_sw_to[i] += leapt
 		_:
 			_want_speed = 0.0
 	if _timer < 0.0:
@@ -464,6 +469,8 @@ func _pose() -> void:
 	var pitch := clampf(atan2(fore_y - hind_y, span), -0.35, 0.35)
 	if bool(g.hump) and speed > 0.5:
 		pitch += 0.18 * sin(TAU * (_phase - 0.05))
+	if _leap > 0.0:
+		pitch += 0.5 * sin(TAU * _leap)                   # a pounce: up, over and nose first into the grass
 	if species == "rabbit" and speed < 0.3:
 		pitch += 0.22                                     # sitting up at the front
 	if _sh.has("sway"):
@@ -481,8 +488,8 @@ func _pose() -> void:
 		var curl := sin(PI * lift) * (1.1 if i < 2 else 0.6)
 		var fa := (float((_sh.foot_angles as Array)[i]) if _sh.has("foot_angles") else float(_sh.foot_angle)) - curl
 		var fdir := Vector3(0.0, -cos(fa), sin(fa))
-		var toe: Vector3 = foot_m[i]
-		var keep_len := speed > 0.0 and _sh.has("feet")      # (the built bodies stand flat-footed, past their legs' reach)
+		var toe: Vector3 = foot_m[i] + Vector3.UP * _leap_arc() * 0.85       # (a pounce takes its feet up too)
+		var keep_len := (speed > 0.0 or _leap > 0.0) and _sh.has("feet")      # (the built bodies stand flat-footed, past their legs' reach)
 		if keep_len:
 			# On the move a leg reaches with its shoulder (or hip) first, then its foot
 			# comes along: no part of it is ever drawn longer than it is.
@@ -492,7 +499,7 @@ func _pose() -> void:
 			if over > 0.0:
 				hip += to.normalized() * minf(over, _leg * (0.16 if i < 2 else 0.1))
 				toe = hip + (toe - hip).limit_length(whole)
-				foot_m[i] = toe
+		foot_m[i] = toe
 		var ankle := _ankle(hip, toe, toe - fdir * float(lens[2]), (float(lens[0]) + float(lens[1])) * STRAIGHT, float(lens[2])) if keep_len else toe - fdir * float(lens[2])
 		var pole := Vector3(0.0, 0.0, -1.0) if i < 2 else Vector3(0.0, 0.0, 1.0)
 		var knee := _ik(hip, ankle, float(lens[0]), float(lens[1]), pole)
