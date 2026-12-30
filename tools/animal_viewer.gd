@@ -61,7 +61,12 @@ func show_animal(i: int) -> void:
 
 func do(what: String) -> void:
 	doing = what
-	_build()
+	if _animal != null:
+		_ask()                       # on from whatever it was doing
+	elif what == "Fly" and _flock.kind != "v" and _flock._birds[0].mode != "fly":
+		_flock._take_off(_flock._birds[0], _flock.centre() - Vector3(1.0, 0.0, 0.0))
+	else:
+		_build()                     # (birds in the game never land)
 	_mark()
 
 
@@ -122,12 +127,13 @@ func _ask() -> void:
 			a.gait = str(mv.flee_gait)
 		"Pounce":
 			a._action = "pounce"
+			a._timer = 2.2
 
 
 func _step(delta: float) -> void:
 	if _animal != null:
 		var a := _animal
-		if doing == "Pounce":
+		if doing == "Pounce" and a.speed < 0.05:      # (once it has pulled up)
 			a._timer -= delta
 			if a._timer < -0.8 or a._timer > 2.2:      # again, after a moment's rest
 				a._timer = 2.2

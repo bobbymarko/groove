@@ -152,3 +152,41 @@ func test_the_skin_holds_together_at_a_run() -> void:
 		assert_true(pulled < 0.16 * float(a._sh.hip), "%s: pulled %.3f" % [sp, pulled])
 		a.free()
 	ground.free()
+
+
+## From one movement to the next with no jump: around a change no joint's speed
+## changes more in a frame than it does in the strides themselves.
+func test_movements_run_into_each_other() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var ground := Flat.new(Trail.new())
+	for sp in ["fox", "deer"]:
+		var mv: Dictionary = WildAnimal.MOVES[sp]
+		var paces := {"stand": [0.0, "walk"], "walk": [mv.walk, "walk"], "away": [mv.away, mv.away_gait], "run": [mv.flee, mv.flee_gait]}
+		for c in [["stand", "walk"], ["walk", "stand"], ["walk", "run"], ["away", "run"], ["run", "away"], ["run", "stand"], ["stand", "run"]]:
+			var a := WildAnimal.new()
+			root.add_child(a)
+			a.set_process(false)
+			a.setup(sp, "", "summer", ground, Vector3.ZERO, PI * 0.5, Vector3.RIGHT, 1.0, 3)
+			a.speed = paces[c[0]][0]
+			var most := 0.0
+			var last: Array[Vector3] = []
+			var before: Array[Vector3] = []
+			for f in 220:
+				var pace: Array = paces[c[0] if f < 90 else c[1]]
+				a.state = WildAnimal.State.FLEE if pace[1] == mv.flee_gait else WildAnimal.State.MOVE_OFF
+				a.gait = pace[1]
+				a.speed = move_toward(a.speed, pace[0], 0.1)
+				a.position.x += a.speed / 60.0
+				a._animate(1.0 / 60.0, a.position + Vector3(0.0, 0.0, 30.0), 100.0)
+				a._pose()
+				var now: Array[Vector3] = []
+				for b in AnimalGen.BONES:
+					now.append(a._skel.get_bone_pose_position(b))
+					if f > 80:
+						most = maxf(most, (now[b] - last[b] * 2.0 + before[b]).length())
+				before = last if f > 0 else now
+				last = now
+			assert_true(most < 0.6 * float(a._sh.hip), "%s, %s to %s: %.2f of its leg" % [sp, c[0], c[1], most / float(a._sh.hip)])
+			a.free()
+	ground.free()
+
