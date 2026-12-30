@@ -10,6 +10,10 @@ extends Node3D
 
 enum State { IDLE, ALERT, MOVE_OFF, FLEE, CROSS }
 
+const SWING := 1.3                ## how far a hind foot tips forward with its leg
+const ROUND := 1.1                ## how wide a lifted hock passes the belly, of its half width
+const FOLD := 0.72               ## how short a running leg folds, of its length to the ankle
+
 ## Gaits: when each leg (fore left, fore right, hind left, hind right) lifts in
 ## the cycle, the share of it a foot is down, how high it lifts and how far a
 ## cycle carries the animal (leg lengths), body bob (leg lengths) and whether
@@ -85,6 +89,8 @@ var _leg := 1.0
 var _last_d := INF
 var _k := 1.0                            ## its size (a fawn or kit is smaller)
 var _foot_m: Array[Vector3] = []         ## the feet in its own space (kept: _pose runs every frame)
+var _wide := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   ## how far each leg is held out to pass the belly
+var _since := 0.0                ## the last step's time
 var _ground_sent := NAN                  ## the last `ground_y` handed to the shader
 var _rest_at := Vector3.INF              ## where it stood, and how turned, when every foot was last found under its hip
 var _rest_yaw := NAN
@@ -389,6 +395,7 @@ func _animate(delta: float, rider: Vector3, d: float) -> void:
 
 
 func _step_feet(delta: float) -> void:
+	_since = delta
 	var g: Dictionary = GAITS[gait]
 	var stride := float(g.stride) * _leg * _k
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
@@ -499,9 +506,35 @@ func _pose() -> void:
 			if over > 0.0:
 				hip += to.normalized() * minf(over, _leg * (0.16 if i < 2 else 0.1))
 				toe = hip + (toe - hip).limit_length(whole)
+			if i > 1:
+				# A hind foot brought forward tips with the leg, its hock left behind and
+				# low (tipped back, the hock went up into the belly).
+				var ahead := atan2(toe.z - hip.z, maxf(hip.y - toe.y, 0.01))
+				fa += maxf(ahead, 0.0) * SWING
+				fdir = Vector3(0.0, -cos(fa), sin(fa))
 		foot_m[i] = toe
 		var ankle := _ankle(hip, toe, toe - fdir * float(lens[2]), (float(lens[0]) + float(lens[1])) * STRAIGHT, float(lens[2])) if keep_len else toe - fdir * float(lens[2])
 		var pole := Vector3(0.0, 0.0, -1.0) if i < 2 else Vector3(0.0, 0.0, 1.0)
+		if keep_len:
+			# A leg swung through under the body: not folded up into the belly, and
+			# (hind legs) past the outside of the flank.
+			var reach := float(lens[0]) + float(lens[1])
+			var down := ankle - hip
+			if down.length() < reach * FOLD:
+				var push := down.normalized() * (reach * FOLD - down.length())
+				ankle += push
+				toe += push
+			# (a hock lifted as high as the belly swings round the outside of it)
+			var at := tb.affine_inverse() * ankle
+			var out := R * float(_sh.w) * ROUND * smoothstep(1.9, 1.3, -at.y / R)
+			var room := 0.0 if i < 2 else maxf(out - absf(at.x), 0.0) * signf(hip.x) * smoothstep(0.0, 0.25 * _leg, absf(at.z - (tb.affine_inverse() * hip).z))
+			_wide[i] = lerpf(_wide[i], room, 1.0 - exp(-_since * 30.0))      # (eased, or the leg twitches)
+			room = _wide[i]
+			ankle.x += room
+			ankle = hip + (ankle - hip).limit_length(reach * STRAIGHT)
+			toe.x += room * sin(PI * lift)            # a planted foot stays where it is
+			foot_m[i] = toe
+			pole = (pole + Vector3(signf(hip.x) * absf(room) / _leg * 5.0, 0.0, 0.0)).normalized()
 		var knee := _ik(hip, ankle, float(lens[0]), float(lens[1]), pole)
 		var b := AnimalGen.LEG0 + i * 3
 		_bone(b, _seg(hip, knee))

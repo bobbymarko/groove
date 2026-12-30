@@ -3,6 +3,7 @@ extends SceneTree
 ## four-square, head toward +z) onto WildAnimal's skeleton (R44):
 ##   godot --headless -s tools/import_animal.gd -- <model.glb> <species> [withers_m]
 ##   godot --headless -s tools/import_animal.gd -- <grazing.glb> <species> graze
+##   godot --headless -s tools/import_animal.gd -- soften <species>
 ## The second fits the same animal head-down onto the first's rig: WildAnimal
 ## shows it while grazing (posed as drawn), so the neck never bends that far.
 ## Measures the model (feet, legs and their joints, belly and back, neck, head,
@@ -24,11 +25,13 @@ const JOINTS := {
 		"back": 0.41, "belly": 0.214, "chest": 0.3, "rump": -0.226,
 		"neck": [[0.241, 0.346], [0.357, 0.462]], "nose": [0.495, 0.382], "neck_r": 0.066, "head_r": 0.052,
 		"tail": [[-0.214, 0.361], [-0.474, 0.015]], "tail_r": 0.042, "tail_x": 0.043, "sway": 0.09,
-		"tail_front": [[-0.2, 0.353], [-0.195, 0.22]], "tail_cut": 0.22,
+		"tail_cut": 0.22,
 		"ear": [[0.058, 0.485, 0.366], [0.09, 0.553, 0.395]], "ear_r": 0.018, "leg_r": 0.022},
 }
 
 var _brush := PackedByteArray() ## 1: the vertex is the hanging tail's
+var _same := PackedInt32Array() ## the first vertex at the same place (the file splits them at texture seams)
+var _edges: Array[Vector2i] = []
 var S := 1.0                    ## metres to one of the file's units
 var P: PackedVector3Array       ## model space: metres, feet on y=0, head toward +z, centred on x
 var N: PackedVector3Array
@@ -40,6 +43,9 @@ func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var path := args[0]
 	var species := args[1]
+	if path == "soften":
+		_soften_saved(species)
+		return
 	var graze := args.size() > 2 and args[2] == "graze"
 	var withers := float(args[2]) if args.size() > 2 and not graze else 0.92
 	var doc := GLTFDocument.new()
@@ -112,6 +118,22 @@ static func _plain_glb(glb: PackedByteArray) -> PackedByteArray:
 	out.append_array(glb.slice(20 + n))
 	out.encode_u32(8, out.size())
 	return out
+
+
+## A model fitted before _soften was there: only its weights are redone.
+func _soften_saved(name: String) -> void:
+	var path := OUT + name + ".res"
+	var old: ArrayMesh = load(path)
+	var arr := old.surface_get_arrays(0)
+	P = arr[Mesh.ARRAY_VERTEX]
+	_find_edges(arr[Mesh.ARRAY_INDEX])
+	var rig: Dictionary = (load(OUT + name.trim_suffix("_graze") + ".res") as ArrayMesh).get_meta("rig")
+	_soften(arr, arr[Mesh.ARRAY_BONES], arr[Mesh.ARRAY_WEIGHTS], float(rig.hip))
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	for k in old.get_meta_list():
+		m.set_meta(k, old.get_meta(k))
+	_finish(name, P.size(), ResourceSaver.save(m, path, ResourceSaver.FLAG_COMPRESS))
 
 
 func _finish(name: String, n: int, err: int) -> void:
@@ -307,49 +329,143 @@ func _marked(species: String, j: Dictionary) -> Dictionary:
 		"sway": float(j.sway), "marks": species}
 
 
-## Which vertices are the hanging tail's: below `tail_cut` the piece of surface
-## that reaches furthest back (legs and tail only join higher up), and above it
-## what lies behind the marked line down to there.
-func _find_brush(index: PackedInt32Array, rig: Dictionary, j: Dictionary) -> void:
-	_brush.resize(P.size())
-	_brush.fill(0)
+## Which vertices are the hanging tail's. Below `tail_cut` it is the piece of
+## surface that reaches furthest back (legs and tail only join higher up); above
+## it, whatever is nearer over the skin to that piece than to the legs', so the
+## border runs up the crease between them.
+func _find_brush(index: PackedInt32Array, j: Dictionary) -> void:
 	var cut := float(j.tail_cut) * S
-	var at := {}                                # one per place: the file splits vertices at texture seams
-	var up := PackedInt32Array()
-	up.resize(P.size())
-	for i in P.size():
-		var key := Vector3i((P[i] * 20000.0).round())
-		if not at.has(key):
-			at[key] = i
-		up[i] = at[key]
+	_find_edges(index)
+	var up := _same.duplicate()
 	var find := func(i: int) -> int:
 		while up[i] != i:
 			up[i] = up[up[i]]
 			i = up[i]
 		return i
-	for t in range(0, index.size(), 3):
-		for e in [[0, 1], [1, 2]]:
-			var a := index[t + int(e[0])]
-			var b := index[t + int(e[1])]
-			if P[a].y < cut and P[b].y < cut:
-				up[find.call(a)] = find.call(b)
-	var back := 0
+	for e in _edges:
+		if P[e.x].y < cut and P[e.y].y < cut:
+			up[find.call(e.x)] = find.call(e.y)
+	var back := -1
 	for i in P.size():
-		if P[i].y < cut and P[i].z < P[back].z or P[back].y >= cut:
+		if P[i].y < cut and (back < 0 or P[i].z < P[back].z):
 			back = i
 	var tail: int = find.call(back)
-	var n := 0
+	var from_tail := PackedFloat32Array()
+	from_tail.resize(P.size())
+	from_tail.fill(INF)
+	var from_leg := from_tail.duplicate()
 	for i in P.size():
 		if P[i].y < cut:
-			_brush[i] = 1 if find.call(i) == tail else 0
-		elif absf(P[i].x) < float(j.tail_x) * S:
-			var h := P[i].y / S
-			var a: Array = j.tail_front[0]
-			var b: Array = j.tail_front[1]
-			var t := clampf(inverse_lerp(float(a[1]), float(b[1]), h), 0.0, 1.0)
-			_brush[i] = 1 if (P[i].z + float(rig.body_z)) / S < lerpf(float(a[0]), float(b[0]), t) else 0
+			if find.call(i) == tail:
+				from_tail[i] = 0.0
+			else:
+				from_leg[i] = 0.0
+	from_tail = _spread_from(from_tail)
+	from_leg = _spread_from(from_leg)
+	var n := 0
+	_brush.resize(P.size())
+	for i in P.size():
+		var k := _same[i]
+		_brush[i] = 1 if from_tail[k] < from_leg[k] else 0
 		n += _brush[i]
 	log_lines.append("tail: %d of %d vertices" % [n, P.size()])
+
+
+## The skin as a net: its edges, between places (not the file's split vertices).
+func _find_edges(index: PackedInt32Array) -> void:
+	var at := {}                                # one per place: the file splits vertices at texture seams
+	_same.resize(P.size())
+	for i in P.size():
+		var key := Vector3i((P[i] * 20000.0).round())
+		if not at.has(key):
+			at[key] = i
+		_same[i] = at[key]
+	var seen := {}
+	_edges.clear()
+	for t in range(0, index.size(), 3):
+		for e in 3:
+			var a := _same[index[t + e]]
+			var b := _same[index[t + (e + 1) % 3]]
+			var key := Vector2i(mini(a, b), maxi(a, b))
+			if a != b and not seen.has(key):
+				seen[key] = true
+				_edges.append(key)
+
+
+## Distances over the skin from wherever they are 0.
+func _spread_from(far: PackedFloat32Array) -> PackedFloat32Array:
+	var changed := true
+	while changed:
+		changed = false
+		for e in _edges:
+			var d := P[e.x].distance_to(P[e.y])
+			if far[e.x] + d < far[e.y] - 1e-6:
+				far[e.y] = far[e.x] + d
+				changed = true
+			elif far[e.y] + d < far[e.x] - 1e-6:
+				far[e.x] = far[e.y] + d
+				changed = true
+	return far
+
+
+## Evens the weights out between neighbours over the skin, so that where one part
+## meets another (thigh and belly, tail and rump) it stretches over a hand's
+## breadth and not at one edge. Less down the legs, whose joints are slim.
+func _soften(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Array, hip: float) -> void:
+	var ease_ := PackedFloat32Array()
+	ease_.resize(P.size())
+	for i in P.size():
+		ease_[i] = lerpf(0.1, 0.7, smoothstep(hip * 0.3, hip * 0.62, P[i].y))
+	var nb := AnimalGen.BONES
+	var full := PackedFloat32Array()
+	full.resize(P.size() * nb)
+	for i in P.size():
+		for k in 4:
+			full[i * nb + bones[i * 4 + k]] += weights[i * 4 + k]
+	var used: Array = []
+	for b in nb:
+		if b != AnimalGen.EAR_L and b != AnimalGen.EAR_R:
+			used.append(b)
+	var n := PackedInt32Array()
+	n.resize(P.size())
+	for e in _edges:
+		n[e.x] += 1
+		n[e.y] += 1
+	for b: int in used:                         # a bone at a time: each is a plain field over the skin
+		var f := PackedFloat32Array()
+		f.resize(P.size())
+		var any := false
+		for i in P.size():
+			f[i] = full[i * nb + b]
+			any = any or f[i] > 0.0
+		if not any:
+			continue
+		for pass_ in 40:
+			var sum := PackedFloat32Array()
+			sum.resize(P.size())
+			for e in _edges:
+				sum[e.x] += f[e.y]
+				sum[e.y] += f[e.x]
+			for i in P.size():
+				if n[i] > 0:
+					f[i] = lerpf(f[i], sum[i] / n[i], ease_[i])
+		for i in P.size():
+			full[i * nb + b] = f[i]
+	for i in P.size():
+		var s := _same[i]
+		var best: Array = []
+		for b in nb:
+			if full[s * nb + b] > 0.002:
+				best.append([full[s * nb + b], b])
+		best.sort_custom(func(a: Array, c: Array) -> bool: return a[0] > c[0])
+		var tot := 0.0
+		for k in mini(4, best.size()):
+			tot += float(best[k][0])
+		for k in 4:
+			bones[i * 4 + k] = int(best[k][1]) if k < best.size() else 0
+			weights[i * 4 + k] = float(best[k][0]) / tot if k < best.size() else 0.0
+	arr[Mesh.ARRAY_BONES] = bones
+	arr[Mesh.ARRAY_WEIGHTS] = weights
 
 
 func _ear(j: Dictionary, k: int) -> Vector3:
@@ -623,7 +739,7 @@ func _weights(arr: Array, rig: Dictionary, rest: Array[Transform3D]) -> void:
 		var t2 := rest[AnimalGen.TAIL2]
 		segs.append([t2.origin, t2 * Vector3(0, 0, tl), float(rig.tail[1])])
 	if not marks.is_empty():
-		_find_brush(arr[Mesh.ARRAY_INDEX], rig, marks)
+		_find_brush(arr[Mesh.ARRAY_INDEX], marks)
 	var mid_z := (float((rig.hips as Array)[0].z) + float((rig.hips as Array)[2].z)) * 0.5 + bt.origin.z
 	var eps := 0.012 * H
 	var bones := PackedInt32Array()
@@ -667,6 +783,8 @@ func _weights(arr: Array, rig: Dictionary, rest: Array[Transform3D]) -> void:
 				weights[vi * 4 + k] = 0.0
 	arr[Mesh.ARRAY_BONES] = bones
 	arr[Mesh.ARRAY_WEIGHTS] = weights
+	if not marks.is_empty():
+		_soften(arr, bones, weights, float(rig.hip))
 
 
 ## The coat (base colour) and its normal map, at TEX px.

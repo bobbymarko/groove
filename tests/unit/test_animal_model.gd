@@ -79,3 +79,76 @@ func test_no_leg_is_ever_drawn_longer_than_it_is() -> void:
 	assert_true(far < fox._leg * 1.25, "%.2f of %.2f" % [far, fox._leg])
 	fox.free()
 	ground.free()
+
+
+## The skin itself, posed through a run: the lower legs never go inside the body
+## (a deer's did), and no edge is pulled far (a scrap of the fox's brush was
+## caught on its thigh).
+func test_the_skin_holds_together_at_a_run() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var ground := Flat.new(Trail.new())
+	for sp in ["fox", "deer"]:
+		var m := AnimalGen.model(sp)
+		var binds := AnimalGen.binds(sp)
+		var arr := m.surface_get_arrays(0)
+		var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		# How wide the body is, over a grid seen from the side; and the lower legs' skin.
+		var box := m.get_aabb()
+		var cell := func(p: Vector3) -> Vector2i:
+			return Vector2i(int((p.z - box.position.z) / box.size.z * 40.0), int((p.y - box.position.y) / box.size.y * 40.0))
+		var wide := {}
+		var low: Array[int] = []
+		for i in at.size():
+			var body := 0.0
+			var shin := 0.0
+			for k in 4:
+				var b := bones[i * 4 + k] - AnimalGen.LEG0
+				if bones[i * 4 + k] == AnimalGen.BODY:
+					body += weights[i * 4 + k]
+				elif b >= 0 and b < 12 and b % 3 > 0:
+					shin += weights[i * 4 + k]
+			if body > 0.6:
+				var c: Vector2i = cell.call(at[i])
+				wide[c] = maxf(wide.get(c, 0.0), absf(at[i].x))
+			if shin > 0.75:
+				low.append(i)
+		var a := WildAnimal.new()
+		root.add_child(a)
+		a.set_process(false)
+		a.setup(sp, "", "summer", ground, Vector3.ZERO, PI * 0.5, Vector3.RIGHT, 1.0, 3)
+		a.state = WildAnimal.State.FLEE
+		a.gait = WildAnimal.MOVES[sp].flee_gait
+		a.speed = WildAnimal.MOVES[sp].flee
+		var inside := 0
+		var pulled := 0.0
+		for f in 72:
+			a.position.x += a.speed / 60.0
+			a._animate(1.0 / 60.0, a.position + Vector3(0.0, 0.0, 90.0), 100.0)
+			a._pose()
+			if f < 40 or f % 4 != 0:
+				continue
+			var t: Array[Transform3D] = []
+			for b in AnimalGen.BONES:
+				t.append(a._skel.get_bone_pose(b) * (binds[b] if b < binds.size() else Transform3D.IDENTITY))
+			var now := PackedVector3Array()
+			now.resize(at.size())
+			for i in at.size():
+				for k in 4:
+					if weights[i * 4 + k] > 0.0:
+						now[i] += (t[bones[i * 4 + k]] * at[i]) * weights[i * 4 + k]
+			var n := 0
+			var back := t[AnimalGen.BODY].affine_inverse()
+			for i in low:
+				var q := back * now[i]
+				n += int(wide.get(cell.call(q), 0.0) - absf(q.x) > 0.02 * float(a._sh.hip))
+			inside = maxi(inside, n)
+			for e in range(0, index.size(), 3):
+				pulled = maxf(pulled, now[index[e]].distance_to(now[index[e + 1]]) - at[index[e]].distance_to(at[index[e + 1]]))
+		assert_true(low.size() > 500, str(low.size()))
+		assert_true(inside < low.size() * 0.02, "%s: %d of %d inside" % [sp, inside, low.size()])
+		assert_true(pulled < 0.16 * float(a._sh.hip), "%s: pulled %.3f" % [sp, pulled])
+		a.free()
+	ground.free()
