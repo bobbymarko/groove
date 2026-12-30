@@ -591,6 +591,12 @@ func view_size() -> Vector2i:
 	return _viewport.size
 
 
+## Whether a ride in this look is on the route's real shape and ground (R42), whose hills
+## go on past its end; without that they are made up there, and ride as level.
+static func on_true_map(r: Route, look: String) -> bool:
+	return look == "real" and (r.land != null or (r.source != "" and RouteElevation.has_dem(r.source)))
+
+
 func current_grade() -> float:
 	return trail.grade_at(distance)
 

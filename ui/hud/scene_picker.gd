@@ -433,7 +433,7 @@ func _leave() -> void:
 static func route_fit(w: Workout, r: Route) -> String:
 	var g := Geo.for_route(r)
 	var loop := g.to_local(r.latlon_at(0.0)).distance_to(g.to_local(r.latlon_at(r.length))) < 60.0
-	var km := Course.distance_at(r, w, w.total_duration(), App.ftp, App.weight_kg + App.BIKE_KG, true, loop)
+	var km := Course.distance_at(r, w, w.total_duration(), App.ftp, App.weight_kg + App.BIKE_KG, true, loop, not RideScene.on_true_map(r, App.look_mode))
 	var text := "~%s %s at your pace" % [App.distance_text(km), App.distance_unit().to_lower()]
 	if km > r.length:
 		text += ", carrying on round" if loop else ", turning back at the end"
