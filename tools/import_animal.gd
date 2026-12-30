@@ -81,7 +81,7 @@ func _init() -> void:
 	if JOINTS.has(species) and not graze:
 		_place(withers, JOINTS[species])
 		if (JOINTS[species] as Dictionary).has("trim"):
-			arr[Mesh.ARRAY_INDEX] = _trim(arr[Mesh.ARRAY_INDEX], JOINTS[species].trim)
+			_trim(arr, JOINTS[species].trim)
 	else:
 		_normalise(withers)
 	if graze:
@@ -436,9 +436,12 @@ func _level(rig: Dictionary) -> void:
 			rig.foot_angles[k] = a
 
 
-## The triangles without the whiskers: in the marked box, whatever is thinner
-## than any part of an animal.
-func _trim(index: PackedInt32Array, box: Array) -> PackedInt32Array:
+## Takes the whiskers off: in the marked box, whatever is thinner than any part of
+## an animal (skin close behind skin; a crease has air between), with any scraps
+## that leaves loose. The skin is closed again where they were rooted.
+func _trim(arr: Array, box: Array) -> void:
+	var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	_find_edges(index)
 	var within := PackedInt32Array()
 	for i in P.size():
 		var q := P[i] / S
@@ -447,14 +450,108 @@ func _trim(index: PackedInt32Array, box: Array) -> PackedInt32Array:
 	var thin := {}
 	for a in within:
 		for b in within:
-			if P[a].distance_squared_to(P[b]) < pow(0.007 * S, 2.0) and N[a].dot(N[b]) < -0.5:
-				thin[a] = true
+			var to := P[b] - P[a]
+			if to.length_squared() < pow(0.007 * S, 2.0) and N[a].dot(N[b]) < -0.5 and to.dot(N[a]) < -0.0002 * S:
+				thin[_same[a]] = true
 				break
+	var kept := PackedInt32Array()
+	for t in range(0, index.size(), 3):
+		if not (thin.has(_same[index[t]]) and thin.has(_same[index[t + 1]]) and thin.has(_same[index[t + 2]])):
+			kept.append_array(index.slice(t, t + 3))
+	kept = _largest(kept)
+	log_lines.append("trimmed %d triangles" % ((index.size() - kept.size()) / 3))
+	arr[Mesh.ARRAY_INDEX] = _close(arr, kept)
+
+
+## The triangles of the largest connected piece.
+func _largest(index: PackedInt32Array) -> PackedInt32Array:
+	var up := PackedInt32Array()
+	up.resize(P.size())
+	for i in P.size():
+		up[i] = i
+	var find := func(i: int) -> int:
+		while up[i] != i:
+			up[i] = up[up[i]]
+			i = up[i]
+		return i
+	for t in range(0, index.size(), 3):
+		for k in [1, 2]:
+			up[find.call(_same[index[t + k]])] = find.call(_same[index[t]])
+	var n := {}
+	var most := -1
+	for t in range(0, index.size(), 3):
+		var r: int = find.call(_same[index[t]])
+		n[r] = int(n.get(r, 0)) + 1
+		if most < 0 or n[r] > n[most]:
+			most = r
 	var out := PackedInt32Array()
 	for t in range(0, index.size(), 3):
-		if not (thin.has(index[t]) and thin.has(index[t + 1]) and thin.has(index[t + 2])):
+		if find.call(_same[index[t]]) == most:
 			out.append_array(index.slice(t, t + 3))
-	log_lines.append("trimmed %d triangles" % ((index.size() - out.size()) / 3))
+	return out
+
+
+## Closes every hole with a fan about its middle, its coat carried over from the
+## skin beside it. (Adds vertices.)
+func _close(arr: Array, index: PackedInt32Array) -> PackedInt32Array:
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var tri := {}                               # edge (as one triangle runs along it) -> that triangle
+	for t in range(0, index.size(), 3):
+		for k in 3:
+			tri[Vector2i(_same[index[t + k]], _same[index[t + (k + 1) % 3]])] = t
+	var next := {}                              # round each hole, against its triangles' own way
+	for e: Vector2i in tri:
+		if not tri.has(Vector2i(e.y, e.x)):
+			if not next.has(e.y):
+				next[e.y] = []
+			(next[e.y] as Array).append(e.x)
+	var out := index.duplicate()
+	var closed := 0
+	for start: int in next.keys():
+		while not (next[start] as Array).is_empty():
+			var ring := PackedInt32Array([start])
+			var at: int = (next[start] as Array).pop_back()
+			while at != start and next.has(at) and not (next[at] as Array).is_empty():
+				ring.append(at)
+				at = (next[at] as Array).pop_back()
+			if at != start or ring.size() < 3:
+				continue
+			# The coat: laid out as on the largest triangle at the edge.
+			var best := -1
+			var area := 0.0
+			for k in ring.size():
+				var t: int = tri[Vector2i(ring[(k + 1) % ring.size()], ring[k])]
+				var ar := (P[index[t + 1]] - P[index[t]]).cross(P[index[t + 2]] - P[index[t]]).length()
+				if ar > area:
+					area = ar
+					best = t
+			var o := P[index[best]]
+			var e1 := P[index[best + 1]] - o
+			var e2 := P[index[best + 2]] - o
+			var u0 := uv[index[best]]
+			var mid := Vector3.ZERO
+			var nm := Vector3.ZERO
+			for v in ring:
+				mid += P[v] / ring.size()
+				nm += N[v]
+			var first := P.size()
+			for v in ring.size() + 1:
+				var q := mid if v == ring.size() else P[ring[v]]
+				var d := q - o
+				var g := Vector3(e1.dot(e1), e1.dot(e2), e2.dot(e2))
+				var det := g.x * g.z - g.y * g.y
+				var a := (g.z * d.dot(e1) - g.y * d.dot(e2)) / det
+				var b := (g.x * d.dot(e2) - g.y * d.dot(e1)) / det
+				P.append(q)
+				N.append(nm.normalized() if v == ring.size() else N[ring[v]])
+				uv.append(u0 + (uv[index[best + 1]] - u0) * a + (uv[index[best + 2]] - u0) * b)
+			for v in ring.size():
+				out.append_array([first + v, first + (v + 1) % ring.size(), first + ring.size()])
+			closed += 1
+			log_lines.append("closed a hole of %d edges at %s" % [ring.size(), mid / S])
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	for k in [Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_COLOR]:
+		arr[k] = null
 	return out
 
 

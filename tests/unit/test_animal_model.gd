@@ -193,3 +193,27 @@ func test_movements_run_into_each_other() -> void:
 			a.free()
 	ground.free()
 
+
+## No holes in the skin: every edge has skin on both sides (the rabbit's cheeks
+## and neck were cut open when its whiskers were trimmed).
+func test_no_animal_has_a_hole_in_it() -> void:
+	for sp in ["fox", "deer", "deer_graze", "rabbit", "raccoon"]:
+		var arr := (load(AnimalGen.MODELS + sp + ".res") as ArrayMesh).surface_get_arrays(0)
+		var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var first := {}
+		var same := PackedInt32Array()
+		for p in at:
+			var key := Vector3i((p * 20000.0).round())
+			if not first.has(key):
+				first[key] = first.size()
+			same.append(first[key])
+		var edges := {}
+		for t in range(0, index.size(), 3):
+			for k in 3:
+				edges[Vector2i(same[index[t + k]], same[index[t + (k + 1) % 3]])] = true
+		var open := 0
+		for e: Vector2i in edges:
+			open += int(e.x != e.y and not edges.has(Vector2i(e.y, e.x)))
+		assert_eq(open, 0, sp)
+
