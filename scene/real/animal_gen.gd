@@ -17,7 +17,8 @@ const EAR_R := 4
 const TAIL := 5
 const LEG0 := 6          ## legs: fore left, fore right, hind left, hind right; 3 bones each (upper, lower, foot)
 const NECK2 := 18        ## a fitted model's upper neck (its neck bends along its length)
-const BONES := 19
+const TAIL2 := 19        ## and the far half of its tail, which trails and sways
+const BONES := 20
 const HIP_IN := 0.12     ## hip joints this share of the body's radius below its middle
 const LEGS := 4
 

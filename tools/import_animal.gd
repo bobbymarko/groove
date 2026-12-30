@@ -14,6 +14,22 @@ extends SceneTree
 const OUT := "res://assets/animals/"
 const TEX := 1024
 
+## Where a model's joints are, read off its side view when it isn't built like a
+## deer (paws, a brush to the ground): [forward, up] in the model file's own
+## units, its middle at 0 and its soles at 0; ears [across, up, forward] base
+## and tip on its left. Belongs to one model: read them again for a new one.
+const JOINTS := {
+	"fox": {"fore": [[0.226, 0.286], [0.184, 0.211], [0.203, 0.075], [0.229, 0.0]],
+		"hind": [[-0.135, 0.323], [-0.09, 0.211], [-0.214, 0.102], [-0.158, 0.0]],
+		"back": 0.41, "belly": 0.214, "chest": 0.3, "rump": -0.226,
+		"neck": [[0.241, 0.346], [0.357, 0.462]], "nose": [0.495, 0.382], "neck_r": 0.066, "head_r": 0.052,
+		"tail": [[-0.214, 0.361], [-0.474, 0.015]], "tail_r": 0.042, "tail_x": 0.043, "sway": 0.09,
+		"tail_front": [[-0.2, 0.353], [-0.195, 0.22]], "tail_cut": 0.22,
+		"ear": [[0.058, 0.485, 0.366], [0.09, 0.553, 0.395]], "ear_r": 0.018, "leg_r": 0.022},
+}
+
+var _brush := PackedByteArray() ## 1: the vertex is the hanging tail's
+var S := 1.0                    ## metres to one of the file's units
 var P: PackedVector3Array       ## model space: metres, feet on y=0, head toward +z, centred on x
 var N: PackedVector3Array
 var H := 1.0
@@ -28,7 +44,7 @@ func _init() -> void:
 	var withers := float(args[2]) if args.size() > 2 and not graze else 0.92
 	var doc := GLTFDocument.new()
 	var st := GLTFState.new()
-	if doc.append_from_file(path, st) != OK:
+	if doc.append_from_buffer(_plain_glb(FileAccess.get_file_as_bytes(path)), "", st) != OK:
 		push_error("can't read " + path)
 		quit(1)
 		return
@@ -36,11 +52,14 @@ func _init() -> void:
 	var arr := mesh.get_surface_arrays(0)
 	P = arr[Mesh.ARRAY_VERTEX]
 	N = arr[Mesh.ARRAY_NORMAL]
-	_normalise(withers)
+	if JOINTS.has(species) and not graze:
+		_place(withers, JOINTS[species])
+	else:
+		_normalise(withers)
 	if graze:
 		_graze(arr, st, species)
 		return
-	var rig := _measure(species)
+	var rig := _marked(species, JOINTS[species]) if JOINTS.has(species) else _measure(species)
 	# The body bone's rest origin is the model's origin across and along.
 	for i in P.size():
 		P[i].z -= float(rig.body_z)
@@ -70,6 +89,29 @@ func _init() -> void:
 	var err := ResourceSaver.save(m, OUT + species + ".res", ResourceSaver.FLAG_COMPRESS)
 	_textures(st, species)
 	_finish(species, P.size(), err)
+
+
+## Tripo packs the tangents in small integers, which Godot won't read; they are
+## made again here anyway, so the file is read without them.
+static func _plain_glb(glb: PackedByteArray) -> PackedByteArray:
+	var n := glb.decode_u32(12)
+	var j: Dictionary = JSON.parse_string(glb.slice(20, 20 + n).get_string_from_utf8())
+	if not (j.get("extensionsRequired", []) as Array).has("KHR_mesh_quantization"):
+		return glb
+	for m: Dictionary in j.meshes:
+		for pr: Dictionary in m.primitives:
+			(pr.attributes as Dictionary).erase("TANGENT")
+	j.erase("extensionsRequired")
+	j.erase("extensionsUsed")
+	var txt := JSON.stringify(j).to_utf8_buffer()
+	while txt.size() % 4 != 0:
+		txt.append(32)
+	var out := glb.slice(0, 20)
+	out.encode_u32(12, txt.size())
+	out.append_array(txt)
+	out.append_array(glb.slice(20 + n))
+	out.encode_u32(8, out.size())
+	return out
 
 
 func _finish(name: String, n: int, err: int) -> void:
@@ -187,6 +229,131 @@ func _normalise(withers: float) -> void:
 		P[i] *= s
 	H = (hi.y - lo.y) * s
 	log_lines.append("scale %.3f, height %.2f m" % [s, H])
+
+
+## The same for a model with marked joints: its own middle and its marked back.
+func _place(withers: float, j: Dictionary) -> void:
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	for p in P:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	S = withers / float(j.back)
+	var shift := Vector3((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5)
+	for i in P.size():
+		P[i] = (P[i] - shift) * S
+	H = (hi.y - lo.y) * S
+	log_lines.append("scale %.3f, height %.2f m, joints as marked" % [S, H])
+
+
+## The rig from marked joints; how far across each leg's joints lie is measured.
+func _marked(species: String, j: Dictionary) -> Dictionary:
+	var at := func(p: Array) -> Vector3: return Vector3(0.0, float(p[1]), float(p[0])) * S
+	var R := (float(j.back) - float(j.belly)) * 0.5 * S
+	var cy := (float(j.back) + float(j.belly)) * 0.5 * S
+	var mid_z := (float(j.fore[3][0]) + float(j.hind[3][0])) * 0.5 * S
+	var body_c := Vector3(0.0, cy, mid_z)
+	var hips: Array[Vector3] = []
+	var feet: Array[Vector2] = []
+	var angles: Array[float] = []
+	var lens := [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+	for i in 4:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var pts: Array[Vector3] = []
+		for k in 4:
+			var c: Vector3 = at.call((j.fore if i < 2 else j.hind)[k])
+			var x := 0.0
+			var n := 0
+			for p in P:
+				if p.x * side > 0.0 and (k < 3 or absf(p.x) > float(j.tail_x) * S) and Vector2(p.z - c.z, p.y - c.y).length() < 0.03 * S:
+					x += p.x
+					n += 1
+			c.x = x / maxf(n, 1)
+			pts.append(c)
+		pts[0].x = pts[1].x * 0.85
+		hips.append(pts[0] - body_c)
+		feet.append(Vector2(pts[3].x, pts[3].z - mid_z))
+		for k in 3:
+			lens[i / 2][k] += pts[k].distance_to(pts[k + 1]) * 0.5
+		var fd := (pts[3] - pts[2]).normalized()
+		angles.append(atan2(fd.z, -fd.y))
+		log_lines.append("leg %d: %s angle %.2f" % [i, pts, angles[-1]])
+	var wide := 0.0
+	for p in P:
+		if absf(p.z - mid_z) < 0.03 * S and absf(p.y - cy) < R * 0.3:
+			wide = maxf(wide, absf(p.x))
+	var base: Vector3 = at.call(j.neck[0])
+	var poll: Vector3 = at.call(j.neck[1])
+	var nose: Vector3 = at.call(j.nose)
+	var t0: Vector3 = at.call(j.tail[0])
+	var t1: Vector3 = at.call(j.tail[1])
+	var neck_up := atan2(poll.y - base.y, poll.z - base.z)
+	var head := atan2(nose.y - poll.y, nose.z - poll.z)
+	# The ears' roots in the head's space (its z along the nose).
+	var ears: Array[Vector3] = []
+	var hz := Vector3(0.0, sin(head), cos(head))
+	var hb := Basis(Vector3.RIGHT, hz.cross(Vector3.RIGHT), hz)
+	for side in [1.0, -1.0]:
+		var e := Vector3(float(j.ear[0][0]) * side, float(j.ear[0][1]), float(j.ear[0][2])) * S
+		ears.append(hb.inverse() * (e - poll))
+	log_lines.append("body: R %.3f wide %.3f neck_up %.2f head %.2f" % [R, wide, neck_up, head])
+	return {"len": (float(j.chest) - float(j.rump)) * S, "r": R, "w": wide / R, "hip": cy - R * AnimalGen.HIP_IN,
+		"fore": lens[0], "hind": lens[1], "leg_r": float(j.leg_r) * S, "foot_angle": (angles[0] + angles[1]) * 0.5,
+		"foot_angles": angles, "neck": [base.distance_to(poll), float(j.neck_r) * S],
+		"head": [poll.distance_to(nose), float(j.head_r) * S], "snout": AnimalGen.SHAPES[species].snout,
+		"ears": [_ear(j, 1).distance_to(_ear(j, 0)), float(j.ear_r) * S], "tail": [t0.distance_to(t1), float(j.tail_r) * S, 1.0],
+		"neck_up": neck_up, "head_rest": head - neck_up * 0.35, "tail_rest": atan2(t1.y - t0.y, t0.z - t1.z),
+		"hips": hips, "feet": feet, "neck_at": base - body_c, "tail_at": t0 - body_c, "ear_at": ears, "body_z": mid_z,
+		"sway": float(j.sway), "marks": species}
+
+
+## Which vertices are the hanging tail's: below `tail_cut` the piece of surface
+## that reaches furthest back (legs and tail only join higher up), and above it
+## what lies behind the marked line down to there.
+func _find_brush(index: PackedInt32Array, rig: Dictionary, j: Dictionary) -> void:
+	_brush.resize(P.size())
+	_brush.fill(0)
+	var cut := float(j.tail_cut) * S
+	var at := {}                                # one per place: the file splits vertices at texture seams
+	var up := PackedInt32Array()
+	up.resize(P.size())
+	for i in P.size():
+		var key := Vector3i((P[i] * 20000.0).round())
+		if not at.has(key):
+			at[key] = i
+		up[i] = at[key]
+	var find := func(i: int) -> int:
+		while up[i] != i:
+			up[i] = up[up[i]]
+			i = up[i]
+		return i
+	for t in range(0, index.size(), 3):
+		for e in [[0, 1], [1, 2]]:
+			var a := index[t + int(e[0])]
+			var b := index[t + int(e[1])]
+			if P[a].y < cut and P[b].y < cut:
+				up[find.call(a)] = find.call(b)
+	var back := 0
+	for i in P.size():
+		if P[i].y < cut and P[i].z < P[back].z or P[back].y >= cut:
+			back = i
+	var tail: int = find.call(back)
+	var n := 0
+	for i in P.size():
+		if P[i].y < cut:
+			_brush[i] = 1 if find.call(i) == tail else 0
+		elif absf(P[i].x) < float(j.tail_x) * S:
+			var h := P[i].y / S
+			var a: Array = j.tail_front[0]
+			var b: Array = j.tail_front[1]
+			var t := clampf(inverse_lerp(float(a[1]), float(b[1]), h), 0.0, 1.0)
+			_brush[i] = 1 if (P[i].z + float(rig.body_z)) / S < lerpf(float(a[0]), float(b[0]), t) else 0
+		n += _brush[i]
+	log_lines.append("tail: %d of %d vertices" % [n, P.size()])
+
+
+func _ear(j: Dictionary, k: int) -> Vector3:
+	return Vector3(float(j.ear[k][0]), float(j.ear[k][1]), float(j.ear[k][2])) * S
 
 
 ## The four feet's centres on the ground: fore left, fore right, hind left, hind right.
@@ -433,10 +600,17 @@ func _weights(arr: Array, rig: Dictionary, rest: Array[Transform3D]) -> void:
 	segs.append([nt.origin, nt * Vector3(0, 0, half), float(rig.neck[1])])
 	var ht := rest[AnimalGen.HEAD]
 	segs.append([ht.origin, ht * Vector3(0, 0, float(rig.head[0])), float(rig.head[1])])
-	segs.append(null)          # ears: part of the head
-	segs.append(null)
+	var marks: Dictionary = JOINTS.get(rig.get("marks", ""), {})
+	for side in [1.0, -1.0]:   # ears: their own when marked, else part of the head
+		if marks.is_empty():
+			segs.append(null)
+			continue
+		var flip := Vector3(side, 1.0, 1.0)
+		var off := Vector3(0.0, 0.0, float(rig.body_z))
+		segs.append([_ear(marks, 0) * flip - off, _ear(marks, 1) * flip - off, float(rig.ears[1])])
 	var tt := rest[AnimalGen.TAIL]
-	segs.append([tt.origin, tt * Vector3(0, 0, float(rig.tail[0])), float(rig.tail[1])])
+	var tl := float(rig.tail[0]) * (1.0 if marks.is_empty() else 0.5)
+	segs.append([tt.origin, tt * Vector3(0, 0, tl), float(rig.tail[1])])
 	var lr := float(rig.leg_r)
 	for i in 4:
 		var lens: Array = rig.fore if i < 2 else rig.hind
@@ -445,6 +619,11 @@ func _weights(arr: Array, rig: Dictionary, rest: Array[Transform3D]) -> void:
 			segs.append([t.origin, t * Vector3(0, 0, float(lens[s])), lr * [2.2, 1.3, 1.0][s]])
 	var n2 := rest[AnimalGen.NECK2]
 	segs.append([n2.origin, n2 * Vector3(0, 0, half), float(rig.neck[1])])
+	if not marks.is_empty():
+		var t2 := rest[AnimalGen.TAIL2]
+		segs.append([t2.origin, t2 * Vector3(0, 0, tl), float(rig.tail[1])])
+	if not marks.is_empty():
+		_find_brush(arr[Mesh.ARRAY_INDEX], rig, marks)
 	var mid_z := (float((rig.hips as Array)[0].z) + float((rig.hips as Array)[2].z)) * 0.5 + bt.origin.z
 	var eps := 0.012 * H
 	var bones := PackedInt32Array()
@@ -461,6 +640,15 @@ func _weights(arr: Array, rig: Dictionary, rest: Array[Transform3D]) -> void:
 				var leg := (b - AnimalGen.LEG0) / 3
 				var left := leg % 2 == 0
 				if (leg < 2) != (p.z > mid_z) or (left and p.x < -0.01 * H) or (not left and p.x > 0.01 * H):
+					continue
+			if not marks.is_empty():
+				# A brush hanging between the hind legs moves only with itself (and the rump at its root).
+				var along := (p - tt.origin).dot(tt.basis.z)
+				var is_tail := b == AnimalGen.TAIL or b == AnimalGen.TAIL2
+				if _brush[vi] == 1:
+					if not is_tail and (b != AnimalGen.BODY or along > tl * 0.45):
+						continue
+				elif is_tail and along > tl * 0.45:
 					continue
 			var sg: Array = segs[b]
 			var d := Geometry3D.get_closest_point_to_segment(p, sg[0], sg[1]).distance_to(p) - float(sg[2])

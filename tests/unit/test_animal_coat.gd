@@ -4,7 +4,7 @@ extends TestCase
 
 
 func test_a_built_animal_carries_each_points_resting_place() -> void:
-	var m := AnimalGen.mesh("fox")
+	var m := AnimalGen.mesh("raccoon")
 	var arr := m.surface_get_arrays(0)
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var rest: PackedFloat32Array = arr[Mesh.ARRAY_CUSTOM0]

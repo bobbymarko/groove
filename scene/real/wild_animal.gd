@@ -69,6 +69,8 @@ var _sw_rate := PackedFloat32Array()     ## steps a second when stepping on the 
 var _neck := Vector2.ZERO                ## pitch, yaw (eased)
 var _head := 0.0
 var _tail := -0.6
+var _sway := Vector2.ZERO                ## a long tail swinging: its root, then its tip following
+var _sway_t := 0.0
 var _ears := Vector2.ZERO
 var _ear_flick := 0.0
 var _crouch := 0.0
@@ -144,7 +146,7 @@ static func _skin(sp_id: String, of: String) -> Skin:
 		var skin := Skin.new()
 		var binds := AnimalGen.binds(sp_id, of)    # identity: a code-built part's vertices are in its bone's own space
 		for i in AnimalGen.BONES:
-			skin.add_bind(i, binds[i])
+			skin.add_bind(i, binds[i] if i < binds.size() else Transform3D.IDENTITY)   # (the deer was fitted before TAIL2)
 		_skins[key] = skin
 	return _skins[key]
 
@@ -366,6 +368,10 @@ func _animate(delta: float, rider: Vector3, d: float) -> void:
 	elif species == "rabbit":
 		tail_want = 0.5
 	_tail = lerpf(_tail, tail_want, 1.0 - exp(-4.0 * delta))
+	if _sh.has("sway"):
+		_sway_t += delta * (1.1 + speed * 1.6)
+		var swing := float(_sh.sway) * (0.45 if state == State.ALERT else 1.0)
+		_sway = Vector2(sin(_sway_t) * swing, sin(_sway_t - 1.1) * swing * 1.4)
 	# Ears: pricked when alert, flicking now and then otherwise.
 	_ear_flick -= delta
 	if _ear_flick <= 0.0 and state == State.IDLE:
@@ -458,6 +464,11 @@ func _pose() -> void:
 		pitch += 0.18 * sin(TAU * (_phase - 0.05))
 	if species == "rabbit" and speed < 0.3:
 		pitch += 0.22                                     # sitting up at the front
+	if _sh.has("sway"):
+		# A short-necked hunter puts its nose to the ground by letting its shoulders down.
+		var low := smoothstep(0.15, 0.9, float(_sh.neck_up) - _neck.x)
+		pitch -= 0.26 * low
+		body_y -= 0.06 * _leg * low
 	var tb := Transform3D(Basis(Vector3.RIGHT, -pitch), Vector3(0.0, body_y, 0.0))
 	_bone(AnimalGen.BODY, tb)
 	# Legs: two-bone IK from hip to ankle; the foot bone from ankle to toe.
@@ -507,7 +518,10 @@ func _pose() -> void:
 		var edir := th.basis * Vector3(s * 0.55, up, -0.35 + flick * 0.5).normalized()
 		_bone(AnimalGen.EAR_L + e, _seg_dir(th * at, edir, th.basis * Vector3(0.0, 0.0, -1.0) * s))
 	var tdir := Vector3(0.0, sin(_tail), -cos(_tail))
-	_bone(AnimalGen.TAIL, _seg_dir(tb * (_sh.tail_at as Vector3), tb.basis * tdir, Vector3.RIGHT))
+	var tail_t := _seg_dir(tb * (_sh.tail_at as Vector3), (tb.basis * tdir).rotated(Vector3.UP, _sway.x), Vector3.RIGHT)
+	_bone(AnimalGen.TAIL, tail_t)
+	var tail_mid := tail_t * Vector3(0.0, 0.0, float(_sh.tail[0]) * 0.5)
+	_bone(AnimalGen.TAIL2, _seg_dir(tail_mid, tail_t.basis.z.rotated(Vector3.UP, _sway.y), Vector3.RIGHT))
 	var moved := position.y != _ground_sent       # (true the first time: nothing equals NAN)
 	_ground_sent = position.y
 	if _mesh != null and moved:
