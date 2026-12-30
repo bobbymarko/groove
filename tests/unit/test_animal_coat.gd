@@ -4,7 +4,7 @@ extends TestCase
 
 
 func test_a_built_animal_carries_each_points_resting_place() -> void:
-	var m := AnimalGen.mesh("raccoon")
+	var m := AnimalGen._build("raccoon", "", "summer")      # (every animal has a fitted model; this is what a missing one falls back on)
 	var arr := m.surface_get_arrays(0)
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var rest: PackedFloat32Array = arr[Mesh.ARRAY_CUSTOM0]

@@ -26,15 +26,16 @@ const GAITS := {
 }
 
 ## Each species' pace (m/s): pottering, leaving, fleeing; the gaits for leaving
-## and fleeing; how fast it turns (rad/s); its idle doings with weights.
+## and fleeing; how fast it turns (rad/s); its idle doings with weights; "reach":
+## how long its strides are for its legs.
 const MOVES := {
 	"deer": {"walk": 0.9, "away": 1.5, "flee": 8.0, "away_gait": "walk", "flee_gait": "bound", "turn": 2.2,
 		"idle": {"graze": 5.0, "look": 2.0, "step": 1.5}},
 	"fox": {"walk": 1.4, "away": 3.0, "flee": 6.5, "away_gait": "trot", "flee_gait": "bound", "turn": 3.0,
 		"idle": {"trot": 4.0, "look": 1.5, "pounce": 1.0, "sniff": 1.5}},
-	"rabbit": {"walk": 0.8, "away": 2.2, "flee": 5.5, "away_gait": "hop", "flee_gait": "hop", "turn": 6.0,
+	"rabbit": {"walk": 0.8, "away": 2.2, "flee": 5.5, "away_gait": "hop", "flee_gait": "hop", "turn": 6.0, "reach": 1.5,
 		"idle": {"graze": 5.0, "look": 2.0, "hop": 1.5}},
-	"raccoon": {"walk": 0.5, "away": 0.9, "flee": 2.4, "away_gait": "walk", "flee_gait": "trot", "turn": 2.0,
+	"raccoon": {"walk": 0.5, "away": 0.9, "flee": 2.4, "away_gait": "walk", "flee_gait": "trot", "turn": 2.0, "reach": 0.72,
 		"idle": {"forage": 5.0, "step": 3.0, "look": 1.0}},
 }
 
@@ -448,7 +449,7 @@ func _step_feet(delta: float) -> void:
 		air.append(_sw_t[i] >= 0.0)
 	var go := 1.0 if speed > 0.05 or _leap > 0.0 else 0.0
 	_go = go if _go < 0.0 else move_toward(_go, go, delta * 5.0)
-	var stride := float(g.stride) * _leg * _k
+	var stride := float(g.stride) * _leg * _k * float(_mv.get("reach", 1.0))
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
 	if speed > 0.05:
 		var prev := _phase
@@ -536,7 +537,11 @@ func _pose() -> void:
 	pitch += 0.18 * sin(TAU * (_phase - 0.05)) * hump * smoothstep(0.3, 1.2, speed)
 	if _leap > 0.0:
 		pitch += 0.5 * sin(TAU * _leap)                   # a pounce: up, over and nose first into the grass
-	if species == "rabbit":
+	if _sh.has("squat"):
+		var sit := smoothstep(0.7, 0.1, speed)            # settled on its haunches
+		pitch += 0.12 * sit
+		body_y -= float(_sh.squat) * sit
+	elif species == "rabbit" and not _sh.has("feet"):
 		pitch += 0.22 * smoothstep(0.7, 0.1, speed)       # sitting up at the front
 	if _sh.has("sway"):
 		# A short-necked hunter puts its nose to the ground by letting its shoulders down.
@@ -610,10 +615,11 @@ func _pose() -> void:
 		# A fitted model's neck in two, bending along its length.
 		var bend := neck_bend(_neck.x, float(_sh.neck_up))
 		var half := float(_sh.neck[0]) * 0.5
-		var d1 := turn * Vector3(0.0, sin(bend.x), cos(bend.x))
-		var d2 := turn * Vector3(0.0, sin(bend.y), cos(bend.y))
-		_bone(AnimalGen.NECK, _seg_dir(nb, d1, side))
-		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, side))
+		# (turning to look, each part of it takes a share, or its throat tears)
+		var d1 := Basis(Vector3.UP, _neck.y * 0.35) * Vector3(0.0, sin(bend.x), cos(bend.x))
+		var d2 := Basis(Vector3.UP, _neck.y * 0.7) * Vector3(0.0, sin(bend.y), cos(bend.y))
+		_bone(AnimalGen.NECK, _seg_dir(nb, d1, Basis(Vector3.UP, _neck.y * 0.35) * Vector3.RIGHT))
+		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, Basis(Vector3.UP, _neck.y * 0.7) * Vector3.RIGHT))
 		hb = nb + d1 * half + d2 * half
 	else:
 		var ndir := turn * Vector3(0.0, sin(_neck.x), cos(_neck.x))

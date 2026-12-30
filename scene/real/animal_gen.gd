@@ -149,8 +149,8 @@ static func shape_from(species: String, rig: Dictionary) -> Dictionary:
 			hi = np
 		else:
 			lo = np
-	# (but no lower than level: further, one skin bends too far at the shoulders)
-	out["graze_up"] = maxf(lo, 0.35) - float(graze[0])
+	# (but no lower than its skin bears at the shoulders)
+	out["graze_up"] = maxf(lo, float(out.get("graze_low", 0.35))) - float(graze[0])
 	return out
 
 

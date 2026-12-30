@@ -35,7 +35,7 @@ class Flat extends TerrainStreamer:
 func test_no_leg_is_ever_drawn_longer_than_it_is() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var ground := Flat.new(Trail.new())
-	for sp in ["fox", "deer"]:
+	for sp in ["fox", "deer", "rabbit", "raccoon"]:
 		var mv: Dictionary = WildAnimal.MOVES[sp]
 		for gait in [["walk", mv.walk], [mv.away_gait, mv.away], [mv.flee_gait, mv.flee]]:
 			var a := WildAnimal.new()
@@ -87,7 +87,7 @@ func test_no_leg_is_ever_drawn_longer_than_it_is() -> void:
 func test_the_skin_holds_together_at_a_run() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var ground := Flat.new(Trail.new())
-	for sp in ["fox", "deer"]:
+	for sp in ["fox", "deer", "rabbit", "raccoon"]:
 		var m := AnimalGen.model(sp)
 		var binds := AnimalGen.binds(sp)
 		var arr := m.surface_get_arrays(0)
@@ -149,7 +149,7 @@ func test_the_skin_holds_together_at_a_run() -> void:
 				pulled = maxf(pulled, now[index[e]].distance_to(now[index[e + 1]]) - at[index[e]].distance_to(at[index[e + 1]]))
 		assert_true(low.size() > 500, str(low.size()))
 		assert_true(inside < low.size() * 0.02, "%s: %d of %d inside" % [sp, inside, low.size()])
-		assert_true(pulled < 0.16 * float(a._sh.hip), "%s: pulled %.3f" % [sp, pulled])
+		assert_true(pulled < 0.1 * float(a._sh.len), "%s: pulled %.3f" % [sp, pulled])
 		a.free()
 	ground.free()
 
@@ -159,10 +159,11 @@ func test_the_skin_holds_together_at_a_run() -> void:
 func test_movements_run_into_each_other() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var ground := Flat.new(Trail.new())
-	for sp in ["fox", "deer"]:
+	for sp in ["fox", "deer", "rabbit", "raccoon"]:
 		var mv: Dictionary = WildAnimal.MOVES[sp]
 		var paces := {"stand": [0.0, "walk"], "walk": [mv.walk, "walk"], "away": [mv.away, mv.away_gait], "run": [mv.flee, mv.flee_gait]}
-		for c in [["stand", "walk"], ["walk", "stand"], ["walk", "run"], ["away", "run"], ["run", "away"], ["run", "stand"], ["stand", "run"]]:
+		var stride := 0.0           # the most in a steady run
+		for c in [["run", "run"], ["stand", "walk"], ["walk", "stand"], ["walk", "run"], ["away", "run"], ["run", "away"], ["run", "stand"], ["stand", "run"]]:
 			var a := WildAnimal.new()
 			root.add_child(a)
 			a.set_process(false)
@@ -186,7 +187,9 @@ func test_movements_run_into_each_other() -> void:
 						most = maxf(most, (now[b] - last[b] * 2.0 + before[b]).length())
 				before = last if f > 0 else now
 				last = now
-			assert_true(most < 0.6 * float(a._sh.hip), "%s, %s to %s: %.2f of its leg" % [sp, c[0], c[1], most / float(a._sh.hip)])
+			if c[0] == c[1]:
+				stride = most
+			assert_true(most < maxf(0.6 * float(a._sh.hip), stride * 1.3), "%s, %s to %s: %.2f of its leg" % [sp, c[0], c[1], most / float(a._sh.hip)])
 			a.free()
 	ground.free()
 
