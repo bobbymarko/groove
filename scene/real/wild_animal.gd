@@ -37,6 +37,8 @@ const MOVES := {
 ## Head carriage: [neck pitch above level, head pitch] in radians.
 const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.55, -0.6]}
 
+const STRAIGHT := 0.985            ## a leg at full reach still has a little bend in it
+
 static var _skins: Dictionary = {}       ## species (+ "_graze") -> Skin: the binds are the same for every one of a kind
 
 var species := ""
@@ -480,7 +482,18 @@ func _pose() -> void:
 		var fa := (float((_sh.foot_angles as Array)[i]) if _sh.has("foot_angles") else float(_sh.foot_angle)) - curl
 		var fdir := Vector3(0.0, -cos(fa), sin(fa))
 		var toe: Vector3 = foot_m[i]
-		var ankle := toe - fdir * float(lens[2])
+		var keep_len := speed > 0.0 and _sh.has("feet")      # (the built bodies stand flat-footed, past their legs' reach)
+		if keep_len:
+			# On the move a leg reaches with its shoulder (or hip) first, then its foot
+			# comes along: no part of it is ever drawn longer than it is.
+			var whole := (float(lens[0]) + float(lens[1]) + float(lens[2])) * STRAIGHT
+			var to := toe - hip
+			var over := to.length() - whole
+			if over > 0.0:
+				hip += to.normalized() * minf(over, _leg * (0.16 if i < 2 else 0.1))
+				toe = hip + (toe - hip).limit_length(whole)
+				foot_m[i] = toe
+		var ankle := _ankle(hip, toe, toe - fdir * float(lens[2]), (float(lens[0]) + float(lens[1])) * STRAIGHT, float(lens[2])) if keep_len else toe - fdir * float(lens[2])
 		var pole := Vector3(0.0, 0.0, -1.0) if i < 2 else Vector3(0.0, 0.0, 1.0)
 		var knee := _ik(hip, ankle, float(lens[0]), float(lens[1]), pole)
 		var b := AnimalGen.LEG0 + i * 3
@@ -597,6 +610,20 @@ func _leap_arc() -> float:
 func _bone(bone: int, t: Transform3D) -> void:
 	_skel.set_bone_pose_position(bone, t.origin)
 	_skel.set_bone_pose_rotation(bone, t.basis.get_rotation_quaternion())
+
+
+## Where the ankle goes: as asked if the leg above reaches it, else with the heel
+## lifted (the foot turned about its toe) just far enough that it does.
+static func _ankle(hip: Vector3, toe: Vector3, asked: Vector3, leg: float, foot: float) -> Vector3:
+	if asked.distance_to(hip) <= leg:
+		return asked
+	var to := toe - hip
+	var d := maxf(to.length(), 1e-4)
+	var dir := to / d
+	var x := clampf((leg * leg - foot * foot + d * d) / (2.0 * d), -leg, leg)
+	var off := asked - hip
+	off -= dir * off.dot(dir)
+	return hip + dir * x + off.normalized() * sqrt(maxf(leg * leg - x * x, 0.0))
 
 
 ## A bone from a to b: its z along the bone, x across (the body's side).
