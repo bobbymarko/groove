@@ -25,6 +25,8 @@ const GAITS := {
 	"hop": {"off": [0.3, 0.34, 0.0, 0.03], "duty": 0.32, "lift": 0.3, "stride": 3.6, "bob": 0.2, "hump": true},
 }
 
+const TURNS := {"fox": 1.1, "rabbit": 0.85, "raccoon": 0.85}      ## rad
+
 ## Each species' pace (m/s): pottering, leaving, fleeing; the gaits for leaving
 ## and fleeing; how fast it turns (rad/s); its idle doings with weights; "reach":
 ## how long its strides are for its legs.
@@ -73,6 +75,7 @@ var _sw_from: Array[Vector3] = []
 var _sw_to: Array[Vector3] = []
 var _sw_t := PackedFloat32Array()        ## -1: planted; else 0..1 through a step
 var _sw_rate := PackedFloat32Array()     ## steps a second when stepping on the spot
+var _turn := 1.3                         ## how far round it looks (a short thick neck turns less)
 var _neck := Vector2.ZERO                ## pitch, yaw (eased)
 var _head := 0.0
 var _tail := -0.6
@@ -149,6 +152,7 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 	_sw_rate.resize(AnimalGen.LEGS)
 	_sw_rate.fill(4.0)
 	_choose_idle()
+	_turn = float(TURNS.get(species, 1.3))
 	_neck = Vector2(float(POSES.graze[0]) if _action in ["graze", "forage"] else 0.0, 0.0)
 	_pose()
 
@@ -374,7 +378,7 @@ func _animate(delta: float, rider: Vector3, d: float) -> void:
 	var look := 0.0
 	if state == State.ALERT or (state == State.MOVE_OFF and d < 40.0):
 		var to := rider - position
-		look = clampf(angle_difference(yaw, atan2(to.x, to.z)), -1.3, 1.3)
+		look = clampf(angle_difference(yaw, atan2(to.x, to.z)), -_turn, _turn)
 	var rate := 3.0 if state in [State.ALERT, State.FLEE] else 1.6
 	var up := float(_sh.get("graze_up", _sh.neck_up)) if pose in ["graze", "sniff"] else float(_sh.neck_up)
 	_neck.x = lerpf(_neck.x, minf(float(target[0]) + up, 1.6), 1.0 - exp(-rate * delta))
@@ -616,10 +620,10 @@ func _pose() -> void:
 		var bend := neck_bend(_neck.x, float(_sh.neck_up))
 		var half := float(_sh.neck[0]) * 0.5
 		# (turning to look, each part of it takes a share, or its throat tears)
-		var d1 := Basis(Vector3.UP, _neck.y * 0.35) * Vector3(0.0, sin(bend.x), cos(bend.x))
-		var d2 := Basis(Vector3.UP, _neck.y * 0.7) * Vector3(0.0, sin(bend.y), cos(bend.y))
-		_bone(AnimalGen.NECK, _seg_dir(nb, d1, Basis(Vector3.UP, _neck.y * 0.35) * Vector3.RIGHT))
-		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, Basis(Vector3.UP, _neck.y * 0.7) * Vector3.RIGHT))
+		var d1 := Basis(Vector3.UP, _neck.y * 0.33) * Vector3(0.0, sin(bend.x), cos(bend.x))
+		var d2 := Basis(Vector3.UP, _neck.y * 0.67) * Vector3(0.0, sin(bend.y), cos(bend.y))
+		_bone(AnimalGen.NECK, _seg_dir(nb, d1, Basis(Vector3.UP, _neck.y * 0.33) * Vector3.RIGHT))
+		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, Basis(Vector3.UP, _neck.y * 0.67) * Vector3.RIGHT))
 		hb = nb + d1 * half + d2 * half
 	else:
 		var ndir := turn * Vector3(0.0, sin(_neck.x), cos(_neck.x))

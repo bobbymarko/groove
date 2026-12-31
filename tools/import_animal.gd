@@ -19,6 +19,15 @@ const TEX := 1024
 ## deer (paws, a brush to the ground): [forward, up] in the model file's own
 ## units, its middle at 0 and its soles at 0; ears [across, up, forward] base
 ## and tip on its left. Belongs to one model: read them again for a new one.
+## Where each skull ends (from nape round behind the cheeks to the throat) and the
+## neck leaves the shoulders (withers to chest): [z, y] in metres as saved, seen
+## from the side. After importing an animal: `-- neck fox` (and so on).
+const NECKS := {
+	"fox": [[[0.317, 0.532], [0.317, 0.436], [0.354, 0.366]], [[0.12, 0.44], [0.18, 0.32], [0.24, 0.25]]],
+	"deer": [[[0.534, 1.125], [0.56, 1.03], [0.63, 0.962]], [[0.34, 0.93], [0.42, 0.8], [0.5, 0.68]]],
+	"rabbit": [[[0.07, 0.278], [0.094, 0.255], [0.097, 0.206], [0.122, 0.18], [0.169, 0.175]], [[0.02, 0.23], [0.06, 0.155], [0.135, 0.11]]],
+	"raccoon": [[[0.158, 0.372], [0.162, 0.293], [0.186, 0.236], [0.209, 0.229]], [[-0.01, 0.36], [0.06, 0.2], [0.13, 0.15]]],
+}
 const JOINTS := {
 	"fox": {"fore": [[0.226, 0.286], [0.184, 0.211], [0.203, 0.075], [0.229, 0.0]],
 		"hind": [[-0.135, 0.323], [-0.09, 0.211], [-0.214, 0.102], [-0.158, 0.0]],
@@ -63,6 +72,9 @@ func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var path := args[0]
 	var species := args[1]
+	if path == "neck":
+		_neck_saved(species)
+		return
 	if path == "soften":
 		_soften_saved(species)
 		return
@@ -149,6 +161,91 @@ static func _plain_glb(glb: PackedByteArray) -> PackedByteArray:
 
 
 ## A model fitted before _soften was there: only its weights are redone.
+func _neck_saved(name: String) -> void:
+	var file := "res://assets/animals/%s.res" % name
+	var old := load(file) as ArrayMesh
+	var arr := old.surface_get_arrays(0)
+	P = arr[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	_share_neck(arr, bones, weights, NECKS[name])
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(0, old.surface_get_material(0))
+	for k in old.get_meta_list():
+		m.set_meta(k, old.get_meta(k))
+	_finish(name, P.size(), ResourceSaver.save(m, file, ResourceSaver.FLAG_COMPRESS))
+
+
+## Shares a turn of the head evenly along the neck: ahead of the skull's line all
+## is the head's (its ears aside), behind the shoulders' all is the body's, and
+## between them the skin goes over from one to the next by how far along it is.
+func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Array, lines: Array) -> void:
+	var skull := PackedVector2Array()
+	var root := PackedVector2Array()
+	for q: Array in lines[0]:
+		skull.append(Vector2(q[0], q[1]))
+	for q: Array in lines[1]:
+		root.append(Vector2(q[0], q[1]))
+	var past := func(l: PackedVector2Array, corners: Array) -> PackedVector2Array:
+		var o := PackedVector2Array([l[0] + (l[0] - l[1]).normalized() * 9.0])
+		o.append_array(l)
+		o.append(l[-1] + (l[-1] - l[-2]).normalized() * 9.0)
+		o.append_array(PackedVector2Array(corners))
+		return o
+	var head: PackedVector2Array = past.call(skull, [Vector2(20, 0), Vector2(20, 20), Vector2(0, 20)])
+	var body: PackedVector2Array = past.call(root, [Vector2(20, -20), Vector2(-20, -20), Vector2(-20, 20)])
+	var off := func(q: Vector2, l: PackedVector2Array) -> float:
+		var d := INF
+		for i in l.size() - 1:
+			d = minf(d, q.distance_to(Geometry2D.get_closest_point_to_segment(q, l[i], l[i + 1])))
+		return d
+	const TRUNK := [AnimalGen.BODY, AnimalGen.NECK, AnimalGen.NECK2, AnimalGen.HEAD]
+	for v in P.size():
+		var q := Vector2(P[v].z, P[v].y)
+		if Geometry2D.is_point_in_polygon(q, body):
+			# (whatever the neck had here goes to the body)
+			for k in 4:
+				if bones[v * 4 + k] in TRUNK or bones[v * 4 + k] in [AnimalGen.EAR_L, AnimalGen.EAR_R]:
+					bones[v * 4 + k] = AnimalGen.BODY
+			continue
+		var u := 1.0
+		if not Geometry2D.is_point_in_polygon(q, head):
+			var a: float = off.call(q, root)
+			u = a / maxf(a + float(off.call(q, skull)), 1e-6)
+		u = lerpf(u, smoothstep(0.0, 1.0, u), 0.5)
+		var ear := 0.0
+		var ear_bone := AnimalGen.EAR_L
+		var legs := {}
+		for k in 4:
+			var b := bones[v * 4 + k]
+			var w := weights[v * 4 + k]
+			if b == AnimalGen.EAR_L or b == AnimalGen.EAR_R:
+				ear += w
+				ear_bone = b if w >= ear * 0.5 else ear_bone
+			elif not b in TRUNK and b < AnimalGen.NECK2:
+				legs[b] = float(legs.get(b, 0.0)) + w
+		var leg := AnimalGen.LEG0
+		for b: int in legs:
+			if float(legs[b]) > float(legs.get(leg, 0.0)):
+				leg = b
+		var lw := float(legs.get(leg, 0.0)) * (1.0 - smoothstep(0.0, 0.4, u))
+		var ew := ear * smoothstep(0.9, 1.0, u)
+		var at := minf(u * 3.0, 2.9999)
+		var i := int(at)
+		var rest := 1.0 - lw - ew
+		bones[v * 4] = TRUNK[i]
+		weights[v * 4] = rest * (1.0 - (at - i))
+		bones[v * 4 + 1] = TRUNK[i + 1]
+		weights[v * 4 + 1] = rest * (at - i)
+		bones[v * 4 + 2] = ear_bone if ew > 0.0 else leg
+		weights[v * 4 + 2] = ew if ew > 0.0 else lw
+		bones[v * 4 + 3] = 0
+		weights[v * 4 + 3] = 0.0
+	arr[Mesh.ARRAY_BONES] = bones
+	arr[Mesh.ARRAY_WEIGHTS] = weights
+
+
 func _soften_saved(name: String) -> void:
 	var path := OUT + name + ".res"
 	var old: ArrayMesh = load(path)

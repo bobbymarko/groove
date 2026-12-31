@@ -217,3 +217,53 @@ func test_no_animal_has_a_hole_in_it() -> void:
 			open += int(e.x != e.y and not edges.has(Vector2i(e.y, e.x)))
 		assert_eq(open, 0, sp)
 
+
+
+## Looking round as far as it does, an animal's neck gives evenly: its skull keeps
+## its shape and no part of the neck is drawn out into streaks.
+func test_a_turned_head_does_not_stretch_the_skin() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var ground := Flat.new(Trail.new())
+	for sp in ["fox", "deer", "rabbit", "raccoon"]:
+		var arr := AnimalGen.model(sp).surface_get_arrays(0)
+		var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var binds := AnimalGen.binds(sp)
+		var a := WildAnimal.new()
+		root.add_child(a)
+		a.set_process(false)
+		a.setup(sp, "", "summer", ground, Vector3.ZERO, PI * 0.5, Vector3.RIGHT, 1.0, 3)
+		var posed: Array[PackedVector3Array] = []
+		for yaw in [0.0, a._turn]:
+			a._neck.y = yaw
+			a._pose()
+			var out := PackedVector3Array()
+			for v in at.size():
+				var q := Vector3.ZERO
+				for k in 4:
+					var b := bones[v * 4 + k]
+					q += a._skel.get_bone_pose(b) * binds[b] * at[v] * weights[v * 4 + k]
+				out.append(q)
+			posed.append(out)
+		var skin := 0.0
+		var drawn := 0.0
+		for t in range(0, index.size(), 3):
+			var legs := false
+			for k in 12:
+				var b := bones[index[t + k / 4] * 4 + k % 4]
+				legs = legs or (weights[index[t + k / 4] * 4 + k % 4] > 0.0 and b >= AnimalGen.LEG0 and b < AnimalGen.LEG0 + 12)
+			if legs or at[index[t]].z < 0.0:
+				continue
+			var most := 0.0
+			for k in 3:
+				var i := index[t + k]
+				var j := index[t + (k + 1) % 3]
+				most = maxf(most, posed[1][i].distance_to(posed[1][j]) / maxf(posed[0][i].distance_to(posed[0][j]), 1e-5))
+			var area := (at[index[t + 1]] - at[index[t]]).cross(at[index[t + 2]] - at[index[t]]).length()
+			skin += area
+			drawn += area if most > 1.9 else 0.0
+		assert_true(drawn < skin * 0.01, "%s: %.1f%% of its skin is drawn out" % [sp, 100.0 * drawn / skin])
+		a.free()
+	ground.free()
