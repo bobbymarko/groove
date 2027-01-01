@@ -242,7 +242,7 @@ func _ready() -> void:
 		_world.add_child(hill_shade)
 	backdrop = Backdrop.new()
 	_world.add_child(backdrop)
-	marks = TreadMarks.new()
+	marks = TreadMarks.new(look_mode == "real")
 	_world.add_child(marks)
 	rider = Rider.new()
 	var app_c := get_node_or_null("/root/App")
@@ -267,9 +267,11 @@ func _ready() -> void:
 		_world.add_child(sea)
 	dust = WheelDust.new()
 	dust.position = Vector3(0.0, 0.04, -0.62)   # just behind the rear contact patch
-	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)))
+	dust.set_real(real != null)
+	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)), biome_here())
 	rider.add_child(dust)
-	dust.visible = real == null      # made for the pixel looks: a pale blob in the realistic light
+	marks.lift = track_lift()
+	marks.set_tyre(tyre_width(rider))
 	if bool(_preset.get("zombies", false)):
 		horde = Horde.new()
 		horde.rider = rider
@@ -683,7 +685,7 @@ func _follow_biome() -> void:
 	real.set_biome(id)
 	_preset = ScenePreset.get_preset(id)
 	snow.emitting = bool(_preset.get("snow", true))
-	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)))
+	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)), id)
 
 
 ## The size, in pixels, of the picture the camera draws (what unproject_position speaks in).
@@ -738,10 +740,12 @@ func _process(raw_delta: float) -> void:
 	_place_rider()
 	if others:
 		others.update(raw_delta, distance)
-	if riding and speed > 0.05 and look_mode != "real" and marks.visible:   # the realistic ground draws its own wheel line; a mod's own trail hides ours
+	var snow_here := snow_at(rider.global_position) if real else 0.0
+	if riding and speed > 0.05 and marks.visible:   # (a mod's own trail hides ours)
+		marks.snow = snow_here
 		marks.add(rider.to_global(Vector3(0.0, 0.0, -0.55)), rider.global_transform.basis.x, terrain.surface)
-	if dust.visible:          # (hidden in the realistic look)
-		dust.update(speed if riding else 0.0, _rain)
+	if dust.visible:          # (a mod may hide it)
+		dust.update(speed if riding else 0.0, _rain, snow_here)
 	if horde:
 		# Paused, the clock is stopped and so is the horde: nobody new, nobody walking up to be
 		# kicked and counted while the rider stands there. (Their walk and the blood are the
@@ -914,6 +918,32 @@ func _environment() -> WorldEnvironment:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	return we
+
+
+## The biome under the rider: a route passes through several.
+func biome_here() -> String:
+	if _biome_here != "":
+		return _biome_here
+	return str(real.flora.biome_id) if real else str(Palette.preset_id)
+
+
+## How snowy the ground is right there, 0..1: all of it in a snowy scene, and on
+## Rainier only up where the trail runs over the snowfield (as real_ground paints it).
+func snow_at(p: Vector3) -> float:
+	if snowy():
+		return 1.0
+	if terrain is MapTerrain and (terrain as MapTerrain).alpine:
+		return smoothstep(0.2, 0.5, (terrain as MapTerrain).dem.growth(p.x, p.z).b) * smoothstep(2150.0, 2230.0, p.y)
+	return 0.0
+
+
+## A map route's trail is drawn a few centimetres over the ground: a track lies on that.
+func track_lift() -> float:
+	return TreadMarks.LIFT + ((terrain as MapTerrain).trail_lift() if terrain is MapTerrain else 0.0)
+
+
+static func tyre_width(r: Rider) -> float:
+	return 0.1 if r.fat_bike else 0.045
 
 
 ## City bikes ride on fat tyres here.
