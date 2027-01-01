@@ -27,8 +27,16 @@ const NECKS := {
 }
 ## A neck that curves (`-- spine deer`, last of all): the same two lines, the shoulders'
 ## further back so that the bend is spread, how low the neck may go, and its head's pitch there.
+## A deer's neck opens like a fan instead (Bob, 2027-01-01: bent and drawn out evenly it
+## "gets rubbery long"): "top" is its crest from withers to nape and "under" its front from
+## the chest between the forelegs, round the breast, to the throat. Grazing, both run
+## straight to the head with its nose at "nose": the crest about twice as long, the
+## front shorter, as a deer's are.
 const SPINES := {
-	"deer": [[[0.534, 1.125], [0.56, 1.03], [0.63, 0.962]], [[0.1, 0.97], [0.24, 0.8], [0.44, 0.62]], -1.05, -1.85],
+	"deer": {"skull": [[0.534, 1.125], [0.56, 1.03], [0.63, 0.962]],
+		"top": [[0.27, 0.915], [0.40, 0.923], [0.44, 0.956], [0.48, 1.08], [0.534, 1.125]],
+		"under": [[0.30, 0.514], [0.40, 0.551], [0.457, 0.62], [0.542, 0.76], [0.63, 0.962]],
+		"low": -1.05, "head": -1.85, "nose": [0.70, 0.03], "round": [0.12, 0.06]},
 	"rabbit": [[[0.07, 0.278], [0.094, 0.255], [0.097, 0.206], [0.122, 0.18], [0.169, 0.175]], [[-0.03, 0.25], [0.03, 0.15], [0.11, 0.09]]],
 }
 ## The last touches on a fitted model, in metres as saved (`-- groom fox`, once,
@@ -38,6 +46,8 @@ const SPINES := {
 ## out a point may stand, passes] whose loose tufts go; "patch": [across, up, forward,
 ## reach, and how far off (across, up, forward) to copy the coat from].
 const GROOM := {
+	# (a pimple on its breast, which stood out under its neck when that came down to graze: before `-- spine deer`)
+	"deer": {"smooth": [[0.0, 0.63, 0.452, 0.04, 14]], "spikes": [], "patch": []},
 	"fox": {"sleek": [[0.0, 0.415, 0.172, 0.085, 0.016]], "smooth": [[0.0, 0.415, 0.172, 0.1, 220], [0.0, 0.43, 0.165, 0.075, 25], [0.045, 0.40, 0.17, 0.06, 25], [0.06, 0.36, 0.18, 0.05, 20], [0.0, 0.48, 0.23, 0.07, 6]],
 		"spikes": [[0.37, 0.47, 0.40, 0.49, 0.002]],
 		"graze_low": -0.3,
@@ -81,6 +91,7 @@ var _brush := PackedByteArray() ## 1: the vertex is the hanging tail's
 var _same := PackedInt32Array() ## the first vertex at the same place (the file splits them at texture seams)
 var _edges: Array[Vector2i] = []
 var _along := PackedFloat32Array() ## how far along the neck each vertex is (-1: not on it)
+var _fan: Array[PackedVector2Array] = []   ## a fanning neck's crest and front, standing then grazing ([z, y])
 var S := 1.0                    ## metres to one of the file's units
 var P: PackedVector3Array       ## model space: metres, feet on y=0, head toward +z, centred on x
 var N: PackedVector3Array
@@ -208,29 +219,85 @@ func _spine_saved(name: String) -> void:
 	P = arr[Mesh.ARRAY_VERTEX]
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
-	_share_neck(arr, bones, weights, SPINES[name], true)
 	var rig: Dictionary = old.get_meta("rig")
-	rig.erase("spine")
-	rig.erase("skull_at")
+	for k in ["spine", "skull_at", "spine_low", "spine_bend", "rail_turn", "rail_at", "rail_move"]:
+		rig.erase(k)
 	var rest := WildAnimal.rest_bones(name, rig)
+	var to_body := rest[AnimalGen.BODY].affine_inverse()
 	var line: Array[Vector3] = []
-	for j in AnimalGen.SPINE + 1:
-		var want := (j + 0.5) / (AnimalGen.SPINE + 1.0)      # where one bone gives way to the next
-		var lo := Vector3(0, INF, INF)
-		var hi := Vector3(0, -INF, -INF)
-		for v in P.size():
-			if absf(_along[v] - want) < 0.03:
-				lo = lo.min(P[v])
-				hi = hi.max(P[v])
-		var mid := (lo + hi) * 0.5
-		line.append(rest[AnimalGen.BODY].affine_inverse() * Vector3(0.0, mid.y, mid.z))
-		log_lines.append("joint %d at %s" % [j, mid])
-	rig["spine"] = line
-	rig["skull_at"] = rest[AnimalGen.HEAD].affine_inverse() * (rest[AnimalGen.BODY] * line[-1])
-	if SPINES[name].size() > 2:
-		rig["graze_low"] = SPINES[name][2]
-	if SPINES[name].size() > 3:
-		rig["graze_head"] = SPINES[name][3]
+	if SPINES[name] is Dictionary:
+		var s: Dictionary = SPINES[name]
+		_fan = [_line(s.top), _line(s.under)]
+		_share_neck(arr, bones, weights, [s.skull, [s.top[0], s.under[0]]], true)
+		# The joints lie a third of the way up from the front of the neck, where its
+		# length hardly changes: each where one bone gives way to the next.
+		var joints: Array[Vector3] = []
+		for j in AnimalGen.SPINE + 1:
+			var sec := _section((j + 0.5) / (AnimalGen.SPINE + 1.0), 0)
+			joints.append(_side(sec[0].lerp(sec[1], FAN_JOINT if j < AnimalGen.SPINE else 0.5)))
+			line.append(to_body * joints[j])
+		rig["spine"] = line
+		rig["skull_at"] = rest[AnimalGen.HEAD].affine_inverse() * joints[-1]
+		# Grazing: the head with its nose in the grass, and the crest and front run straight to it.
+		var head := rest[AnimalGen.HEAD]
+		var hz := head.basis.z
+		var turn := Basis(Vector3.RIGHT, atan2(hz.y, hz.z) - float(s.head))
+		var nose := Vector3(0.0, s.nose[1], s.nose[0])
+		var graze := Transform3D(turn * head.basis, nose - turn * hz * float(rig.head[0])) * head.affine_inverse()
+		_fan.append(_rounded(_fan[0][0], _flat(graze * _side(_fan[0][-1])), s.round[0]))
+		_fan.append(_rounded(_fan[1][0], _flat(graze * _side(_fan[1][-1])), s.round[1]))
+		log_lines.append("grazing, nape %s throat %s" % [_fan[2][-1], _fan[3][-1]])
+		var low: Array[Vector3] = []
+		var bend: Array[float] = []
+		for j in AnimalGen.SPINE:
+			var move := _fan_move((j + 1.0) / (AnimalGen.SPINE + 1.0))
+			low.append(to_body * (move * joints[j]))
+			bend.append(-move.basis.get_euler().x)
+			log_lines.append("joint %d at %s, grazing %s turned %.2f" % [j, joints[j], move * joints[j], bend[j]])
+		low.append(to_body * (graze * joints[-1]))
+		rig["spine_low"] = low
+		rig["spine_bend"] = bend
+		rig["graze_low"] = s.low
+		rig["graze_head"] = s.head
+		# The skin's own joints, along the front (then the crest): each goes with its line,
+		# so what lies on the line keeps its shape. Kept as seen from the spine's joints.
+		var stood := WildAnimal.rest_bones(name, rig)
+		var grazing := WildAnimal.rest_bones(name, rig, s.low, s.head)
+		var turns := PackedFloat32Array()
+		var at := PackedVector3Array()
+		var moves := PackedVector3Array()
+		for k in 2 * AnimalGen.SPINE:
+			var j := k % AnimalGen.SPINE
+			var side := 1 - k / AnimalGen.SPINE
+			var t := (j + 1.0) / (AnimalGen.SPINE + 1.0)
+			var from := grazing[AnimalGen.SPINE0 + j].affine_inverse() * _rail_move(side, t, FAN_WITH[side][j]) * stood[AnimalGen.SPINE0 + j]
+			var z := from.basis.z
+			turns.append(atan2(z.y, z.z))
+			at.append(stood[AnimalGen.SPINE0 + j].affine_inverse() * _side(_rail(_fan[side], t)))
+			moves.append(grazing[AnimalGen.SPINE0 + j].affine_inverse() * _side(_rail(_fan[side + 2], t)) - at[k])
+			log_lines.append("%s %d at %s turned %.2f moved %s" % ["front" if k < AnimalGen.SPINE else "crest", j, at[k], turns[k], moves[k]])
+		rig["rail_turn"] = turns
+		rig["rail_at"] = at
+		rig["rail_move"] = moves
+	else:
+		_share_neck(arr, bones, weights, SPINES[name], true)
+		for j in AnimalGen.SPINE + 1:
+			var want := (j + 0.5) / (AnimalGen.SPINE + 1.0)      # where one bone gives way to the next
+			var lo := Vector3(0, INF, INF)
+			var hi := Vector3(0, -INF, -INF)
+			for v in P.size():
+				if absf(_along[v] - want) < 0.03:
+					lo = lo.min(P[v])
+					hi = hi.max(P[v])
+			var mid := (lo + hi) * 0.5
+			line.append(to_body * Vector3(0.0, mid.y, mid.z))
+			log_lines.append("joint %d at %s" % [j, mid])
+		rig["spine"] = line
+		rig["skull_at"] = rest[AnimalGen.HEAD].affine_inverse() * (rest[AnimalGen.BODY] * line[-1])
+		if SPINES[name].size() > 2:
+			rig["graze_low"] = SPINES[name][2]
+		if SPINES[name].size() > 3:
+			rig["graze_head"] = SPINES[name][3]
 	var binds: Array[Transform3D] = []
 	for t in WildAnimal.rest_bones(name, rig):
 		binds.append(t.affine_inverse())
@@ -239,9 +306,100 @@ func _spine_saved(name: String) -> void:
 	m.surface_set_material(0, old.surface_get_material(0))
 	m.set_meta("rig", rig)
 	m.set_meta("binds", binds)
-	for l in log_lines:
-		print(l)
 	_finish(name, P.size(), ResourceSaver.save(m, file, ResourceSaver.FLAG_COMPRESS))
+
+
+const FAN_JOINT := 0.33
+const FAN_WITH := [[1.0, 1.0, 1.0, 0.8, 0.5], [0.4, 0.8, 1.0, 0.75, 0.4]]    ## crest, front: see _rail_move
+
+
+static func _line(points: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for q: Array in points:
+		out.append(Vector2(q[0], q[1]))
+	return out
+
+
+static func _side(q: Vector2) -> Vector3:
+	return Vector3(0.0, q.y, q.x)
+
+
+static func _flat(p: Vector3) -> Vector2:
+	return Vector2(p.z, p.y)
+
+
+## A straight line from a level back (or belly) down to the head, its corner rounded over r.
+static func _rounded(from: Vector2, to: Vector2, r: float) -> PackedVector2Array:
+	var corner := from + Vector2(r, 0.0)
+	var on := corner + (to - corner).normalized() * r
+	var out := PackedVector2Array()
+	for i in 9:
+		var t := i / 8.0
+		out.append(from.lerp(corner, t).lerp(corner.lerp(on, t), t))
+	out.append(to)
+	return out
+
+
+## The point a share t of the way along a line.
+static func _rail(l: PackedVector2Array, t: float) -> Vector2:
+	var whole := 0.0
+	for i in l.size() - 1:
+		whole += l[i].distance_to(l[i + 1])
+	var left := clampf(t, 0.0, 1.0) * whole
+	for i in l.size() - 1:
+		var d := l[i].distance_to(l[i + 1])
+		if left <= d or i == l.size() - 2:
+			return l[i].lerp(l[i + 1], left / maxf(d, 1e-6))
+		left -= d
+	return l[-1]
+
+
+## A fanning neck's section t of the way along it, from its front to its crest: as it
+## stands (pose 0) or grazing (2).
+func _section(t: float, pose: int) -> Array[Vector2]:
+	return [_rail(_fan[pose + 1], t), _rail(_fan[pose], t)]
+
+
+## How far along a fanning neck a point is: the section through it (-1 behind the first).
+func _fan_at(q: Vector2) -> float:
+	var ahead := func(t: float) -> bool:
+		var sec := _section(t, 0)
+		return (sec[1] - sec[0]).cross(q - sec[0]) < 0.0
+	if not ahead.call(0.0):
+		return -1.0
+	if ahead.call(1.0):
+		return 1.0
+	var lo := 0.0
+	var hi := 1.0
+	for i in 24:
+		var mid := (lo + hi) * 0.5
+		if ahead.call(mid):
+			lo = mid
+		else:
+			hi = mid
+	return lo
+
+
+## Where a fanning neck's section goes as the head comes down: turned as the line from
+## its front to its crest turns, and carried with a point of it.
+func _fan_move(t: float) -> Transform3D:
+	var a := _section(t, 0)
+	var b := _section(t, 2)
+	var turn := Basis(Vector3.RIGHT, (a[1] - a[0]).angle() - (b[1] - b[0]).angle())
+	return Transform3D(turn, _side(b[0].lerp(b[1], FAN_JOINT)) - turn * _side(a[0].lerp(a[1], FAN_JOINT)))
+
+
+## How a place on a fanning neck's crest (line 0) or front (1) goes as the head comes
+## down: along its line, and turned as the line is there (`with` 1) or only as the
+## neck's section is (0): nearer that where it meets the body or the skull, which
+## turn less than the line does.
+func _rail_move(line: int, t: float, with: float) -> Transform3D:
+	var e := 0.5 / (AnimalGen.SPINE + 1.0)
+	var was := _rail(_fan[line], t + e) - _rail(_fan[line], t - e)
+	var now := _rail(_fan[line + 2], t + e) - _rail(_fan[line + 2], t - e)
+	var section := atan2(_fan_move(t).basis.z.y, _fan_move(t).basis.z.z)
+	var turn := Basis(Vector3.RIGHT, -lerpf(section, angle_difference(was.angle(), now.angle()), with))
+	return Transform3D(turn, _side(_rail(_fan[line + 2], t)) - turn * _side(_rail(_fan[line], t)))
 
 
 ## Shares a turn of the head evenly along the neck: ahead of the skull's line all
@@ -276,17 +434,21 @@ func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Arra
 	_along.fill(-1.0)
 	for v in P.size():
 		var q := Vector2(P[v].z, P[v].y)
-		if Geometry2D.is_point_in_polygon(q, body):
+		var in_head := Geometry2D.is_point_in_polygon(q, head)
+		var fan := 1.0 if _fan.is_empty() or in_head else _fan_at(q)
+		if fan < 0.0 or (_fan.is_empty() and Geometry2D.is_point_in_polygon(q, body)):
 			# (whatever the neck had here goes to the body)
 			for k in 4:
 				if bones[v * 4 + k] in TRUNK or bones[v * 4 + k] in [AnimalGen.NECK, AnimalGen.NECK2] or bones[v * 4 + k] in [AnimalGen.EAR_L, AnimalGen.EAR_R]:
 					bones[v * 4 + k] = AnimalGen.BODY
 			continue
 		var u := 1.0
-		if not Geometry2D.is_point_in_polygon(q, head):
+		if not _fan.is_empty():
+			u = fan
+		elif not in_head:
 			var a: float = off.call(q, root)
 			u = a / maxf(a + float(off.call(q, skull)), 1e-6)
-		u = lerpf(u, smoothstep(0.0, 1.0, u), 0.5)
+			u = lerpf(u, smoothstep(0.0, 1.0, u), 0.5)
 		_along[v] = u
 		var ear := 0.0
 		var ear_bone := AnimalGen.EAR_L
@@ -316,6 +478,33 @@ func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Arra
 		weights[v * 4 + 2] = ew if ew > 0.0 else lw
 		bones[v * 4 + 3] = 0
 		weights[v * 4 + 3] = 0.0
+		if not _fan.is_empty() and not in_head:
+			# A fanning neck's skin hangs on two lines of joints: its front's, and toward the
+			# top its crest's. (Its root is among the forelegs: each of their bones keeps its own.)
+			var sec := _section(u, 0)
+			var up := smoothstep(0.0, 1.0, (q - sec[0]).dot(sec[1] - sec[0]) / (sec[1] - sec[0]).length_squared())
+			var fade := 1.0 - smoothstep(0.03, 0.16, u)
+			var share := {ear_bone: ew}
+			var held := ew
+			for b: int in legs:
+				share[b] = float(legs[b]) * fade
+				held += float(legs[b]) * fade
+			for k in 2:
+				var b := bones[v * 4 + k]
+				var w := weights[v * 4 + k] / maxf(rest, 1e-6) * (1.0 - held)
+				if b >= AnimalGen.SPINE0:
+					share[b] = w * (1.0 - up)
+					share[b - AnimalGen.SPINE0 + AnimalGen.CREST0] = w * up
+				else:
+					share[b] = float(share.get(b, 0.0)) + w
+			var most: Array = share.keys()
+			most.sort_custom(func(a: int, b: int) -> bool: return float(share[a]) > float(share[b]))
+			var sum := 0.0
+			for k in mini(4, most.size()):
+				sum += float(share[most[k]])
+			for k in 4:
+				bones[v * 4 + k] = most[k] if k < most.size() else 0
+				weights[v * 4 + k] = float(share[most[k]]) / sum if k < most.size() else 0.0
 	arr[Mesh.ARRAY_BONES] = bones
 	arr[Mesh.ARRAY_WEIGHTS] = weights
 

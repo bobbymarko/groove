@@ -44,8 +44,7 @@ const MOVES := {
 ## Head carriage: [neck pitch above level, head pitch] in radians.
 const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.85, -0.75]}
 ## How far a fitted hunter lets its shoulders down to get its nose to the ground: a tilt (rad) and a drop (of its leg).
-const REACH := {"deer": 0.5}       ## how much longer a neck reaches with the nose in the grass
-const BOW := {"deer": Vector2(0.27, 0.13), "fox": Vector2(0.38, 0.17), "raccoon": Vector2(0.34, 0.12)}
+const BOW := {"fox": Vector2(0.38, 0.17), "raccoon": Vector2(0.34, 0.12)}
 
 const SPINE_BEND := [0.36, 0.53, 0.7, 0.91, 1.0]    ## how much of the neck's pitch each part of its spine takes
 const SPINE_TURN := [0.17, 0.33, 0.5, 0.67, 0.83]   ## and of a turn of the head
@@ -546,7 +545,7 @@ func _pose() -> void:
 		pitch += 0.22 * smoothstep(0.7, 0.1, speed)       # sitting up at the front
 	if _sh.has("sway") or BOW.has(species):
 		# A short-necked hunter puts its nose to the ground by letting its shoulders down.
-		var low := smoothstep(0.15, 0.9 if species != "deer" else 2.2, float(_sh.neck_up) - _neck.x)
+		var low := smoothstep(0.15, 0.9, float(_sh.neck_up) - _neck.x)
 		var bow: Vector2 = BOW.get(species, Vector2(0.26, 0.06))
 		pitch -= bow.x * low
 		body_y -= bow.y * _leg * low
@@ -670,18 +669,39 @@ func _pose() -> void:
 
 ## A neck's spine, curved from the shoulders to the skull (Bob, 2027-01-01: a neck in
 ## two parts folded like a hose by the time a deer's nose was in the grass). Where it ends.
+## A deer's has a second line, measured for grazing ("spine_low"): going down, each part
+## turns and moves its share of the way there, so its crest opens out and no part of
+## it is drawn long.
 func _pose_spine(tb: Transform3D) -> Vector3:
 	var line: Array = _sh.spine
-	var at := tb * (line[0] as Vector3)
 	var off := _neck.x - float(_sh.neck_up)
-	var longer := 1.0 + float(REACH.get(species, 0.0)) * smoothstep(0.5, 2.2, -off)
+	var low: Array = _sh.get("spine_low", line)
+	var down := clampf(off / (float(_sh.graze_low) - float(_sh.neck_up)), 0.0, 1.0) if _sh.has("spine_low") else 0.0
+	var at := tb * (line[0] as Vector3).lerp(low[0], down)
 	for i in AnimalGen.SPINE:
 		var part := (line[i + 1] as Vector3) - (line[i] as Vector3)
-		var p := atan2(part.y, part.z) + off * float(SPINE_BEND[i])
+		var drawn := atan2(part.y, part.z)
+		var bend := off * float(SPINE_BEND[i])       # how far this part is turned from how it was drawn
+		var on := drawn                              # the way to the next joint, were it not turned,
+		var length := part.length()                  # and how far
+		if down > 0.0:
+			var lying := (low[i + 1] as Vector3) - (low[i] as Vector3)
+			var most := float(_sh.spine_bend[i])
+			bend = most * down
+			on = lerp_angle(drawn, atan2(lying.y, lying.z) - most, down)
+			length = lerpf(length, lying.length(), down * down)     # (it reaches last: held out level it is still short)
 		var turn := Basis(Vector3.UP, _neck.y * float(SPINE_TURN[i]))
-		var dir := turn * Vector3(0.0, sin(p), cos(p))
-		_bone(AnimalGen.SPINE0 + i, _seg_dir(at, dir, turn * Vector3.RIGHT))
-		at += dir * part.length() * longer
+		var joint := _seg_dir(at, turn * Vector3(0.0, sin(drawn + bend), cos(drawn + bend)), turn * Vector3.RIGHT)
+		if down > 0.0 and _sh.has("rail_turn"):
+			# The skin's own joints, along the front and the crest: each leaves the spine's for its line.
+			for k: int in [i, i + AnimalGen.SPINE]:
+				var about: Vector3 = _sh.rail_at[k]          # (it turns about its own place on the line)
+				var out := Basis(Vector3.RIGHT, -float(_sh.rail_turn[k]) * down)
+				_bone(AnimalGen.SPINE0 + k, joint * Transform3D(out, about + (_sh.rail_move[k] as Vector3) * down - out * about))
+		else:
+			_bone(AnimalGen.SPINE0 + i, joint)
+			_bone(AnimalGen.CREST0 + i, joint)
+		at += turn * Vector3(0.0, sin(on + bend), cos(on + bend)) * length
 	return at
 
 

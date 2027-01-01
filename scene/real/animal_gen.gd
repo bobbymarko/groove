@@ -20,7 +20,8 @@ const NECK2 := 18        ## a fitted model's upper neck (its neck bends along it
 const TAIL2 := 19        ## and the far half of its tail, which trails and sways
 const SPINE0 := 20       ## a long neck's own spine, from between the shoulders to the skull: it curves
 const SPINE := 5
-const BONES := 25
+const CREST0 := 25       ## a fanning neck's skin has the spine's bones along its front, and as many along its crest
+const BONES := 30
 const HIP_IN := 0.12     ## hip joints this share of the body's radius below its middle
 const LEGS := 4
 
