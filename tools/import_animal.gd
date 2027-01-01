@@ -2,10 +2,7 @@ extends SceneTree
 ## Fit a generated animal model (a textured GLB from tools/tripo.sh, standing
 ## four-square, head toward +z) onto WildAnimal's skeleton (R44):
 ##   godot --headless -s tools/import_animal.gd -- <model.glb> <species> [withers_m]
-##   godot --headless -s tools/import_animal.gd -- <grazing.glb> <species> graze
 ##   godot --headless -s tools/import_animal.gd -- soften <species>
-## The second fits the same animal head-down onto the first's rig: WildAnimal
-## shows it while grazing (posed as drawn), so the neck never bends that far.
 ## Measures the model (feet, legs and their joints, belly and back, neck, head,
 ## tail), writes the rig those give (the shape WildAnimal walks it with), poses
 ## that rig at rest with WildAnimal's own code, and weights every vertex to the
@@ -28,16 +25,23 @@ const NECKS := {
 	"rabbit": [[[0.07, 0.278], [0.094, 0.255], [0.097, 0.206], [0.122, 0.18], [0.169, 0.175]], [[0.02, 0.23], [0.06, 0.155], [0.135, 0.11]]],
 	"raccoon": [[[0.158, 0.372], [0.162, 0.293], [0.186, 0.236], [0.209, 0.229]], [[-0.01, 0.36], [0.06, 0.2], [0.13, 0.15]]],
 }
+## A neck that curves (`-- spine deer`, last of all): the same two lines, the shoulders'
+## further back so that the bend is spread, and how low the neck may go.
+const SPINES := {
+	"deer": [[[0.534, 1.125], [0.56, 1.03], [0.63, 0.962]], [[0.1, 0.97], [0.24, 0.8], [0.44, 0.62]], -1.15],
+	"rabbit": [[[0.07, 0.278], [0.094, 0.255], [0.097, 0.206], [0.122, 0.18], [0.169, 0.175]], [[-0.03, 0.25], [0.03, 0.15], [0.11, 0.09]]],
+}
 ## The last touches on a fitted model, in metres as saved (`-- groom fox`, once,
 ## after `neck`). "smooth": [across (either side), up, forward, reach, passes]
-## lets a hard edge down; "spikes": boxes [low z, high z, low y, high y, how far
+## lets a hard edge down; "sleek": [across, up, forward, reach, over how far] lights it
+## as one smooth shape; "spikes": boxes [low z, high z, low y, high y, how far
 ## out a point may stand, passes] whose loose tufts go; "patch": [across, up, forward,
 ## reach, and how far off (across, up, forward) to copy the coat from].
 const GROOM := {
-	"fox": {"smooth": [[0.0, 0.43, 0.165, 0.075, 25], [0.045, 0.40, 0.17, 0.06, 25], [0.06, 0.36, 0.18, 0.05, 20], [0.0, 0.48, 0.23, 0.07, 6]],
+	"fox": {"sleek": [[0.0, 0.415, 0.172, 0.085, 0.016]], "smooth": [[0.0, 0.415, 0.172, 0.1, 220], [0.0, 0.43, 0.165, 0.075, 25], [0.045, 0.40, 0.17, 0.06, 25], [0.06, 0.36, 0.18, 0.05, 20], [0.0, 0.48, 0.23, 0.07, 6]],
 		"spikes": [[0.37, 0.47, 0.40, 0.49, 0.002]],
 		"graze_low": -0.3,
-		"patch": [[0.07, 0.37, 0.14, 0.055, 0.0, -0.075, -0.03], [0.0, 0.435, 0.17, 0.055, 0.0, 0.0, -0.09], [0.035, 0.42, 0.17, 0.055, 0.0, 0.0, -0.09], [0.06, 0.385, 0.175, 0.045, 0.0, 0.03, 0.055]]},
+		"patch": [[0.07, 0.37, 0.14, 0.055, 0.0, -0.075, -0.03], [0.0, 0.435, 0.17, 0.055, 0.0, 0.0, -0.09], [0.035, 0.42, 0.17, 0.055, 0.0, 0.0, -0.09], [0.06, 0.385, 0.18, 0.05, 0.0, -0.015, -0.08]]},
 	"rabbit": {"smooth": [[0.0, 0.17, 0.16, 0.04, 30], [0.0, 0.222, 0.07, 0.03, 20]], "spikes": [],
 		"patch": [[0.0, 0.258, 0.098, 0.034, 0.0, -0.035, -0.13], [0.0, 0.235, 0.088, 0.024, 0.0, -0.015, -0.13]]},
 	"raccoon": {"smooth": [], "spikes": [[0.215, 0.297, 0.25, 0.335, 0.0022], [0.27, 0.34, 0.2, 0.28, 0.004, 3]], "patch": []},
@@ -76,6 +80,7 @@ const JOINTS := {
 var _brush := PackedByteArray() ## 1: the vertex is the hanging tail's
 var _same := PackedInt32Array() ## the first vertex at the same place (the file splits them at texture seams)
 var _edges: Array[Vector2i] = []
+var _along := PackedFloat32Array() ## how far along the neck each vertex is (-1: not on it)
 var S := 1.0                    ## metres to one of the file's units
 var P: PackedVector3Array       ## model space: metres, feet on y=0, head toward +z, centred on x
 var N: PackedVector3Array
@@ -90,14 +95,16 @@ func _init() -> void:
 	if path == "neck":
 		_neck_saved(species)
 		return
+	if path == "spine":
+		_spine_saved(species)
+		return
 	if path == "groom":
 		_groom_saved(species)
 		return
 	if path == "soften":
 		_soften_saved(species)
 		return
-	var graze := args.size() > 2 and args[2] == "graze"
-	var withers := float(args[2]) if args.size() > 2 and not graze else 0.92
+	var withers := float(args[2]) if args.size() > 2 else 0.92
 	var doc := GLTFDocument.new()
 	var st := GLTFState.new()
 	if doc.append_from_buffer(_plain_glb(FileAccess.get_file_as_bytes(path)), "", st) != OK:
@@ -108,15 +115,12 @@ func _init() -> void:
 	var arr := mesh.get_surface_arrays(0)
 	P = arr[Mesh.ARRAY_VERTEX]
 	N = arr[Mesh.ARRAY_NORMAL]
-	if JOINTS.has(species) and not graze:
+	if JOINTS.has(species):
 		_place(withers, JOINTS[species])
 		if (JOINTS[species] as Dictionary).has("trim"):
 			_trim(arr, JOINTS[species].trim)
 	else:
 		_normalise(withers)
-	if graze:
-		_graze(arr, st, species)
-		return
 	var rig := _marked(species, JOINTS[species]) if JOINTS.has(species) else _measure(species)
 	# The body bone's rest origin is the model's origin across and along.
 	for i in P.size():
@@ -195,10 +199,53 @@ func _neck_saved(name: String) -> void:
 	_finish(name, P.size(), ResourceSaver.save(m, file, ResourceSaver.FLAG_COMPRESS))
 
 
+## Gives a fitted model's neck a spine of its own: joints down the middle of it, and
+## its skin shared among them.
+func _spine_saved(name: String) -> void:
+	var file := OUT + name + ".res"
+	var old := load(file) as ArrayMesh
+	var arr := old.surface_get_arrays(0)
+	P = arr[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	_share_neck(arr, bones, weights, SPINES[name], true)
+	var rig: Dictionary = old.get_meta("rig")
+	rig.erase("spine")
+	rig.erase("skull_at")
+	var rest := WildAnimal.rest_bones(name, rig)
+	var line: Array[Vector3] = []
+	for j in AnimalGen.SPINE + 1:
+		var want := (j + 0.5) / (AnimalGen.SPINE + 1.0)      # where one bone gives way to the next
+		var lo := Vector3(0, INF, INF)
+		var hi := Vector3(0, -INF, -INF)
+		for v in P.size():
+			if absf(_along[v] - want) < 0.03:
+				lo = lo.min(P[v])
+				hi = hi.max(P[v])
+		var mid := (lo + hi) * 0.5
+		line.append(rest[AnimalGen.BODY].affine_inverse() * Vector3(0.0, mid.y, mid.z))
+		log_lines.append("joint %d at %s" % [j, mid])
+	rig["spine"] = line
+	rig["skull_at"] = rest[AnimalGen.HEAD].affine_inverse() * (rest[AnimalGen.BODY] * line[-1])
+	if SPINES[name].size() > 2:
+		rig["graze_low"] = SPINES[name][2]
+	var binds: Array[Transform3D] = []
+	for t in WildAnimal.rest_bones(name, rig):
+		binds.append(t.affine_inverse())
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(0, old.surface_get_material(0))
+	m.set_meta("rig", rig)
+	m.set_meta("binds", binds)
+	for l in log_lines:
+		print(l)
+	_finish(name, P.size(), ResourceSaver.save(m, file, ResourceSaver.FLAG_COMPRESS))
+
+
 ## Shares a turn of the head evenly along the neck: ahead of the skull's line all
 ## is the head's (its ears aside), behind the shoulders' all is the body's, and
 ## between them the skin goes over from one to the next by how far along it is.
-func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Array, lines: Array) -> void:
+func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Array, lines: Array, spine := false) -> void:
 	var skull := PackedVector2Array()
 	var root := PackedVector2Array()
 	for q: Array in lines[0]:
@@ -218,13 +265,19 @@ func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Arra
 		for i in l.size() - 1:
 			d = minf(d, q.distance_to(Geometry2D.get_closest_point_to_segment(q, l[i], l[i + 1])))
 		return d
-	const TRUNK := [AnimalGen.BODY, AnimalGen.NECK, AnimalGen.NECK2, AnimalGen.HEAD]
+	var TRUNK := [AnimalGen.BODY, AnimalGen.NECK, AnimalGen.NECK2, AnimalGen.HEAD]
+	if spine:
+		TRUNK = [AnimalGen.BODY]
+		TRUNK.append_array(range(AnimalGen.SPINE0, AnimalGen.SPINE0 + AnimalGen.SPINE))
+		TRUNK.append(AnimalGen.HEAD)
+	_along.resize(P.size())
+	_along.fill(-1.0)
 	for v in P.size():
 		var q := Vector2(P[v].z, P[v].y)
 		if Geometry2D.is_point_in_polygon(q, body):
 			# (whatever the neck had here goes to the body)
 			for k in 4:
-				if bones[v * 4 + k] in TRUNK or bones[v * 4 + k] in [AnimalGen.EAR_L, AnimalGen.EAR_R]:
+				if bones[v * 4 + k] in TRUNK or bones[v * 4 + k] in [AnimalGen.NECK, AnimalGen.NECK2] or bones[v * 4 + k] in [AnimalGen.EAR_L, AnimalGen.EAR_R]:
 					bones[v * 4 + k] = AnimalGen.BODY
 			continue
 		var u := 1.0
@@ -232,6 +285,7 @@ func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Arra
 			var a: float = off.call(q, root)
 			u = a / maxf(a + float(off.call(q, skull)), 1e-6)
 		u = lerpf(u, smoothstep(0.0, 1.0, u), 0.5)
+		_along[v] = u
 		var ear := 0.0
 		var ear_bone := AnimalGen.EAR_L
 		var legs := {}
@@ -241,7 +295,7 @@ func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Arra
 			if b == AnimalGen.EAR_L or b == AnimalGen.EAR_R:
 				ear += w
 				ear_bone = b if w >= ear * 0.5 else ear_bone
-			elif not b in TRUNK and b < AnimalGen.NECK2:
+			elif b >= AnimalGen.LEG0 and b < AnimalGen.NECK2:
 				legs[b] = float(legs.get(b, 0.0)) + w
 		var leg := AnimalGen.LEG0
 		for b: int in legs:
@@ -249,7 +303,7 @@ func _share_neck(arr: Array, bones: PackedInt32Array, weights: PackedFloat32Arra
 				leg = b
 		var lw := float(legs.get(leg, 0.0)) * (1.0 - smoothstep(0.0, 0.4, u))
 		var ew := ear * smoothstep(0.9, 1.0, u)
-		var at := minf(u * 3.0, 2.9999)
+		var at := minf(u, 0.99999) * (TRUNK.size() - 1)
 		var i := int(at)
 		var rest := 1.0 - lw - ew
 		bones[v * 4] = TRUNK[i]
@@ -270,7 +324,7 @@ func _soften_saved(name: String) -> void:
 	var arr := old.surface_get_arrays(0)
 	P = arr[Mesh.ARRAY_VERTEX]
 	_find_edges(arr[Mesh.ARRAY_INDEX])
-	var rig: Dictionary = (load(OUT + name.trim_suffix("_graze") + ".res") as ArrayMesh).get_meta("rig")
+	var rig: Dictionary = (load(OUT + name + ".res") as ArrayMesh).get_meta("rig")
 	_soften(arr, arr[Mesh.ARRAY_BONES], arr[Mesh.ARRAY_WEIGHTS], float(rig.hip))
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -332,6 +386,8 @@ func _groom_saved(name: String) -> void:
 	for v in P.size():
 		if moved.has(_same[v]):
 			N[v] = n[_same[v]].normalized()
+	for s: Array in todo.get("sleek", []):
+		_sleek(s, n)
 	arr[Mesh.ARRAY_VERTEX] = P
 	arr[Mesh.ARRAY_NORMAL] = N
 	for s: Array in todo.patch:
@@ -368,6 +424,24 @@ func _even(give: Dictionary, passes: int) -> void:
 					n[w.x] = int(n.get(w.x, 0)) + 1
 		for v: int in sum:
 			P[v] = P[v].lerp((sum[v] as Vector3) / int(n[v]), 0.5 * float(give[v]))
+
+
+## Lights the skin here as the smooth shape it makes, whatever small folds are left in it.
+func _sleek(s: Array, n: PackedVector3Array) -> void:
+	var near: Array[int] = []
+	for v in P.size():
+		if _same[v] == v and Vector3(absf(P[v].x), P[v].y, P[v].z).distance_to(Vector3(s[0], s[1], s[2])) < float(s[3]) + float(s[4]):
+			near.append(v)
+	for v in P.size():
+		var d := Vector3(absf(P[v].x), P[v].y, P[v].z).distance_to(Vector3(s[0], s[1], s[2])) / float(s[3])
+		if d >= 1.0:
+			continue
+		var sum := Vector3.ZERO
+		for w in near:
+			var far := P[v].distance_squared_to(P[w]) / (float(s[4]) * float(s[4]))
+			if far < 1.0:
+				sum += n[w] * (1.0 - far)
+		N[v] = N[v].lerp(sum.normalized(), 1.0 - smoothstep(0.5, 1.0, d)).normalized()
 
 
 ## Copies the coat from one place on the skin onto another (both sides), fading at its edge.
@@ -454,84 +528,6 @@ func _finish(name: String, n: int, err: int) -> void:
 		print(l)
 	print("saved %s.res (%d verts, err %d)" % [name, n, err])
 	quit(0)
-
-
-## The grazing model: on the standing model's rig, its neck and head pitched as drawn.
-func _graze(arr: Array, st: GLTFState, species: String) -> void:
-	var base_m: ArrayMesh = load(OUT + species + ".res")
-	var rig: Dictionary = base_m.get_meta("rig")
-	var feet := _feet()
-	var mid_z := (feet[0].z + feet[1].z + feet[2].z + feet[3].z) * 0.25
-	for i in P.size():
-		P[i].z -= mid_z
-	# Fit the neck and head chain to what hangs in front of the chest.
-	var body_y := float(rig.hip) + float(rig.r) * AnimalGen.HIP_IN
-	var base: Vector3 = Vector3(0.0, body_y, 0.0) + (rig.neck_at as Vector3)
-	var belly := body_y - float(rig.r)
-	var pts: Array[Vector3] = []
-	for i in range(0, P.size(), 7):
-		var p := P[i]
-		if p.z < base.z - 0.02:
-			continue
-		var leg := false
-		for k in 2:
-			if p.y < belly and Vector2(p.x, p.z).distance_to(Vector2(feet[k].x, feet[k].z - mid_z)) < 0.1:
-				leg = true
-		if not leg:
-			pts.append(p)
-	var nose := Vector3(0, INF, 0)
-	var lo := Vector3(INF, INF, INF)
-	var hi := -lo
-	for p in pts:
-		lo = lo.min(p)
-		hi = hi.max(p)
-		if p.z > feet[0].z - mid_z + 0.1 and p.y < nose.y:
-			nose = p
-	log_lines.append("front of chest: %s..%s, nose %s, base %s, feet %s" % [lo, hi, nose, base, feet])
-	var half := float(rig.neck[0]) * 0.5
-	var hl := float(rig.head[0])
-	var best := INF
-	var fit := Vector2.ZERO
-	for a in range(-30, 33):
-		var np := a * 0.05
-		var bend := WildAnimal.neck_bend(np, float(rig.neck_up))
-		var d1 := Vector3(0.0, sin(bend.x), cos(bend.x))
-		var d2 := Vector3(0.0, sin(bend.y), cos(bend.y))
-		var p1 := base + d1 * half
-		var p2 := p1 + d2 * half
-		for b in range(-34, 10):
-			var hp := b * 0.05
-			var p3 := p2 + Vector3(0.0, sin(hp), cos(hp)) * hl
-			var s := 0.0
-			for p in pts:
-				var d := minf(minf(Geometry3D.get_closest_point_to_segment(p, base, p1).distance_to(p),
-					Geometry3D.get_closest_point_to_segment(p, p1, p2).distance_to(p)),
-					Geometry3D.get_closest_point_to_segment(p, p2, p3).distance_to(p))
-				s += d * d
-			if s < best:
-				best = s
-				fit = Vector2(np, hp)
-	log_lines.append("grazing: neck %.2f head %.2f (fit %.4f over %d points)" % [fit.x, fit.y, sqrt(best / pts.size()), pts.size()])
-	arr[Mesh.ARRAY_VERTEX] = P
-	var rest := WildAnimal.rest_bones(species, rig, fit.x, fit.y - 0.35 * fit.x)
-	var binds: Array[Transform3D] = []
-	for t in rest:
-		binds.append(t.affine_inverse())
-	_weights(arr, rig, rest)
-	arr[Mesh.ARRAY_COLOR] = _white(P.size())
-	var keep := []
-	keep.resize(Mesh.ARRAY_MAX)
-	for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR,
-			Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS, Mesh.ARRAY_INDEX]:
-		keep[k] = arr[k]
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, keep)
-	m.set_meta("binds", binds)
-	m.set_meta("graze_neck", fit.x)
-	m.set_meta("graze_head", fit.y)
-	var err := ResourceSaver.save(m, OUT + species + "_graze.res", ResourceSaver.FLAG_COMPRESS)
-	_textures(st, species + "_graze")
-	_finish(species + "_graze", P.size(), err)
 
 
 func _white(n: int) -> PackedColorArray:

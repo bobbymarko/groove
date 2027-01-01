@@ -197,7 +197,7 @@ func test_movements_run_into_each_other() -> void:
 ## No holes in the skin: every edge has skin on both sides (the rabbit's cheeks
 ## and neck were cut open when its whiskers were trimmed).
 func test_no_animal_has_a_hole_in_it() -> void:
-	for sp in ["fox", "deer", "deer_graze", "rabbit", "raccoon"]:
+	for sp in ["fox", "deer", "rabbit", "raccoon"]:
 		var arr := (load(AnimalGen.MODELS + sp + ".res") as ArrayMesh).surface_get_arrays(0)
 		var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
@@ -311,7 +311,7 @@ func test_legs_keep_their_length_stopping_and_pouncing() -> void:
 func test_a_sniffing_nose_reaches_the_ground() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var ground := Flat.new(Trail.new())
-	for what in [["fox", "sniff"], ["raccoon", "forage"], ["rabbit", "graze"]]:
+	for what in [["fox", "sniff"], ["raccoon", "forage"], ["rabbit", "graze"], ["deer", "graze"]]:
 		var a := WildAnimal.new()
 		root.add_child(a)
 		a.set_process(false)
