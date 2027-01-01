@@ -1,6 +1,6 @@
 extends Node
 ## Autoload "Updates". Knows the running version, asks GitHub for the latest
-## release (at most once a day), and can download it, verify it and put it in
+## release (at most once an hour), and can download it, verify it and put it in
 ## place (R36): on macOS by swapping the app bundle and relaunching, on Windows
 ## by running the release's installer quietly once Groove has quit (it waits
 ## for Groove.exe to be free, replaces it and starts the new one; see
@@ -19,7 +19,7 @@ const API_URL := "https://api.github.com/repos/%s/releases/latest"
 const BETA_API_URL := "https://api.github.com/repos/%s/releases?per_page=20"
 const CACHE_PATH := "user://updates.cfg"
 const UPDATES_DIR := "user://updates"
-const CHECK_EVERY := 24 * 3600
+const CHECK_EVERY := 3600
 const PREVIOUS_BUNDLE := "Groove.previous.app"
 const CHECK_TRIES := 3
 const DOWNLOAD_TRIES := 4
@@ -142,11 +142,17 @@ func update_available() -> bool:
 	return not latest.is_empty() and compare_versions(str(latest.version), current_version) > 0
 
 
+## Whether the last answer will do for now. One that offers an update never does:
+## a newer one may be out, and the rider would install the one before it first.
+func fresh_enough(now: float) -> bool:
+	return not latest.is_empty() and not update_available() and now - last_check < CHECK_EVERY
+
+
 ## Ask GitHub, unless a fresh answer is cached. `force` skips the cache.
 func check(force := false) -> void:
-	if _http == null or _checking:
+	if _http == null or _checking or _installing:
 		return
-	if not force and latest.size() > 0 and Time.get_unix_time_from_system() - last_check < CHECK_EVERY:
+	if not force and fresh_enough(Time.get_unix_time_from_system()):
 		checked.emit(update_available(), _status_text())
 		return
 	_checking = true

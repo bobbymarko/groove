@@ -483,3 +483,30 @@ func test_a_silent_server_is_noticed() -> void:
 	s.stop()
 	for n in [a, s]:
 		n.free()
+
+
+## Bob, 2027-01-01: one broken connection as Groove opened left the rider solo
+## until a restart. What breaks at once is tried again.
+func test_a_broken_first_connection_is_tried_again() -> void:
+	var s := GroupServer.new()
+	assert_true(s.listen(0, "127.0.0.1") == OK)
+	var port: int = s.port()
+	s.stop()                         # nobody there: each try breaks at once
+	var hand: Node = Client.new()    # Join pressed
+	var back: Node = Client.new()    # joined again as Groove opens
+	hand.join("ws://127.0.0.1:%d" % port, "Sam")
+	back.join("ws://127.0.0.1:%d" % port, "Kim", "", "", true)
+	for i in 120:
+		hand.step(0.1)
+		back.step(0.1)
+		OS.delay_msec(2)
+	assert_true(hand.state == Client.State.OFF and hand.problem != "", "by hand: says so after a few tries")
+	assert_eq(hand._tries, Client.JOIN_TRIES)
+	assert_true(back.state == Client.State.CONNECTING and back.problem == "", "at the start: goes on trying")
+	assert_true(s.listen(port, "127.0.0.1") == OK)
+	assert_true(_until([s, back], func() -> bool: return back.joined()), "and is in once the server answers")
+	back.leave()
+	assert_true(back.state == Client.State.OFF, "until the rider leaves")
+	s.stop()
+	for n in [hand, back, s]:
+		n.free()

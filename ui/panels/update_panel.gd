@@ -6,6 +6,7 @@ extends VBoxContainer
 var _status: Label
 var _bar: ProgressBar
 var _install: Button
+var _shown := ""                 ## the version this sheet offers
 
 
 func _ready() -> void:
@@ -13,10 +14,19 @@ func _ready() -> void:
 	_build_ui()
 	Updates.progress.connect(_on_progress)
 	Updates.failed.connect(_on_failed)
+	Updates.checked.connect(func(_available: bool, _msg: String) -> void:
+		if str(Updates.latest.get("version", "")) != _shown:
+			for c in get_children():
+				remove_child(c)
+				c.queue_free()
+			_build_ui())
 
 
 func _build_ui() -> void:
 	var l: Dictionary = Updates.latest
+	_shown = str(l.get("version", ""))
+	_status = null
+	_install = null
 	if not Updates.update_available():
 		var up := HudStyle.label(self, "You have the latest Groove, %s." % Updates.current_version, 18, 700)
 		up.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

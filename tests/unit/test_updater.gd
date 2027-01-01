@@ -18,6 +18,20 @@ func test_a_beta_comes_between_two_releases() -> void:
 			assert_eq(Updater.compare_versions("v" + order[i], order[j]), signi(i - j), "%s, %s" % [order[i], order[j]])
 
 
+## Bob, 2027-01-01: yesterday's answer offered beta 2 with beta 3 already out.
+func test_an_offered_update_is_asked_about_again() -> void:
+	var u: Node = Updater.new()
+	u.current_version = "0.0.21-beta.1"
+	u.last_check = 1000
+	assert_true(not u.fresh_enough(1001.0), "nothing known yet")
+	u.latest = {"version": "0.0.21-beta.2"}
+	assert_true(not u.fresh_enough(1001.0), "a newer one may be out")
+	u.latest = {"version": "0.0.21-beta.1"}
+	assert_true(u.fresh_enough(1001.0), "up to date a moment ago")
+	assert_true(not u.fresh_enough(1000.0 + 2 * 3600), "but not for a whole day")
+	u.free()
+
+
 func test_beta_channel_takes_the_newest_of_all() -> void:
 	var rel := func(tag: String, mac := true, draft := false) -> Dictionary:
 		return {"tag_name": tag, "draft": draft, "prerelease": tag.contains("-"),
