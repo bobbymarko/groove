@@ -34,7 +34,7 @@ const JOINTS := {
 		"back": 0.41, "belly": 0.214, "chest": 0.3, "rump": -0.226,
 		"neck": [[0.241, 0.346], [0.357, 0.462]], "nose": [0.495, 0.382], "neck_r": 0.066, "head_r": 0.052,
 		"tail": [[-0.214, 0.361], [-0.474, 0.015]], "tail_r": 0.042, "tail_x": 0.043, "sway": 0.09,
-		"tail_cut": 0.22,
+		"tail_cut": 0.22, "trim": [0.367, 0.6, 0.3, 0.475, 0.009, 0.018, 0.015, 0.024, 0.42],
 		"ear": [[0.058, 0.485, 0.366], [0.09, 0.553, 0.395]], "ear_r": 0.018, "leg_r": 0.022},
 	# "skull" is the line from nape to throat: what is ahead of it turns with the head.
 	# Drawn mid-stride: `fore2` and `hind2` are the feet of the other side (which
@@ -55,6 +55,7 @@ const JOINTS := {
 		"neck": [[0.213, 0.345], [0.326, 0.432]], "nose": [0.5, 0.345], "neck_r": 0.1, "head_r": 0.085,
 		"tail": [[-0.309, 0.371], [-0.5, 0.093]], "tail_r": 0.06, "tail_x": 0.04, "sway": 0.12, "tail_cut": 0.2,
 		"ear": [[0.1, 0.458, 0.37], [0.12, 0.51, 0.377]], "ear_r": 0.025, "leg_r": 0.032,
+		"trim": [0.343, 0.6, 0.27, 0.46, 0.02, 0.05, -0.008, 0.034, 0.4],
 		"skull": [[0.25, 0.5], [0.31, 0.31]], "soft": [0.3, 0.55], "graze_low": -0.15},
 }
 
@@ -548,7 +549,7 @@ func _trim(arr: Array, box: Array) -> void:
 	for a in within:
 		for b in within:
 			var to := P[b] - P[a]
-			if to.length_squared() < pow(0.007 * S, 2.0) and N[a].dot(N[b]) < -0.5 and to.dot(N[a]) < -0.0002 * S:
+			if to.length_squared() < pow((float(box[4]) if box.size() > 4 else 0.007) * S, 2.0) and N[a].dot(N[b]) < -0.5 and to.dot(N[a]) < -0.0002 * S:
 				thin[_same[a]] = true
 				break
 	var kept := PackedInt32Array()
@@ -557,7 +558,56 @@ func _trim(arr: Array, box: Array) -> void:
 			kept.append_array(index.slice(t, t + 3))
 	kept = _largest(kept)
 	log_lines.append("trimmed %d triangles" % ((index.size() - kept.size()) / 3))
+	var was := P.size()
 	arr[Mesh.ARRAY_INDEX] = _close(arr, kept)
+	if box.size() > 5:
+		_settle(arr[Mesh.ARRAY_INDEX], P.slice(was), float(box[5]) * S, box.slice(6))
+
+
+## Lets the stubs round the closed places down into the skin about them. `keep` is
+## the muzzle, which stays as it is: [middle x, half its width, top].
+func _settle(index: PackedInt32Array, round: PackedVector3Array, reach: float, keep: Array) -> void:
+	_find_edges(index)
+	var near := {}
+	var by := {}
+	for v in P.size():
+		if not by.has(_same[v]):
+			by[_same[v]] = {}
+			var d := INF
+			for q in round:
+				d = minf(d, q.distance_to(P[v]))
+			if d < reach:
+				var give := 1.0 - smoothstep(0.5, 1.0, d / reach)
+				if P[v].y < float(keep[2]) * S:
+					give *= smoothstep(float(keep[1]), float(keep[1]) + 0.008, absf(P[v].x / S - float(keep[0])))
+				if give > 0.0:
+					near[_same[v]] = give
+	for t in range(0, index.size(), 3):
+		for k in 3:
+			var a := _same[index[t + k]]
+			var b := _same[index[t + (k + 1) % 3]]
+			by[a][b] = true
+			by[b][a] = true
+	for pass_ in 60:
+		var to := {}
+		for v: int in near:
+			var mid := Vector3.ZERO
+			for o: int in by[v]:
+				mid += P[o]
+			if not (by[v] as Dictionary).is_empty():
+				to[v] = P[v].lerp(mid / (by[v] as Dictionary).size(), 0.5 * float(near[v]))
+		for v: int in to:
+			P[v] = to[v]
+	var n := {}
+	for v in P.size():
+		P[v] = P[_same[v]]
+	for t in range(0, index.size(), 3):
+		var f := (P[index[t + 2]] - P[index[t]]).cross(P[index[t + 1]] - P[index[t]])
+		for k in 3:
+			n[_same[index[t + k]]] = (n.get(_same[index[t + k]], Vector3.ZERO) as Vector3) + f
+	for v in P.size():
+		if near.has(_same[v]):
+			N[v] = (n.get(_same[v], N[v]) as Vector3).normalized()
 
 
 ## The triangles of the largest connected piece.

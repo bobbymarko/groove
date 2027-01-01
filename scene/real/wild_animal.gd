@@ -310,6 +310,8 @@ func _idle(delta: float) -> void:
 		"pounce":
 			_want_speed = 0.0
 			# Crouch, spring in an arc onto the mouse, nose in the grass.
+			if _timer < 1.7 and _timer > 1.3 and (speed > 0.05 or not _settled()):
+				_timer = 1.7                      # (not before its feet are under it)
 			var t := 2.2 - _timer
 			_crouch = 0.09 * smoothstep(0.0, 0.6, t) * (1.0 - smoothstep(0.9, 1.0, t))
 			_leap = clampf((t - 0.9) / 0.45, 0.0, 1.0) if t < 1.6 else 0.0
@@ -451,11 +453,13 @@ func _step_feet(delta: float) -> void:
 	for i in AnimalGen.LEGS:
 		was.append(_feet[i] + _drift[i])
 		air.append(_sw_t[i] >= 0.0)
-	var go := 1.0 if speed > 0.05 or _leap > 0.0 else 0.0
-	_go = go if _go < 0.0 else move_toward(_go, go, delta * 5.0)
+	# (pulled up, it is still moving until its feet are all back under it)
+	var go := 1.0 if speed > 0.05 or _leap > 0.0 or not _settled() else 0.0
+	_go = go if _go < 0.0 else move_toward(_go, go, delta * (15.0 if go > _go else 5.0))
 	var stride := float(g.stride) * _leg * _k * float(_mv.get("reach", 1.0))
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
 	if speed > 0.05:
+		_rest_yaw = NAN                  # (once it stops, its feet are to be looked at)
 		var prev := _phase
 		_phase = fposmod(_phase + delta * speed / stride, 1.0)
 		var duty := float(g.duty)
@@ -563,7 +567,18 @@ func _pose() -> void:
 		var curl := _curl[i]
 		var fa := (float((_sh.foot_angles as Array)[i]) if _sh.has("foot_angles") else float(_sh.foot_angle)) - curl
 		var fdir := Vector3(0.0, -cos(fa), sin(fa))
-		var toe: Vector3 = foot_m[i] + Vector3.UP * _leap_arc() * 0.85       # (a pounce takes its feet up too)
+		var toe: Vector3 = foot_m[i]
+		if _leap > 0.0:
+			# A pounce: the hind legs push off and trail, the forelegs tuck, then reach
+			# down and land first.
+			var off := smoothstep(0.0, 0.25, _leap) if i < 2 else smoothstep(0.1, 0.4, _leap)
+			off *= 1.0 - (smoothstep(0.75, 0.95, _leap) if i < 2 else smoothstep(0.82, 1.0, _leap))
+			var l := float(lens[0]) + float(lens[1]) + float(lens[2])
+			var from := Vector3(0.0, -0.62, 0.3) if i < 2 else Vector3(0.0, -0.78, -0.5)
+			var to := Vector3(0.0, -0.84, 0.42) if i < 2 else Vector3(0.0, -0.72, 0.02)
+			toe = toe.lerp(hip + tb.basis * from.lerp(to, smoothstep(0.25, 0.8, _leap)) * l, off)
+			fa -= (0.7 if i < 2 else 0.5) * off
+			fdir = Vector3(0.0, -cos(fa), sin(fa))
 		var keep_len := _go > 0.0 and _sh.has("feet")      # (the built bodies stand flat-footed, past their legs' reach)
 		if keep_len:
 			# On the move a leg reaches with its shoulder (or hip) first, then its foot
@@ -717,6 +732,11 @@ static func rest_bones(sp_id: String, rig: Dictionary, neck := NAN, head := NAN)
 	a._skel.free()
 	a.free()
 	return out
+
+
+## Standing with every foot where it belongs.
+func _settled() -> bool:
+	return not is_nan(_rest_yaw) and maxf(maxf(_sw_t[0], _sw_t[1]), maxf(_sw_t[2], _sw_t[3])) < 0.0
 
 
 func _leap_arc() -> float:

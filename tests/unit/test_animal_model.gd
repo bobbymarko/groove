@@ -267,3 +267,41 @@ func test_a_turned_head_does_not_stretch_the_skin() -> void:
 		assert_true(drawn < skin * 0.01, "%s: %.1f%% of its skin is drawn out" % [sp, 100.0 * drawn / skin])
 		a.free()
 	ground.free()
+
+
+## Pulled up from a run, and pouncing straight after, a leg left behind is not drawn out.
+func test_legs_keep_their_length_stopping_and_pouncing() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var ground := Flat.new(Trail.new())
+	for sp in ["fox", "deer", "rabbit", "raccoon"]:
+		var a := WildAnimal.new()
+		root.add_child(a)
+		a.set_process(false)
+		a.setup(sp, "", "summer", ground, Vector3.ZERO, PI * 0.5, Vector3.RIGHT, 1.0, 3)
+		var mv: Dictionary = WildAnimal.MOVES[sp]
+		var worst := 0.0
+		for stop in [60, 67, 74, 81]:
+			a.state = WildAnimal.State.FLEE
+			a.gait = str(mv.flee_gait)
+			a._want_speed = float(mv.flee)
+			for f in stop + 200:
+				if f == stop:
+					a.state = WildAnimal.State.IDLE
+					a._want_speed = 0.0
+					a._action = "pounce" if sp == "fox" else "look"
+					a._timer = 2.2
+				if f >= stop and sp == "fox" and a.speed < 0.05 and a._timer > 0.0:
+					a._timer -= 1.0 / 60.0
+					if a._timer > 0.0:
+						a._idle(1.0 / 60.0)
+				a._move(1.0 / 60.0)
+				a._animate(1.0 / 60.0, a.position + Vector3(0.0, 0.0, 90.0), 100.0)
+				a._pose()
+				for i in AnimalGen.LEGS:
+					var lens: Array = a._sh.fore if i < 2 else a._sh.hind
+					for j in 2:
+						var b := AnimalGen.LEG0 + i * 3 + j
+						worst = maxf(worst, a._skel.get_bone_pose_position(b).distance_to(a._skel.get_bone_pose_position(b + 1)) / float(lens[j]))
+		assert_true(worst < 1.15, "%s: a leg %.2f times its length" % [sp, worst])
+		a.free()
+	ground.free()
