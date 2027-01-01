@@ -210,13 +210,13 @@ func save_group_password(address: String, value: String) -> void:
 
 ## Join a server and keep it on Home's Together; it is joined again next time
 ## Groove opens, until the rider goes back to Solo.
-func join_group(address: String, password := "") -> void:
+func join_group(address: String, password := "", keep_trying := false) -> void:
 	address = address.strip_edges()
 	group_server = address
 	save_group_password(address, password)
 	save_settings()
 	Group.look = CharacterLook.to_net(character)
-	Group.join(address, rider_name, password, group_secret())
+	Group.join(address, rider_name, password, group_secret(), keep_trying)
 
 
 ## The rider's own name; others in a group ride see the new one at once.

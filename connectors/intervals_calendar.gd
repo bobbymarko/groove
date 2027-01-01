@@ -12,6 +12,8 @@ const CACHE_DIR := "user://intervals"
 const INDEX_PATH := "user://intervals/events.json"
 const DAYS_AHEAD := 14
 const STALE_AFTER_S := 300
+const QUIET_TRIES := 3                 ## failures before the home screen hears of it
+const RETRY_MOST := 60.0               ## s between tries, at the longest
 
 const DAY_NAMES := ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const MONTH_NAMES := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -25,6 +27,8 @@ var last_refresh := 0
 var last_summary := ""                 ## diagnostics: one line per event, no secrets
 
 var _http: HTTPRequest
+var _tries := 0                        ## in a row without an answer
+var _again_in := -1.0                  ## s until the next try; < 0: none due
 
 
 func _ready() -> void:
@@ -34,6 +38,13 @@ func _ready() -> void:
 	_http.request_completed.connect(_on_completed)
 	add_child(_http)
 	_load_cache()
+
+
+func _process(delta: float) -> void:
+	if _again_in >= 0.0:
+		_again_in -= delta
+		if _again_in < 0.0:
+			_ask()
 
 
 static func today() -> String:
@@ -116,6 +127,12 @@ func refresh_if_stale() -> void:
 
 
 func refresh() -> void:
+	_tries = 0
+	_ask()
+
+
+func _ask() -> void:
+	_again_in = -1.0
 	if preview:
 		return
 	var icu := connector
@@ -127,16 +144,21 @@ func refresh() -> void:
 	if busy:
 		return
 	busy = true
-	status = "Fetching your intervals.icu calendar…"
-	updated.emit()
+	if _tries == 0:
+		status = "Fetching your intervals.icu calendar…"
+		updated.emit()
 	var t := today()
 	var url := "%s/athlete/0/events?oldest=%s&newest=%s&category=WORKOUT&ext=zwo" % [
 		IntervalsConnector.BASE_URL, t, date_offset(t, DAYS_AHEAD)]
 	var err := _http.request(url, PackedStringArray([icu.auth_header()]))
 	if err != OK:
-		busy = false
-		status = "Calendar request failed: %s" % error_string(err)
-		updated.emit()
+		_on_completed(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+
+
+## Whether asking again may go better: no answer, or a server in trouble. A
+## refused key will not.
+static func worth_retrying(result: int, code: int) -> bool:
+	return result != HTTPRequest.RESULT_SUCCESS or code >= 500 or code == 429
 
 
 ## Tooling: show these entries without touching the network or the cache.
@@ -149,9 +171,20 @@ func set_preview(rows: Array[Dictionary]) -> void:
 
 func _on_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	busy = false
-	last_refresh = int(Time.get_unix_time_from_system())
 	if preview:
 		return
+	if worth_retrying(result, code):
+		# A single connection can break for no reason as Groove opens: the next one
+		# mostly works, so the rider hears of it only when several have failed.
+		_tries += 1
+		_again_in = minf(pow(2.0, _tries - 1), RETRY_MOST)
+		print("[calendar] no answer (%d, HTTP %d), trying again in %d s" % [result, code, int(_again_in)])
+		if _tries < QUIET_TRIES:
+			return
+	else:
+		_tries = 0
+		last_refresh = int(Time.get_unix_time_from_system())
+	var was := status
 	if result != HTTPRequest.RESULT_SUCCESS:
 		status = "Calendar: network error, showing cached workouts"
 	elif code == 401 or code == 403:
@@ -168,7 +201,8 @@ func _on_completed(result: int, code: int, _headers: PackedStringArray, body: Pa
 			# Not the list asked for (a sign-in page from a hotel's Wi-Fi, say):
 			# storing it would empty the cache of workouts already fetched.
 			status = "Calendar: unexpected answer, showing cached workouts"
-	updated.emit()
+	if _tries <= QUIET_TRIES or status != was:     # (the same bad news again redraws nothing)
+		updated.emit()
 
 
 ## Replace the cache with the fresh list: one .zwo per event plus an index.

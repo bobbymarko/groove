@@ -9,6 +9,8 @@ enum State { OFF, CONNECTING, JOINED, LOST }
 
 const RETRY_SECONDS := 3.0
 const CONNECT_SECONDS := 10.0
+const JOIN_TRIES := 3             ## a first connection that breaks at once is tried again
+const JOIN_PAUSE := 1.0          ## between those
 const LOOK_SECONDS := 1.0        ## between looks sent, while picking one
 const LOOK_WAIT := 2.0           ## for a rider's look, before drawing them without
 const SILENT_SECONDS := 10.0     ## a server says where everyone is five times a second: this long with nothing, the line is dead
@@ -30,6 +32,8 @@ var _name := ""
 var _password := ""
 var _key := ""
 var _was_joined := false
+var _keep_trying := false        ## never give up on a server that does not answer
+var _tries := 0
 var _clock := 0.0                ## since connecting began, or until the next try
 var _send_clock := 0.0
 var _looks := false              ## this server passes looks along
@@ -41,8 +45,12 @@ var _silent := 0.0               ## since the server last said anything
 
 ## secret: this install's own, never sent; the server gets a key made from it
 ## that only it ever sees, to tell a banned rider by.
-func join(server: String, rider_name: String, password := "", secret := "") -> void:
+## keep_trying: for a server the rider was on before, joined again as Groove
+## opens; a line that is not up yet, or breaks, is not a reason to go solo.
+func join(server: String, rider_name: String, password := "", secret := "", keep_trying := false) -> void:
 	leave()
+	_keep_trying = keep_trying
+	_tries = 0
 	wants_password = false
 	refused = false
 	_password = password
@@ -119,7 +127,7 @@ func step(delta: float) -> void:
 	_clock += delta
 	_silent += delta                 # counted before listening: after a long frame, what waited on the line still counts as heard
 	if _ws == null:
-		if _clock >= RETRY_SECONDS:
+		if _clock >= (JOIN_PAUSE if not _was_joined and _tries < JOIN_TRIES else RETRY_SECONDS):
 			_connect()
 		return
 	_ws.poll()
@@ -182,6 +190,7 @@ func _send_look(delta: float) -> void:
 
 func _connect() -> void:
 	_clock = 0.0
+	_tries += 1
 	id = 0
 	state = State.LOST if _was_joined else State.CONNECTING
 	_ws = WebSocketPeer.new()
@@ -192,12 +201,17 @@ func _connect() -> void:
 
 
 func _lost() -> void:
+	# A secure connection now and then breaks as it is made (Godot: "TLS handshake
+	# error"), and the next one works. One that hung for all its time will not.
+	var again := _keep_trying or (_tries < JOIN_TRIES and _clock <= CONNECT_SECONDS)
 	_ws = null
 	_clock = 0.0
 	id = 0
 	riders.clear()
 	if _was_joined:
 		state = State.LOST           # keep trying: the ride goes on
+	elif again:
+		state = State.CONNECTING
 	else:
 		state = State.OFF
 		if problem == "":

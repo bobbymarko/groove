@@ -47,3 +47,28 @@ func test_an_odd_answer_keeps_the_cached_workouts() -> void:
 	assert_eq(c.entries.size(), 1)
 	assert_true(c.status.contains("unexpected"), c.status)
 	c.free()
+
+
+## Bob, 2027-01-01: one broken connection as Groove opened showed cached
+## workouts until a restart.
+func test_a_failed_fetch_is_tried_again() -> void:
+	var c := IntervalsCalendar.new()
+	var heard := [0]
+	c.updated.connect(func() -> void: heard[0] += 1)
+	var none := PackedByteArray()
+	var fail := func() -> void: c._on_completed(HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR, 0, PackedStringArray(), none)
+	fail.call()
+	assert_true(c._again_in > 0.0 and c.status == "" and heard[0] == 0, "one failure: again soon, and not a word")
+	assert_eq(c.last_refresh, 0, "a failure is not a fresh answer")
+	fail.call()
+	fail.call()
+	assert_true(c.status.contains("cached") and heard[0] == 1, "three: says so")
+	for i in 10:
+		fail.call()
+	assert_true(heard[0] == 1 and c._again_in == IntervalsCalendar.RETRY_MOST, "and goes on trying, quietly")
+	c._on_completed(HTTPRequest.RESULT_SUCCESS, 401, PackedStringArray(), none)
+	assert_true(c.status.contains("key"), "a refused key is said at once")
+	c._again_in = -1.0
+	c._on_completed(HTTPRequest.RESULT_SUCCESS, 401, PackedStringArray(), none)
+	assert_true(c._again_in < 0.0, "and not asked about again")
+	c.free()

@@ -50,7 +50,7 @@ func _ready() -> void:
 	if not App.dry_run:           # a self-test asks nobody for a calendar, and rewrites no cache
 		Sync.calendar.refresh_if_stale()
 	if App.group_stay and Group.state == Group.State.OFF and not App.dry_run:
-		join(App.group_server)
+		join(App.group_server, true)
 	servers_changed()
 	show_tab("Today")
 	_come_in()
@@ -199,13 +199,13 @@ func _on_peek(address: String) -> void:
 
 
 ## Join one of the kept servers; without a name yet, ask for it first.
-func join(address: String) -> void:
+func join(address: String, keep_trying := false) -> void:
 	if App.rider_name == "":
 		ask_name(func() -> void:
 			_side.close()
-			join(address))
+			join(address, keep_trying))
 		return
-	App.join_group(address, App.group_password(address))
+	App.join_group(address, App.group_password(address), keep_trying)
 
 
 ## The rider's name, asked once before a first group ride; Settings has it from then on.
@@ -421,6 +421,8 @@ func _build_ui() -> void:
 	_update_dot.position += Vector2(-1, 1)
 	Updates.checked.connect(func(_a: bool, _m: String) -> void: _refresh_update())
 	_refresh_update()
+	if not App.dry_run:
+		Updates.check.call_deferred()    # back from a ride: Groove may have been open for days
 
 	_error = HudStyle.label(_page, "", 14, 500, Color(1, 0.6, 0.6))
 	_error.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -501,6 +503,7 @@ func open_update() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_side.header(v, "Update")
+	Updates.check()                  # a newer one may be out since the last look; the sheet follows
 	var p := UpdatePanel.new()
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(p)
