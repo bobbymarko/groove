@@ -88,7 +88,6 @@ var _togo_label := ""           ## the same with its unit
 var _said_ahead := 1 << 30      ## a free ride's grade ahead, whole per cent
 var _ahead_text := ""
 var _ahead_parts: Array[String] = []
-var _speed_parts: Array[String] = []  ## a free ride's "32 km/h" for the Groove HUD
 var _elev_gain := 0.0
 var _last_h := NAN
 var _controls: HBoxContainer
@@ -218,8 +217,7 @@ func _process(delta: float) -> void:
 		Group.report(_scene.distance, _scene.physics.speed if _scene.riding else 0.0, 0.0 if _scene.paused else float(_cadence), _scene.riding)
 	if _scene.paused and _scene.physics.speed != _shown_speed:   # no ticks now, but the bike is still rolling to a stop
 		_show_trip()
-		if _free and _groove:
-			_groove.remain_parts = [_speed_l.text, App.speed_unit().to_lower()]
+		if _groove:
 			_groove.refresh()
 	if _map:
 		_map.set_at(clampf(_scene.distance - _scene.route_start, 0.0, App.route.length))
@@ -384,6 +382,7 @@ func _on_tick(snap: Dictionary) -> void:
 	if elapsed != _said_elapsed:
 		_said_elapsed = elapsed
 		_clock.text = _fmt(elapsed)
+		_left_parts = []             # said again below, with the new time
 	var seg_left := int(ceil(snap.segment_remaining))
 	if seg_left != _said_seg_left:
 		_said_seg_left = seg_left
@@ -392,7 +391,11 @@ func _on_tick(snap: Dictionary) -> void:
 	if left != _said_left:
 		_said_left = left
 		_left_text = _fmt(left)
-		_left_parts = [_left_text, "left"]
+		_left_parts = []
+	if _left_parts.is_empty():
+		_left_parts = [_clock.text, "ridden"]
+		if not _free:                # (a free ride says the distance to go instead)
+			_left_parts.append_array([_left_text, "left"])
 	if not _free:                    # (a free ride says the distance to go in these two: _free_ride_tick)
 		_countdown.text = _seg_left_text
 		_finish_l.text = _left_text
@@ -403,9 +406,9 @@ func _on_tick(snap: Dictionary) -> void:
 	_seg_bar.value = (snap.segment_elapsed / maxf(seg.duration, 1.0)) if seg else 0.0
 	_graph.set_progress(snap.elapsed, snap.bias)
 	if _groove:
-		if not _free:                # (a free ride's own two go in below: writing these first redrew the HUD every frame)
+		_groove.remain_parts = _left_parts
+		if not _free:                # (a free ride's own go in below: writing these first redrew the HUD every frame)
 			_groove.countdown = _seg_left_text if snap.segment_index >= 0 else ""
-			_groove.remain_parts = _left_parts
 		_groove.bias = snap.bias
 		_groove.refresh()
 	if _free:
@@ -440,6 +443,9 @@ func _on_tick(snap: Dictionary) -> void:
 func _show_trip() -> void:
 	_shown_speed = _scene.physics.speed
 	_speed_l.text = App.speed_text(_shown_speed)
+	if _groove:
+		_groove.speed = _speed_l.text
+		_groove.speed_unit = App.speed_unit().to_lower()
 	if _start_distance < 0.0:
 		_start_distance = _scene.distance
 	_dist_l.text = App.distance_text(_scene.distance - _start_distance)
@@ -610,7 +616,7 @@ func _skip() -> void:
 	_scene.distance = to
 
 
-## The route map, top right under cadence and heart rate (R51).
+## The route map, top right under cadence, heart rate and speed (R51).
 func _setup_map() -> void:
 	_map = RouteMap.new()
 	_map.name = "RouteMap"
@@ -618,7 +624,7 @@ func _setup_map() -> void:
 	_map.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_map.offset_right = -(GrooveHud.MARGIN - RouteMap.PAD)
 	_map.offset_left = _map.offset_right - MAP_SIZE
-	_map.offset_top = (190.0 if _groove else 36.0) - RouteMap.PAD
+	_map.offset_top = (250.0 if _groove else 36.0) - RouteMap.PAD
 	_map.offset_bottom = _map.offset_top + MAP_SIZE
 	add_child(_map)
 	move_child(_map, _hud_root.get_index() + 1)
@@ -676,14 +682,10 @@ func _free_ride_tick(snap: Dictionary) -> void:
 		_ahead_text = "%s%d%% ahead" % ["−" if ahead_pc < 0 else "", absi(ahead_pc)]
 		_ahead_parts = [_ahead_text]
 	_block_dur_l.text = _ahead_text
-	if _groove:   # free ride: distance to go, the grade ahead, your speed
+	if _groove:   # free ride: distance to go, the grade ahead
 		_groove.next_parts = _ahead_parts
 		_groove.countdown = _togo_text
 		_groove.countdown_unit = App.distance_unit().to_lower()
-		var speed := App.speed_text(_scene.physics.speed)
-		if _speed_parts.is_empty() or _speed_parts[0] != speed:
-			_speed_parts = [speed, App.speed_unit().to_lower()]
-		_groove.remain_parts = _speed_parts
 		_groove.refresh()
 	_grade_clock += get_process_delta_time()
 	if _trainer and _trainer.is_device_connected():

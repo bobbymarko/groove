@@ -36,6 +36,15 @@ var _bar_at := BAR           ## handlebar of the bike in use (where the hands go
 var _grip_x := 0.27          ## how far out from the middle the hands hold it
 var _wheel_r := WHEEL_R      ## wheel radius of the bike in use (how fast the wheels turn)
 
+var steer := 0.0              ## radians the handlebars are to be turned, positive toward +X as `lean` is
+var _steer: Node3D           ## what turns with them: fork, bars and front wheel, about the head tube
+var _steer_at := Vector3.ZERO   ## a point on that axis, where the node stands
+var _steer_axis := Vector3.UP
+var _steered := 0.0          ## where they are now
+const STEER_MOST := 0.6
+var _rear_at := Vector3.INF     ## where the back wheel stands (ride_along), on the flat
+const WHEELBASE := 1.15      ## m, near enough for every bike
+
 var front_still := false      ## on a trainer (BikeTrainer) only the back wheel turns
 
 var _front_wheel: MeshInstance3D
@@ -197,6 +206,8 @@ func _build_fat_bike(drop: float) -> void:
 		_box(seat, Vector3(0.14, 0.05, 0.26), Palette.HELMET)
 	var head := Vector3(0.0, 0.9, 0.46)            # top of the head tube
 	var neck := Vector3(0.0, 0.78, 0.5)            # and its foot, over the front tyre
+	_make_steer(neck, head, self)
+	_steers(_front_wheel)
 	var collar := BB.lerp(seat, 0.72)              # where the seat post goes in
 	_tube(BB, collar, 0.022, Palette.BIKE)                       # seat tube
 	_tube(collar, seat + Vector3(0.0, 0.02, 0.0), 0.014, Palette.HELMET)   # seat post
@@ -210,13 +221,13 @@ func _build_fat_bike(drop: float) -> void:
 		_tube(BB.lerp(rear, 0.35) + out, rear + out, 0.013, Palette.BIKE)
 		_tube(collar, collar.lerp(rear, 0.25) + out, 0.012, Palette.BIKE)                             # seatstay
 		_tube(collar.lerp(rear, 0.25) + out, rear + out, 0.012, Palette.BIKE)
-		_tube(neck, neck + out, 0.02, Palette.BIKE)                                                   # fork
-		_tube(neck + out, front + out, 0.017, Palette.BIKE)
-		_tube(BAR + Vector3(side * 0.2, 0.0, 0.0), BAR + Vector3(side * 0.335, 0.0, 0.0), 0.0155, SPOKE)    # grip
+		_steers(_tube(neck, neck + out, 0.02, Palette.BIKE))                                                   # fork
+		_steers(_tube(neck + out, front + out, 0.017, Palette.BIKE))
+		_steers(_tube(BAR + Vector3(side * 0.2, 0.0, 0.0), BAR + Vector3(side * 0.335, 0.0, 0.0), 0.0155, SPOKE))    # grip
 	_tube(rear - Vector3(0.1, 0.0, 0.0), rear + Vector3(0.1, 0.0, 0.0), 0.012, Palette.HELMET)
-	_tube(front - Vector3(0.1, 0.0, 0.0), front + Vector3(0.1, 0.0, 0.0), 0.012, Palette.HELMET)
-	_tube(head + (head - neck) * 0.15, BAR, 0.017, Palette.HELMET)                                     # stem
-	_tube(BAR - Vector3(0.21, 0.0, 0.0), BAR + Vector3(0.21, 0.0, 0.0), 0.012, Palette.HELMET)          # handlebar
+	_steers(_tube(front - Vector3(0.1, 0.0, 0.0), front + Vector3(0.1, 0.0, 0.0), 0.012, Palette.HELMET))
+	_steers(_tube(head + (head - neck) * 0.15, BAR, 0.017, Palette.HELMET))                                     # stem
+	_steers(_tube(BAR - Vector3(0.21, 0.0, 0.0), BAR + Vector3(0.21, 0.0, 0.0), 0.012, Palette.HELMET))          # handlebar
 
 
 ## A round tube from a to b.
@@ -254,9 +265,20 @@ func _build_city_bike(drop: float) -> bool:
 		return false
 	root.name = "CityBike"
 	var frame := root.find_child("Frame", true, false) as MeshInstance3D
-	if frame and drop > 0.0:
-		frame.mesh = _lower_saddle(frame.mesh, drop)
+	var bars := MeshInstance3D.new()
+	bars.name = "Bars"
+	if frame:
+		if _city_split.is_empty():
+			_city_split = _split(frame.mesh, func(m: Material, v: Vector3) -> bool:
+				return v.z > 0.365 and not m.resource_name.ends_with("lambert7SG1"))    # (that one is the frame's own paint, head tube and all)
+		frame.mesh = _city_split[0]
+		bars.mesh = _city_split[1]
+		if drop > 0.0:
+			frame.mesh = _lower_saddle(frame.mesh, drop)
 	add_child(root)
+	_make_steer(Vector3(0.0, 0.74, 0.48), Vector3(0.0, 0.92, 0.42), root)
+	_steers(bars)
+	_steers(front)
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(i, _city_paint(mi.mesh.surface_get_material(i)))
@@ -282,6 +304,58 @@ func _build_city_bike(drop: float) -> bool:
 	return true
 
 
+## The node that turns with the handlebars, about the head tube from `foot` up to `top`.
+func _make_steer(foot: Vector3, top: Vector3, parent: Node3D) -> void:
+	_steer_at = foot
+	_steer_axis = (top - foot).normalized()
+	_steer = Node3D.new()
+	_steer.name = "Steer"
+	_steer.position = foot
+	parent.add_child(_steer)
+
+
+## `part`, placed as if on the bike, turns with the handlebars from now on.
+func _steers(part: Node3D) -> void:
+	if part.get_parent():
+		part.get_parent().remove_child(part)
+	part.position -= _steer_at
+	_steer.add_child(part)
+
+
+## Where a point of the bars is with them turned.
+func _with_bars(p: Vector3) -> Vector3:
+	return _steer.transform * (p - _steer_at) if _steer else p
+
+
+static var _city_split: Array = []    # [the city bike's frame, its fork and bars]: one for all riders
+static var _bmx_split: Array = []
+
+## A mesh in two: the triangles with any corner outside `pick` (material, vertex -> bool), and the rest.
+static func _split(mesh: Mesh, pick: Callable) -> Array:
+	var out := [ArrayMesh.new(), ArrayMesh.new()]
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		var m := mesh.surface_get_material(s)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var in_it := PackedByteArray()
+		in_it.resize(v.size())
+		for i in v.size():
+			in_it[i] = int(pick.call(m, v[i]))
+		var parts := [PackedInt32Array(), PackedInt32Array()]
+		for t in range(0, ix.size(), 3):
+			var to: int = in_it[ix[t]] & in_it[ix[t + 1]] & in_it[ix[t + 2]]
+			for e in 3:
+				parts[to].append(ix[t + e])
+		for k in 2:
+			if parts[k].is_empty():
+				continue
+			arr[Mesh.ARRAY_INDEX] = parts[k]
+			out[k].add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			out[k].surface_set_material(out[k].get_surface_count() - 1, m)
+	return out
+
+
 ## The BMX, painted in the rider's colour. False if its file is missing.
 func _build_bmx(drop: float) -> bool:
 	if not ResourceLoader.exists(BMX):
@@ -302,10 +376,26 @@ func _build_bmx(drop: float) -> bool:
 	for i in frame.mesh.get_surface_count():
 		paints.append(frame.get_surface_override_material(i))
 	frame.mesh = _slim_grips(frame.mesh, (kit.find_child("frame__grip_l", true, false) as Node3D).position)
+	# The bars, stem and number plate turn with the fork (the kit faces +X).
+	if _bmx_split.is_empty():
+		_bmx_split = _split(frame.mesh, func(m: Material, v: Vector3) -> bool:
+			return v.x > 0.4 and m.resource_name in ["chrome", "accent", "grip"])
+	var bars := MeshInstance3D.new()
+	bars.name = "Bars"
+	bars.rotation = frame.rotation
+	var paint_of := {}
 	for i in paints.size():
-		frame.set_surface_override_material(i, paints[i])
-	_bmx_part(kit, "fork", root)
+		paint_of[frame.mesh.surface_get_material(i)] = paints[i]
+	frame.mesh = _bmx_split[0]
+	bars.mesh = _bmx_split[1]
+	for mi: MeshInstance3D in [frame, bars]:
+		for i in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(i, paint_of[mi.mesh.surface_get_material(i)])
+	_make_steer(Vector3(0.0, 0.56, 0.47), Vector3(0.0, 0.86, 0.41), root)
+	_steers(bars)
+	_steers(_bmx_part(kit, "fork", root))
 	_front_wheel = _bmx_wheel(kit, at.axle_front)
+	_steers(_front_wheel)
 	_rear_wheel = _bmx_wheel(kit, at.axle_rear)
 	# The saddle on its post, up the line of the seat tube to where riders sit.
 	var tube: Vector3 = (at.seat - at.bb).normalized()
@@ -482,18 +572,47 @@ func _pose_mixamo() -> void:
 		pedal_px = pedal_px.lerp(KICK_POS, sin(PI * _kick))   # out and back
 	# Palms rest on top of and slightly behind the bar so the fingers curl over the front.
 	var grip_off := Vector3(0.0, 0.045, -0.035)
-	var grip_nx := _bar_at + Vector3(-_grip_x, 0.0, 0.0) + grip_off
+	var grip_nx := _with_bars(_bar_at + Vector3(-_grip_x, 0.0, 0.0) + grip_off)
 	if _swing > 0.0:
 		# First half winds up high, second half sweeps down and forward, then back to the bar.
 		var wind := sin(PI * clampf((_swing - 0.5) * 2.0, 0.0, 1.0))
 		var strike := sin(PI * clampf(_swing * 2.0, 0.0, 1.0)) * (1.0 if _swing < 0.5 else 0.0)
 		grip_nx = grip_nx.lerp(SWING_HIGH, wind).lerp(SWING_STRIKE, strike)
-	_mixamo.pose(Vector3(0.0, 1.0, -0.14), lean_amount, pedal_px, pedal_nx, _bar_at + Vector3(_grip_x, 0.0, 0.0) + grip_off, grip_nx)
+	_mixamo.pose(Vector3(0.0, 1.0, -0.14), lean_amount, pedal_px, pedal_nx, _with_bars(_bar_at + Vector3(_grip_x, 0.0, 0.0) + grip_off), grip_nx)
 	if _helmet:
 		var head_idx: int = _mixamo._bones.get("Head", -1)
 		if head_idx >= 0:
 			var head := _mixamo.skeleton.global_transform * _mixamo.skeleton.get_bone_global_pose(head_idx)
 			_helmet.global_transform = Transform3D(head.basis, head.origin + head.basis.y * 0.06)
+
+
+## Stand the bike on the trail, `along` metres in and `lane` to the left. As on a
+## real bike the front wheel follows the trail and draws the back wheel after it,
+## which only ever rolls the way it points: it never slides sideways in a turn.
+func ride_along(trail: Trail, ground: TerrainStreamer, along: float, lane: float, speed: float) -> void:
+	const BACK := 0.55           # the back axle, behind the middle of the bike (near enough for every bike)
+	var heading := trail.heading_at(along)
+	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
+	var here := trail.position_at(along)
+	var front := trail.position_at(along + WHEELBASE - BACK)
+	if Vector2(front.x - here.x, front.z - here.z).length() > 1.5:    # past the end of a loop, which jumps to its start
+		front = here + flat * (WHEELBASE - BACK)
+	front += Vector3(flat.z, 0.0, -flat.x) * lane
+	front.y = 0.0
+	var axis := front - _rear_at
+	if absf(axis.length() - WHEELBASE) > 1.0 or axis.normalized().dot(flat) < -0.7:    # just set down here, moved, or turned round
+		axis = flat
+	axis = axis.normalized()
+	_rear_at = front - axis * WHEELBASE
+	var pos := _rear_at + axis * BACK
+	pos.y = ground.surface(pos.x, pos.z)
+	position = pos
+	rotation.y = atan2(axis.x, axis.z)
+	rotation.x = -asin(clampf(heading.y, -0.5, 0.5))
+	# The bars point the front wheel along the trail where it is.
+	steer = atan2(flat.dot(Vector3(axis.z, 0.0, -axis.x)), flat.dot(axis))
+	# Lean into curves: proportional to curvature and speed squared.
+	lean = clampf(atan(trail.curvature_at(along) * speed * speed / 9.81) * 0.8, -0.35, 0.35)
 
 
 ## Advance the animation: cadence in rpm, forward speed in m/s.
@@ -508,6 +627,9 @@ func animate(cadence_rpm: float, speed_mps: float, delta: float) -> void:
 	var standing := cadence_rpm < 5.0 and speed_mps < 0.3
 	_stopped = move_toward(_stopped, 1.0 if standing else 0.0, delta * 2.5)
 	_roll_wheels(speed_mps * delta)
+	if _steer and absf(steer - _steered) > 0.0005:
+		_steered = lerpf(_steered, clampf(steer, -STEER_MOST, STEER_MOST), clampf(delta * 8.0, 0.0, 1.0))
+		_steer.basis = Basis(_steer_axis, _steered)
 	if _mixamo or _thigh_l == null:      # (no block legs: a rigged rider, or a bare one with nobody on it yet)
 		_update_cranks()
 		_pose_mixamo()

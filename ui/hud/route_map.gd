@@ -3,14 +3,14 @@ extends Control
 ## The land round the rider from above, north up, in the ride's top-right
 ## corner (R51): the road still to come faint, the road ridden bright, and a
 ## dot where the rider is, with the map moving under it. On a made course
-## (R50) its lakes, rivers and summits show too. A soft dark disc behind it
-## keeps it readable over the scenery, and everything fades out at its edge.
+## (R50) its lakes, rivers and summits show too. Dark edges on
+## its lines keep it readable over any scenery, and everything fades out at its edge.
 ## With `whole` set it shows the whole route instead (the scene picker's
 ## preview), with rings at its start and finish.
 
-const FAR := Color(1, 1, 1, 0.42)
+const FAR := Color(0.78, 0.8, 0.84, 0.9)
 const DONE := HudStyle.TEXT
-const EDGE := Color(HudStyle.SCRIM, 0.6)
+const EDGE := Color(HudStyle.SCRIM, 0.75)
 const WATER := Color(0.42, 0.68, 0.92, 0.55)
 const ROAD_W := 2.5
 const SPAN := 1800.0             ## metres from the centre to the edge of the map
@@ -26,8 +26,6 @@ var _d := PackedFloat64Array()   ## distance along the route at each of those po
 var _lakes: Array[PackedVector2Array] = []
 var _rivers: Array[PackedVector2Array] = []
 var _peaks := PackedVector2Array()
-var _disc: GradientTexture2D
-var _whole_disc: GradientTexture2D
 var _lo := Vector2.ZERO          ## the road and lakes' bounds, for the whole route
 var _hi := Vector2.ZERO
 var _half_px := 0.0              ## metres of road that half a pixel of the map drawn last stands for
@@ -35,22 +33,6 @@ var _half_px := 0.0              ## metres of road that half a pixel of the map 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
-	g.colors = PackedColorArray([Color(HudStyle.SCRIM, 0.5), Color(HudStyle.SCRIM, 0.38), Color(HudStyle.SCRIM, 0.0)])
-	_disc = GradientTexture2D.new()
-	_disc.gradient = g
-	_disc.fill = GradientTexture2D.FILL_RADIAL
-	_disc.fill_from = Vector2(0.5, 0.5)
-	_disc.fill_to = Vector2(1.0, 0.5)
-	_disc.width = 128
-	_disc.height = 128
-	# The whole route is a picture of its own: a deeper shade behind it.
-	var gw := Gradient.new()
-	gw.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
-	gw.colors = PackedColorArray([Color(HudStyle.SCRIM, 0.72), Color(HudStyle.SCRIM, 0.6), Color(HudStyle.SCRIM, 0.0)])
-	_whole_disc = _disc.duplicate()
-	_whole_disc.gradient = gw
 	resized.connect(queue_redraw)
 
 
@@ -132,7 +114,6 @@ func _draw() -> void:
 		var kw := minf(room.x / span.x, room.y / span.y)
 		_half_px = 0.5 / kw if kw > 0.0 else 0.0
 		var mid := (_lo + _hi) * 0.5
-		draw_texture_rect(_whole_disc, Rect2(Vector2.ZERO, size), false)
 		to_px = func(p: Vector2) -> Vector2: return c + (p - mid) * kw
 		var box := Rect2(c - span * kw * 0.5, span * kw).grow(PAD * 2.0)
 		fade = func(q: Vector2) -> float:
@@ -141,7 +122,6 @@ func _draw() -> void:
 	else:
 		var k := radius / SPAN
 		_half_px = 0.5 / k if k > 0.0 else 0.0
-		draw_texture_rect(_disc, Rect2(c - Vector2(radius, radius) / 0.9, Vector2(radius, radius) * 2.0 / 0.9), false)
 		to_px = func(p: Vector2) -> Vector2: return c + (p - me) * k
 		fade = func(q: Vector2) -> float: return 1.0 - smoothstep(FADE * radius, radius, q.distance_to(c))
 	for ring in _lakes:

@@ -3,8 +3,8 @@ extends Control
 ## The ride HUD in Groove's own style (Design.md, Ride HUD): no panels, the
 ## numbers that matter over a gradient falling from the top of the screen.
 ## Left, the block (its name, the time left in it, what comes next, the time
-## left in the ride); centre, your power over a gauge against the target;
-## right, cadence and heart rate. The workout graph and the coach's subtitle
+## ridden and the time left); centre, your power over a gauge against the target;
+## right, cadence, heart rate and speed. The workout graph and the coach's subtitle
 ## stay low (RideScreen draws those). Four type styles only: hero, stat,
 ## caption, body. Text is drawn, not laid out by containers, so every line
 ## sits exactly where its cap top or baseline belongs: the top row hangs from
@@ -36,7 +36,7 @@ var block_color := HudStyle.TEXT
 var countdown := ""
 var countdown_unit := ""                  ## a free ride's "km", small and dim beside the distance
 var next_parts: Array[String] = []        ## e.g. ["Next", "2:00", "124 W"]
-var remain_parts: Array[String] = []      ## e.g. ["20:38", "left"]
+var remain_parts: Array[String] = []      ## e.g. ["12:04", "ridden", "20:38", "left"]
 var power := -1                           ## < 0: no reading yet
 var target := 0                           ## W; 0: no target (no gauge)
 var target_rpm := 0
@@ -44,6 +44,8 @@ var bias := 100
 var cadence := -1
 var cadence_color := HudStyle.TEXT
 var heart := -1
+var speed := ""                           ## as shown, with its unit ("km/h")
+var speed_unit := ""
 
 static var _fonts: Dictionary = {}
 var _gradient: GradientTexture2D
@@ -94,7 +96,7 @@ func refresh() -> void:
 ## Everything _draw reads from the ride screen.
 func _fields() -> Array:
 	return [block, block_color, countdown, countdown_unit, next_parts, remain_parts,
-		power, target, target_rpm, bias, cadence, cadence_color, heart]
+		power, target, target_rpm, bias, cadence, cadence_color, heart, speed, speed_unit]
 
 
 static func font(style: Dictionary) -> Font:
@@ -156,7 +158,7 @@ func _draw() -> void:
 		_row(next_parts, MARGIN, y + cap_height(BODY), BODY, [dim])
 		y += cap_height(BODY) + PAIR_GAP
 	if not remain_parts.is_empty():
-		_row(remain_parts, MARGIN, y + cap_height(BODY), BODY, [HudStyle.TEXT, dim])
+		_row(remain_parts, MARGIN, y + cap_height(BODY), BODY, [HudStyle.TEXT, dim, HudStyle.TEXT, dim])
 	# --- centre: your power, the gauge, the target ---
 	var cx := size.x * 0.5
 	var hero_base := TOP + cap_height(HERO)
@@ -184,11 +186,13 @@ func _draw() -> void:
 		var tx := cx - tw * 0.5
 		for i in parts.size():
 			tx += _text(parts[i], tx, under + GAUGE_H + 21.0 + cap_height(CAPTION), CAPTION, dim) + float(CAPTION.size) * 1.3
-	# --- right: cadence and heart rate, the first on the left column's stat line ---
+	# --- right: cadence, heart rate and speed, the first on the left column's stat line ---
 	var right := size.x - MARGIN
 	var base := stat_top + cap_height(STAT)
 	_stat_right(str(cadence) if cadence >= 0 else "", "rpm", right, base, cadence_color)
 	_stat_right(str(heart) if heart > 0 else "", "bpm", right, base + GAP + cap_height(STAT), Color("ff5c7a"))
+	if speed_unit != "":
+		_stat_right(speed, speed_unit, right, base + (GAP + cap_height(STAT)) * 2.0, HudStyle.TEXT)
 
 
 ## The gauge's dot, on its own layer over the gauge.

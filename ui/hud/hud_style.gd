@@ -79,7 +79,6 @@ const RADIUS := 6   # the size of the corner step
 # Glass (Design.md, Glass). Edges are quiet: a pane reads by its frost, not its outline.
 const GLASS_RIM := 0.4                                   ## strength of a pane's rim highlight (glass.gdshader)
 const GLASS_LINE := Color(1, 1, 1, 0.1)                  ## hairlines: input edges, dividers between groups
-const GLASS_PILL_RIM := Color(1, 1, 1, 0.12)             ## a glass button's edge
 const GLASS_ITEM := Color(1, 1, 1, 0.045)                ## an item on a pane (a row, a bubble): a flat fill, never glass
 const GLASS_ITEM_HOVER := Color(1, 1, 1, 0.08)
 const GLASS_ITEM_PICKED := Color(0.0, 0.718, 0.961, 0.16)
@@ -301,15 +300,14 @@ static func style_button(b: Button, kind := "ghost", pad_x := 14, pad_y := 7) ->
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
-## Frosted pill buttons: white glass, a brighter rim, cyan glass for primary.
+## Frosted pill buttons: white glass, cyan glass for primary.
 static func _glass_button(b: Button, kind: String, pad_x: int, pad_y: int) -> void:
 	var base := Color(CYAN, 0.8) if kind == "primary" else Color(1, 1, 1, 0.14)
-	var rim := Color(1, 1, 1, 0.2) if kind == "primary" else GLASS_PILL_RIM
-	b.add_theme_stylebox_override("normal", _pill(base, rim, pad_x, pad_y))
-	b.add_theme_stylebox_override("hover", _pill(Color(base, base.a + 0.1).lightened(0.1), rim, pad_x, pad_y))
-	b.add_theme_stylebox_override("pressed", _pill(Color(base, base.a + 0.18), Color(rim, rim.a + 0.12), pad_x, pad_y))
+	b.add_theme_stylebox_override("normal", _pill(base, pad_x, pad_y))
+	b.add_theme_stylebox_override("hover", _pill(Color(base, base.a + 0.1).lightened(0.1), pad_x, pad_y))
+	b.add_theme_stylebox_override("pressed", _pill(Color(base, minf(base.a + 0.18, 1.0)), pad_x, pad_y))
 	# Disabled: a clear pill with dim ice text, whatever its kind (dark text on faded cyan read poorly).
-	b.add_theme_stylebox_override("disabled", _pill(Color(1, 1, 1, 0.06), GLASS_PILL_RIM, pad_x, pad_y))
+	b.add_theme_stylebox_override("disabled", _pill(Color(1, 1, 1, 0.06), pad_x, pad_y))
 	var text := INK_TEXT if kind == "primary" else TEXT
 	for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(st, text)
@@ -317,14 +315,13 @@ static func _glass_button(b: Button, kind: String, pad_x: int, pad_y: int) -> vo
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
-static func _pill(fill: Color, rim: Color, pad_x: int, pad_y: int) -> StyleBoxFlat:
+## No rim: a see-through hairline round a see-through fill leaves a dotted seam between the two.
+static func _pill(fill: Color, pad_x: int, pad_y: int) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = fill
 	sb.set_corner_radius_all(999)
 	sb.corner_detail = 12
 	sb.anti_aliasing = true
-	sb.set_border_width_all(1)
-	sb.border_color = rim
 	sb.content_margin_left = pad_x
 	sb.content_margin_right = pad_x
 	sb.content_margin_top = pad_y

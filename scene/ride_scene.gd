@@ -732,10 +732,10 @@ func _process(raw_delta: float) -> void:
 	var anim_cadence := 0.0 if paused else cadence
 	if riding and not paused and cadence < 1.0 and power > 15.0:
 		anim_cadence = clampf(60.0 + power * 0.12, 60.0, 95.0)
-	# Legs cannot spin faster than the wheels allow in the lowest gear, so the
-	# rider winds up with the bike instead of pedalling at 90 rpm while barely moving.
-	const LOW_GEAR_METRES_PER_REV := 2.26 * 0.85   # wheel roll-out x smallest ratio
-	anim_cadence = minf(anim_cadence, speed / LOW_GEAR_METRES_PER_REV * 60.0)
+		# A guess winds up with the wheels, in the lowest gear. A measured cadence is
+		# shown as it is, also crawling up a hill (Bob, 2027-01-01).
+		const LOW_GEAR_METRES_PER_REV := 2.26 * 0.85   # wheel roll-out x smallest ratio
+		anim_cadence = minf(anim_cadence, speed / LOW_GEAR_METRES_PER_REV * 60.0)
 	rider.animate(anim_cadence if riding else 0.0, speed if riding else 0.0, raw_delta)
 	_place_rider()
 	if others:
@@ -866,19 +866,8 @@ func _find_mist_floor() -> void:
 
 
 func _place_rider() -> void:
-	var pos := trail.position_at(distance)
-	var heading := trail.heading_at(distance)
-	_heading_here = heading
-	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
-	if others:
-		pos += Vector3(flat.z, 0.0, -flat.x) * others.aside
-	pos.y = terrain.surface(pos.x, pos.z)
-	rider.global_position = pos
-	rider.rotation.y = atan2(flat.x, flat.z)
-	rider.rotation.x = -asin(clampf(heading.y, -0.5, 0.5))
-	# Lean into curves: proportional to curvature and speed squared.
-	var k := trail.curvature_at(distance)
-	rider.lean = clampf(atan(k * physics.speed * physics.speed / 9.81) * 0.8, -0.35, 0.35)
+	_heading_here = trail.heading_at(distance)
+	rider.ride_along(trail, terrain, distance, others.aside if others else 0.0, physics.speed)
 
 
 func _grade_at(z: float) -> float:

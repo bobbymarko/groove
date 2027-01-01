@@ -286,15 +286,7 @@ static func stand_in(id: int) -> Dictionary:
 
 
 func _place(r: Rider, track: RiderTrack, along: float, lane: float) -> void:
-	var trail := _scene.trail
-	var heading := trail.heading_at(along)
-	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
-	var pos := trail.position_at(along) + Vector3(flat.z, 0.0, -flat.x) * lane
-	pos.y = _scene.terrain.surface(pos.x, pos.z)
-	r.global_position = pos
-	r.rotation.y = atan2(flat.x, flat.z)
-	r.rotation.x = -asin(clampf(heading.y, -0.5, 0.5))
-	r.lean = clampf(atan(trail.curvature_at(along) * track.speed * track.speed / 9.81) * 0.8, -0.35, 0.35)
+	r.ride_along(_scene.trail, _scene.terrain, along, lane, track.speed)
 
 
 func _place_tag(s: Dictionary, r: Rider, gap: float) -> void:

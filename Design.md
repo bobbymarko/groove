@@ -107,7 +107,7 @@ Two to choose from in Settings → Look → Ride HUD: **Groove** (ours, the defa
 - Centre: your power, the largest thing on screen, its unit small and dim beside it; under it a gauge against the target (target ± 40 %, a green band at ± 5 %, a white dot that eases to your power) and the target as a caption (watts, the block's cadence, the bias when it is not 100 %).
 - Right: cadence (white, green on target, orange off it) on the same baseline as the block's countdown, heart rate in pink under it.
 - The coach speaks in subtitles: body type with a soft shadow, centred low above the controls, shown whole rather than typed.
-- A free ride shows distance to go, the grade ahead and your speed in the left column, and no gauge.
+- A free ride shows distance to go, the grade ahead and the time ridden in the left column, and no gauge. Speed is on the right, under heart rate, on every ride.
 
 Four type styles, DM Sans, all sentence case:
 | Style | Size | Weight | Used for |
