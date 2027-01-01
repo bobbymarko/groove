@@ -216,18 +216,18 @@ func _build_stage() -> void:
 
 ## You and then the camp, a piece at a time: the sidebar works meanwhile.
 func _arrive(cover: ColorRect) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await _breathe()
+	await _breathe()
 	if _view == "stand" and CharacterLook.person_to_build(look).is_empty():
 		MhCharacter.warm(look)
 		while MhCharacter.is_warming(look):
-			await get_tree().process_frame
+			await _breathe()
 	_show_view(_view)
 	_snap_cam = true
-	await get_tree().process_frame
+	await _breathe()
 	while not _camp.built:
-		await get_tree().process_frame
-	await get_tree().process_frame
+		await _breathe()
+	await _breathe()
 	var up := cover.create_tween()
 	up.tween_property(cover, "modulate:a", 0.0, 0.5).set_delay(0.1)
 	up.tween_callback(cover.queue_free)
@@ -944,3 +944,12 @@ func close() -> void:
 	# The skins tried on here and not kept: let go once the people wearing them are gone.
 	get_tree().create_timer(0.5).timeout.connect(MhCharacter.forget_unused)
 	queue_free()
+
+
+## The next frame with this still on screen (one that is being left waits here to be freed:
+## asked of a node out of the tree, the frame comes at once and a waiting loop never ends).
+func _breathe() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	while not is_inside_tree():
+		await tree.process_frame

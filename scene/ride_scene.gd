@@ -135,7 +135,12 @@ func let_go() -> void:
 ## In a gentle build, a frame for the screen.
 func _breathe() -> void:
 	if gentle:
-		await get_tree().process_frame
+		# (Out of the tree, its screen being left: it waits there to be freed. Asked of the
+		# node, the frame would come at once, and a loop that breathes would never end.)
+		var tree := Engine.get_main_loop() as SceneTree
+		await tree.process_frame
+		while not is_inside_tree():
+			await tree.process_frame
 
 
 func _ready() -> void:

@@ -34,3 +34,21 @@ func test_camera_can_go_all_the_way_round() -> void:
 		var v := van * p
 		assert_true(absf(v.x) > 3.2 or absf(v.z) > 1.3, "clear of the van at %.2f" % round)
 		assert_true(p.distance_to(Campsite.WOODPILE_AT) > 1.0, "clear of the woodpile at %.2f" % round)
+
+
+## Leaving a screen while its world is still being built: the app must not hang on it.
+## (Out of the tree, a wait for the next frame came back at once, for ever: 2027-01-01.)
+func test_a_half_built_world_left_behind_only_waits() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	for world: Node in [RideScene.new(), Campsite.new()]:
+		if world is RideScene:
+			(world as RideScene).gentle = true
+		var went := [false]
+		var wait := func() -> void:
+			await world._breathe()
+			went[0] = true
+		wait.call()                      # never in the tree, like a screen just left
+		for i in 3:
+			tree.process_frame.emit()
+		assert_true(not went[0], "it goes no further")
+		world.free()

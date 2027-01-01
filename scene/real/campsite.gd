@@ -44,30 +44,30 @@ func _ready() -> void:
 	fn.fractal_octaves = 4
 	_noise.noise = fn
 	await RealFlora.prepare("summer", true)
-	await get_tree().process_frame
+	await _breathe()
 	await CamperVan.prepare()
 	var van := CamperVan.new()
 	van.position = VAN_AT
 	van.rotation.y = VAN_TURN
 	add_child(van)
 	_layer()
-	await get_tree().process_frame
+	await _breathe()
 	_ground(van)
 	_layer()
-	await get_tree().process_frame
+	await _breathe()
 	_woods()
 	_layer()
-	await get_tree().process_frame
+	await _breathe()
 	for c: Array in CHAIRS:
 		_chair(c[0], c[1])
 	_table()
 	_layer()
-	await get_tree().process_frame
+	await _breathe()
 	_fire()
 	_string_lights(van)
 	_woodpile()
 	_layer()
-	await get_tree().process_frame
+	await _breathe()
 	built = true
 	finished.emit()
 
@@ -530,3 +530,12 @@ func _string_lights(van: Node3D) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_lamp(van.transform * Vector3(0.0, 2.5, 1.7), Color(1.0, 0.68, 0.38), 0.7, 4.0)
+
+
+## The next frame with this still on screen (one that is being left waits here to be freed:
+## asked of a node out of the tree, the frame comes at once and a waiting loop never ends).
+func _breathe() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	while not is_inside_tree():
+		await tree.process_frame

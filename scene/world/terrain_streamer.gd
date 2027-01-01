@@ -897,10 +897,13 @@ func park() -> void:
 	if tree == null or not _busy():
 		return
 	_parked = true
+	hide()
+	process_mode = Node.PROCESS_MODE_DISABLED
 	get_parent().remove_child(self)
+	tree.root.add_child(self)          # (in the tree: should the game be quit now, they are waited for)
+	_parked = false
 	while _busy():
 		await tree.process_frame
-	_join()
 	queue_free()
 
 
