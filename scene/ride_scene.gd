@@ -966,7 +966,7 @@ func track_lift() -> float:
 
 
 static func tyre_width(r: Rider) -> float:
-	return 0.1 if r.fat_bike else 0.045
+	return 0.1 if r.fat_bike and r.tyre_width < 0.05 else r.tyre_width
 
 
 ## City bikes ride on fat tyres here.

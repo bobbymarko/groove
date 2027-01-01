@@ -20,9 +20,10 @@ const SLOTS := ["hair", "beard", "top", "bottom", "shoes", "gloves", "glasses"]
 const REQUIRED := ["top", "bottom", "shoes"]
 ## The game's own bikes. More come from mods (register_mod_bike).
 const BIKES := [
+	{"id": "hardtail", "name": "Hardtail", "paint": true},     # "paint": its frame takes look.bike_color
 	{"id": "city", "name": "City bike"},
 	{"id": "fat", "name": "Fat bike"},
-	{"id": "bmx", "name": "BMX", "paint": true},     # "paint": its frame takes look.bike_color
+	{"id": "bmx", "name": "BMX", "paint": true},
 ]
 const DEFAULT_BIKE := "city"
 const DEFAULT_PAINT := "#ef6a01"

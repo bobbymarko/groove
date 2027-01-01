@@ -29,6 +29,8 @@ const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer 
 const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light sits
 ## The BMX: a copy of camp's made-up trail BMX (camp/art/blender/build_bike.py), as releases leave camp/ out. Faces +X.
 const BMX := "res://assets/bike/bmx.glb"
+## The hardtail: modelled by tools/build_hardtail.py to a real trail bike's measurements.
+const HARDTAIL := "res://assets/bike/hardtail.glb"
 const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
 const SADDLE_FROM := Vector3(0.0, 0.9, 0.05)  ## the saddle is what is above and behind this (measured on the model)
 var _bb := BB                ## bottom bracket of the bike in use
@@ -43,7 +45,9 @@ var _steer_axis := Vector3.UP
 var _steered := 0.0          ## where they are now
 const STEER_MOST := 0.6
 var _rear_at := Vector3.INF     ## where the back wheel stands (ride_along), on the flat
-const WHEELBASE := 1.15      ## m, near enough for every bike
+var _wheelbase := 1.15       ## m, near enough for every bike but the hardtail
+var _back := 0.55            ## and how far its back axle is behind the middle of the bike (the bottom bracket)
+var tyre_width := 0.045      ## m of it on the ground
 
 var front_still := false      ## on a trainer (BikeTrainer) only the back wheel turns
 
@@ -57,7 +61,7 @@ var _thigh_l: MeshInstance3D
 var _thigh_r: MeshInstance3D
 var _shin_l: MeshInstance3D
 var _shin_r: MeshInstance3D
-var _bmx_crank: Node3D       ## the BMX's chainring and both arms, in one piece
+var _bmx_crank: Node3D       ## the BMX's (or the hardtail's) chainring and both arms, in one piece
 var _body: Node3D
 var _mixamo: RiderBody
 var _stopped := 0.0          # 0 = feet on the pedals, 1 = one foot down on the ground
@@ -93,8 +97,10 @@ func _ready() -> void:
 	if bike_id == "fat":
 		fat_bike = true        # picked in the Character screen; the city bike follows the scene (fat in the snow)
 	var drop := _saddle_drop()
-	var bmx := CharacterLook.bike_to_build({"bike": bike_id}) == "bmx" and _build_bmx(drop)
-	var city := bmx or (not fat_bike and _build_city_bike(drop))
+	var make := CharacterLook.bike_to_build({"bike": bike_id})
+	var bmx := make == "bmx" and _build_bmx(drop)
+	var hardtail := make == "hardtail" and _build_hardtail(drop)
+	var city := bmx or hardtail or (not fat_bike and _build_city_bike(drop))
 	# Bar light: a spot from the stem, forward and a little down. Off by day.
 	_headlight = SpotLight3D.new()
 	_headlight.position = CITY_LIGHT if city else Vector3(0.0, 1.03, 0.56)
@@ -117,6 +123,9 @@ func _ready() -> void:
 	_pedal_r = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
 	if bmx:
 		_dress_bmx_cranks()
+	if hardtail:
+		_headlight.position = Vector3(0.0, 1.02, 0.53)
+		_dress_hardtail_cranks()
 	_free_kit()
 	if RiderBody.available():
 		if not bare:
@@ -412,6 +421,92 @@ func _build_bmx(drop: float) -> bool:
 	return true           # (the kit is kept for the cranks: _ready frees it)
 
 
+## The hardtail's materials: [metallic, roughness, colour (none: as the model has it)].
+const HARDTAIL_MATS := {"paint": [0.0, 0.28], "black": [0.0, 0.42], "satin": [0.55, 0.4], "rubber": [0.0, 0.9], "steel": [0.95, 0.3],
+		"chain": [0.9, 0.38], "stanchion": [0.9, 0.13], "bottle": [0.0, 0.42]}
+static var _hardtail_paints: Dictionary = {}
+
+## One of the hardtail's materials, shared by every rider in that colour. What
+## the realistic look draws (OtherRiders.light_bike) goes along with the cel one.
+func _hardtail_paint(src: BaseMaterial3D) -> ShaderMaterial:
+	var col := src.albedo_color
+	if src.resource_name == "paint":
+		col = Color.from_string(str(_whole_look().bike_color), Color(CharacterLook.DEFAULT_PAINT))
+	var key := [src.resource_name, col, Palette.PINE_SNOW]
+	if not _hardtail_paints.has(key):
+		var cel := MeshLib.cel_material(false, col.srgb_to_linear())
+		var how: Array = HARDTAIL_MATS.get(src.resource_name, [0.0, 0.5])
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.metallic = how[0]
+		m.roughness = how[1]
+		if src.resource_name == "paint":
+			m.clearcoat_enabled = true
+			m.clearcoat = 0.6
+			m.clearcoat_roughness = 0.12
+		cel.set_meta("lit", m)
+		_hardtail_paints[key] = cel
+	return _hardtail_paints[key]
+
+
+## A part of the hardtail, where the model has it.
+func _hardtail_part(kit: Node, part: String, parent: Node3D) -> MeshInstance3D:
+	var src := kit.find_child(part, true, false) as MeshInstance3D
+	var mi := MeshInstance3D.new()
+	mi.name = part
+	mi.mesh = src.mesh
+	mi.position = src.position
+	for i in src.mesh.get_surface_count():
+		mi.set_surface_override_material(i, _hardtail_paint(src.mesh.surface_get_material(i) as BaseMaterial3D))
+	parent.add_child(mi)
+	return mi
+
+
+## The hardtail mountain bike. False if its file is missing.
+func _build_hardtail(drop: float) -> bool:
+	if not ResourceLoader.exists(HARDTAIL):
+		return false
+	_kit = (load(HARDTAIL) as PackedScene).instantiate()
+	var root := Node3D.new()
+	root.name = "Hardtail"
+	add_child(root)
+	_hardtail_part(_kit, "Frame", root)
+	var bars := _hardtail_part(_kit, "Steer", root)
+	_make_steer(bars.position, (_kit.find_child("at_head_top", true, false) as Node3D).position, root)
+	_steers(bars)
+	_front_wheel = _hardtail_part(_kit, "WheelFront", root)
+	_rear_wheel = _hardtail_part(_kit, "WheelRear", root)
+	_wheelbase = _front_wheel.position.z - _rear_wheel.position.z
+	_back = -_rear_wheel.position.z
+	_wheel_r = _rear_wheel.position.y
+	_steers(_front_wheel)
+	_bb = (_kit.find_child("Crank", true, false) as Node3D).position
+	# The saddle on its post, up the line of the seat tube to where riders sit.
+	var tube := ((_kit.find_child("at_seat", true, false) as Node3D).position - _bb).normalized()
+	var top := SADDLE_TOP - drop
+	_hardtail_part(_kit, "Saddle", root).position = _bb + tube * ((top - _bb.y) / tube.y) + Vector3(0.0, 0.0, 0.02)
+	var post := _hardtail_part(_kit, "Post", root)
+	post.position = _bb + tube * ((top - 0.05 - _bb.y) / tube.y)
+	post.basis = Basis(Quaternion(Vector3.UP, tube))
+	var grip := (_kit.find_child("at_grip_l", true, false) as Node3D).position
+	_bar_at = Vector3(0.0, grip.y, grip.z)
+	_grip_x = grip.x
+	tyre_width = 0.056
+	return true           # (the kit is kept for the cranks: _ready frees it)
+
+
+func _dress_hardtail_cranks() -> void:
+	_crank_l.mesh = null
+	_crank_r.mesh = null
+	_bmx_crank = Node3D.new()
+	add_child(_bmx_crank)
+	_bmx_crank.position = _bb
+	_hardtail_part(_kit, "Crank", _bmx_crank).position = Vector3.ZERO
+	for pedal: MeshInstance3D in [_pedal_l, _pedal_r]:
+		pedal.mesh = null
+		_hardtail_part(_kit, "Pedal", pedal)
+
+
 static var _slim: ArrayMesh   # the BMX's frame with grips a hand fits round
 
 ## The kit's grips are 5.4 cm thick, made for the camp's chunky riders. These riders'
@@ -590,21 +685,20 @@ func _pose_mixamo() -> void:
 ## real bike the front wheel follows the trail and draws the back wheel after it,
 ## which only ever rolls the way it points: it never slides sideways in a turn.
 func ride_along(trail: Trail, ground: TerrainStreamer, along: float, lane: float, speed: float) -> void:
-	const BACK := 0.55           # the back axle, behind the middle of the bike (near enough for every bike)
 	var heading := trail.heading_at(along)
 	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
 	var here := trail.position_at(along)
-	var front := trail.position_at(along + WHEELBASE - BACK)
+	var front := trail.position_at(along + _wheelbase - _back)
 	if Vector2(front.x - here.x, front.z - here.z).length() > 1.5:    # past the end of a loop, which jumps to its start
-		front = here + flat * (WHEELBASE - BACK)
+		front = here + flat * (_wheelbase - _back)
 	front += Vector3(flat.z, 0.0, -flat.x) * lane
 	front.y = 0.0
 	var axis := front - _rear_at
-	if absf(axis.length() - WHEELBASE) > 1.0 or axis.normalized().dot(flat) < -0.7:    # just set down here, moved, or turned round
+	if absf(axis.length() - _wheelbase) > 1.0 or axis.normalized().dot(flat) < -0.7:    # just set down here, moved, or turned round
 		axis = flat
 	axis = axis.normalized()
-	_rear_at = front - axis * WHEELBASE
-	var pos := _rear_at + axis * BACK
+	_rear_at = front - axis * _wheelbase
+	var pos := _rear_at + axis * _back
 	pos.y = ground.surface(pos.x, pos.z)
 	position = pos
 	rotation.y = atan2(axis.x, axis.z)

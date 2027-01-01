@@ -1,9 +1,22 @@
 extends TestCase
+
+
+## The hardtail stands on both tyres, its own length, with the saddle where riders sit.
+func test_the_hardtail_stands_on_the_ground() -> void:
+	var r := Rider.new()
+	r.look = CharacterLook.default_look()
+	r.look.bike = "hardtail"
+	r._ready()
+	for w: MeshInstance3D in [r._front_wheel, r._rear_wheel]:
+		assert_near(BikeTrainer._hub(r, w).y - BikeTrainer._radius(w), 0.0, 0.006, "%s on the ground" % w.name)
+	assert_near(BikeTrainer._hub(r, r._front_wheel).z - BikeTrainer._hub(r, r._rear_wheel).z, r._wheelbase, 0.001, "its wheelbase")
+	assert_near((r.find_child("Saddle", true, false) as Node3D).position.y, Rider.SADDLE_TOP - r._saddle_drop(), 0.001, "saddle height")
+	r.free()
 ## Riding forward (+Z), the tops of the wheels roll forward, on both bikes.
 
 
 func test_wheels_roll_forward() -> void:
-	for bike: String in ["city", "fat", "bmx"]:
+	for bike: String in ["hardtail", "city", "fat", "bmx"]:
 		var r := Rider.new()
 		r.look = {"bike": bike}
 		r._ready()          # the tree is not running yet, so nothing else calls it
@@ -15,7 +28,7 @@ func test_wheels_roll_forward() -> void:
 
 
 func test_on_a_trainer_only_the_back_wheel_turns() -> void:
-	for bike: String in ["city", "fat", "bmx"]:
+	for bike: String in ["hardtail", "city", "fat", "bmx"]:
 		var r := Rider.new()
 		r.look = {"bike": bike}
 		r._ready()
