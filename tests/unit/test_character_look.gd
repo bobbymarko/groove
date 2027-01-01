@@ -16,7 +16,7 @@ func test_catalog_files_are_there() -> void:
 		assert_true(ResourceLoader.exists(CharacterLook.DIR + str(e.tex)), str(e.tex))
 	for p: Dictionary in CharacterLook.catalog().parts:
 		assert_true(str(p.kind) in CharacterLook.SLOTS, str(p.id))
-		assert_eq(str(p.license), "CC0", str(p.id))
+		assert_true(str(p.license) in ["CC0", "Groove"], str(p.id))
 		for body: String in p.bodies:
 			assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].file)), str(p.bodies[body].file))
 			if str(p.bodies[body].tex) != "":       # beards are drawn, not pictures
@@ -33,6 +33,54 @@ func test_cover_bits_are_unique() -> void:
 				assert_true(bit >= 0 and bit < 15, str(p.id))
 				assert_false(seen.has(bit), "bit %d used twice" % bit)
 				seen[bit] = true
+
+
+## Our own riding clothes (tools/build_kit.py) have no cover bit: each names the older
+## part whose skin it also hides, and that part has to be there on the same body.
+func test_riding_clothes_fit_both_bodies() -> void:
+	for id: String in ["top_xc", "top_trail", "bottom_bib", "bottom_trail", "shoes_xc", "helmet_trail", "glasses_shield"]:
+		var p := CharacterLook.part(id)
+		for body: String in CharacterLook.bodies():
+			assert_true(p.bodies.has(body), id + " " + body)
+			assert_true(ResourceLoader.exists(CharacterLook.DIR + "thumbs/%s/%s.png" % [body, id]), id + " picture")
+			if p.has("hides"):
+				assert_true(CharacterLook.catalog().parts.any(func(o: Dictionary) -> bool:
+					return o.has("bit") and int(o.bit) == int(p.hides) and o.kind == p.kind and o.bodies.has(body)), id + " hides skin on " + body)
+
+
+func test_an_older_look_has_no_helmet() -> void:
+	var old := CharacterLook.default_look()
+	old.parts.erase("helmet")
+	assert_eq(str(CharacterLook.sanitize(old).parts.helmet.id), "")
+
+
+## All hair, on both bodies, lies inside the helmet above its rim.
+func test_hair_goes_under_the_helmet() -> void:
+	for body: String in CharacterLook.bodies():
+		var crown: Dictionary = CharacterLook.part("helmet_trail").bodies[body].crown
+		var c := Vector3(crown.c[0], crown.c[1], crown.c[2])
+		var r := Vector3(crown.r[0], crown.r[1], crown.r[2])
+		var top := -INF                   # the highest the rim gets: above it all is helmet
+		for k: Array in crown.rim:
+			top = maxf(top, float(k[1]))
+		var who := MhCharacter.new()
+		who.look = CharacterLook.default_look(body)
+		for h: Dictionary in CharacterLook.parts_of("hair", body):
+			var file := str(h.bodies[body].file)
+			var scene: Node = (load(CharacterLook.DIR + file) as PackedScene).instantiate()
+			var n := 0
+			for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+				var mesh := who._under_helmet(mi.mesh, file, "helmet_trail")
+				for s in mesh.get_surface_count():
+					for p: Vector3 in mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+						if p.y > top:
+							n += 1
+							if ((p - c) / r).length() > 1.001:
+								assert_true(false, "%s sticks out on %s" % [h.id, body])
+								break
+			assert_true(n > 0, "%s on %s has hair up there" % [h.id, body])
+			scene.free()
+		who.free()
 
 
 func test_default_look_is_whole() -> void:

@@ -31,6 +31,7 @@ const CLOTH_COLORS := ["#f2f2f2", "#1a1a1e", "#6a6e76", "#d23c3c", "#f07a2a", "#
 const CATEGORIES := [
 	{"id": "body", "title": "Body", "focus": "full"},
 	{"id": "hair", "title": "Hair", "slots": ["hair"], "focus": "face"},
+	{"id": "helmet", "title": "Helmet", "slots": ["helmet"], "focus": "face"},
 	{"id": "face", "title": "Face", "slots": ["beard", "glasses"], "focus": "face"},
 	{"id": "top", "title": "Top", "slots": ["top"], "focus": "chest"},
 	{"id": "bottom", "title": "Bottoms", "slots": ["bottom"], "focus": "legs"},
@@ -56,14 +57,14 @@ const PRESETS := [
 		"hair": ["hair_short_c", "#3a2a1e"], "top": ["top_polo", "#1e2a5a"], "bottom": ["bottom_jeans", "#3a5a8a"],
 		"shoes": ["shoes_sneakers", "#6a6e76"], "glasses": ["glasses_round", "#1a1a1e"]}},
 	{"name": "Racer", "body": "female", "skin": "tan", "eyes": "brown", "parts": {
-		"hair": ["hair_ponytail", "#16130f"], "top": ["top_tucked", "#d23c3c"], "bottom": ["bottom_tights", "#1a1a1e"],
-		"shoes": ["shoes_runners", "#f2f2f2"], "gloves": ["gloves_short", "#1a1a1e"], "glasses": ["glasses_shades", "#1a1a1e"]}},
+		"hair": ["hair_ponytail", "#16130f"], "top": ["top_xc", "#c8412b"], "bottom": ["bottom_bib", "#1a1a1e"],
+		"shoes": ["shoes_xc", "#e8e8e4"], "gloves": ["gloves_short", "#1a1a1e"], "glasses": ["glasses_shield", "#1a1a1e"], "helmet": ["helmet_trail", "#e8e8e4"]}},
 	{"name": "Weekend", "body": "male", "skin": "brown", "eyes": "brown", "parts": {
 		"hair": ["hair_afro", "#16130f"], "beard": ["beard_short", "#16130f"], "top": ["top_tshirt", "#f0c83a"],
 		"bottom": ["bottom_shorts", "#1e2a5a"], "shoes": ["shoes_trainers", "#f2f2f2"]}},
 	{"name": "Explorer", "body": "female", "skin": "dark", "eyes": "brown", "parts": {
-		"hair": ["hair_braid", "#16130f"], "top": ["top_sweater", "#3a9a4a"], "bottom": ["bottom_cargo", "#6a6e76"],
-		"shoes": ["shoes_boots", "#3a2a1e"]}},
+		"hair": ["hair_braid", "#16130f"], "top": ["top_trail", "#4f7d6e"], "bottom": ["bottom_trail", "#5b5346"],
+		"shoes": ["shoes_xc", "#3a3a40"], "helmet": ["helmet_trail", "#4f7d6e"]}},
 	{"name": "Grandad", "body": "male", "skin": "older", "eyes": "grey", "parts": {
 		"hair": ["hair_short_a", "#e8e4dc"], "beard": ["beard_full", "#e8e4dc"], "top": ["top_sweater", "#1e2a5a"],
 		"bottom": ["bottom_cargo", "#6a6e76"], "shoes": ["shoes_smart", "#5e3c22"], "glasses": ["glasses_frames", "#1a1a1e"]}},
@@ -902,7 +903,7 @@ static func random_look(from: Dictionary, only := "", rng: RandomNumberGenerator
 		var eyes := CharacterLook.eyes()
 		l.eyes = eyes[rng.randi() % eyes.size()].id
 	# How often an optional slot is worn at all, when it is rolled.
-	var wear := {"beard": 0.35 if l.body == "male" else 0.0, "glasses": 0.3, "gloves": 0.3}
+	var wear := {"beard": 0.35 if l.body == "male" else 0.0, "glasses": 0.3, "gloves": 0.3, "helmet": 0.5}
 	for c: Dictionary in CATEGORIES:
 		if not (all or only == c.id):
 			continue

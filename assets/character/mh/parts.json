@@ -130,6 +130,233 @@
  },
  "parts": [
   {
+   "id": "top_xc",
+   "kind": "top",
+   "name": "XC jersey",
+   "color": "#c8412b",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/top_xc.glb",
+     "tex": "textures/kit_xc_male.png",
+     "normal": "textures/kit_xc_male_n.png",
+     "weave": 83.8
+    },
+    "female": {
+     "file": "female/top_xc.glb",
+     "tex": "textures/kit_xc_female.png",
+     "normal": "textures/kit_xc_female_n.png",
+     "weave": 87.0
+    }
+   },
+   "hides": 1
+  },
+  {
+   "id": "top_trail",
+   "kind": "top",
+   "name": "Trail jersey",
+   "color": "#4f7d6e",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/top_trail.glb",
+     "tex": "textures/kit_trail_male.png",
+     "normal": "textures/kit_trail_male_n.png",
+     "weave": 93.8
+    },
+    "female": {
+     "file": "female/top_trail.glb",
+     "tex": "textures/kit_trail_female.png",
+     "normal": "textures/kit_trail_female_n.png",
+     "weave": 105.7
+    }
+   },
+   "hides": 0
+  },
+  {
+   "id": "bottom_bib",
+   "kind": "bottom",
+   "name": "Bib shorts",
+   "color": "#1a1a1e",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/bottom_bib.glb",
+     "tex": "textures/kit_bib_male.png",
+     "normal": "textures/kit_bib_male_n.png",
+     "weave": 97.1,
+     "saddle_down_m": 0.05
+    },
+    "female": {
+     "file": "female/bottom_bib.glb",
+     "tex": "textures/kit_bib_female.png",
+     "normal": "textures/kit_bib_female_n.png",
+     "weave": 94.8,
+     "saddle_down_m": 0.1
+    }
+   },
+   "hides": 5
+  },
+  {
+   "id": "bottom_trail",
+   "kind": "bottom",
+   "name": "Trail shorts",
+   "color": "#5b5346",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/bottom_trail.glb",
+     "tex": "textures/kit_shorts_male.png",
+     "normal": "textures/kit_shorts_male_n.png",
+     "weave": 136.0,
+     "saddle_down_m": 0.05
+    },
+    "female": {
+     "file": "female/bottom_trail.glb",
+     "tex": "textures/kit_shorts_female.png",
+     "normal": "textures/kit_shorts_female_n.png",
+     "weave": 132.4,
+     "saddle_down_m": 0.1
+    }
+   },
+   "hides": 4
+  },
+  {
+   "id": "shoes_xc",
+   "kind": "shoes",
+   "name": "XC shoes",
+   "color": "#e8e8e4",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/shoes_xc.glb",
+     "tex": "textures/kit_shoes_male.png",
+     "normal": "textures/kit_shoes_male_n.png",
+     "gear": true
+    },
+    "female": {
+     "file": "female/shoes_xc.glb",
+     "tex": "textures/kit_shoes_female.png",
+     "normal": "textures/kit_shoes_female_n.png",
+     "gear": true
+    }
+   },
+   "hides": 9
+  },
+  {
+   "id": "helmet_trail",
+   "kind": "helmet",
+   "name": "Helmet",
+   "color": "#e8e8e4",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/helmet_trail.glb",
+     "tex": "textures/kit_helmet_male.png",
+     "gear": true,
+     "crown": {
+      "c": [
+       0.0,
+       0.8407,
+       0.0495
+      ],
+      "r": [
+       0.0863,
+       0.0827,
+       0.1205
+      ],
+      "rim": [
+       [
+        -0.1105,
+        0.7769
+       ],
+       [
+        -0.0405,
+        0.7909
+       ],
+       [
+        0.0295,
+        0.8269
+       ],
+       [
+        0.1095,
+        0.8349
+       ],
+       [
+        0.1795,
+        0.8529
+       ]
+      ]
+     }
+    },
+    "female": {
+     "file": "female/helmet_trail.glb",
+     "tex": "textures/kit_helmet_female.png",
+     "gear": true,
+     "crown": {
+      "c": [
+       0.0,
+       0.7992,
+       0.0453
+      ],
+      "r": [
+       0.0834,
+       0.0847,
+       0.1079
+      ],
+      "rim": [
+       [
+        -0.1147,
+        0.741
+       ],
+       [
+        -0.0447,
+        0.755
+       ],
+       [
+        0.0253,
+        0.791
+       ],
+       [
+        0.1053,
+        0.799
+       ],
+       [
+        0.1753,
+        0.817
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "glasses_shield",
+   "kind": "glasses",
+   "name": "Riding glasses",
+   "color": "#1a1a1e",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/glasses_shield.glb",
+     "tex": "textures/kit_shield.png",
+     "gear": true
+    },
+    "female": {
+     "file": "female/glasses_shield.glb",
+     "tex": "textures/kit_shield.png",
+     "gear": true
+    }
+   }
+  },
+  {
    "id": "hair_short_a",
    "kind": "hair",
    "name": "Short",

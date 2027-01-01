@@ -16,7 +16,7 @@ const DIR := "res://assets/character/mh/"
 const VERSION := 1
 ## Part slots in the order the Character screen shows them. A slot may be
 ## empty ("") except top, bottom and shoes.
-const SLOTS := ["hair", "beard", "top", "bottom", "shoes", "gloves", "glasses"]
+const SLOTS := ["hair", "beard", "top", "bottom", "shoes", "gloves", "glasses", "helmet"]
 const REQUIRED := ["top", "bottom", "shoes"]
 ## The game's own bikes. More come from mods (register_mod_bike).
 const BIKES := [
@@ -156,7 +156,7 @@ static func bike_to_build(look: Dictionary) -> String:
 static func default_look(body := "male") -> Dictionary:
 	var look := {"v": VERSION, "body": body, "person": "", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "parts": {}}
 	var defaults := {"hair": str(DEFAULT_HAIR.get(body, "hair_short_a")), "beard": "", "top": "top_tshirt", "bottom": "bottom_shorts",
-		"shoes": "shoes_trainers", "gloves": "", "glasses": ""}
+		"shoes": "shoes_trainers", "gloves": "", "glasses": "", "helmet": ""}
 	for slot: String in SLOTS:
 		var id: String = defaults[slot]
 		look.parts[slot] = {"id": id, "color": str(part(id).get("color", "#808080")) if id != "" else ""}

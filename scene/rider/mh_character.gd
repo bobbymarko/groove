@@ -10,6 +10,7 @@ extends Node3D
 const TONES := {"female/tan": Vector3(0.84, 0.66, 0.53)}
 const SKIN_SHADER := preload("res://scene/rider/mh_skin.gdshader")
 const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
+const GEAR_SHADER := preload("res://scene/rider/mh_gear.gdshader")
 const HAIR_SHADER := preload("res://scene/rider/mh_hair.gdshader")
 const BEARD_SHADER := preload("res://scene/rider/mh_beard.gdshader")
 const STUBBLE_SHADER := preload("res://scene/rider/mh_stubble.gdshader")
@@ -39,6 +40,7 @@ var ground_offset := 0.0    ## how far the skeleton's origin is above the soles,
 static var _textures: Dictionary = {}
 static var _warming: Dictionary = {}      # picture path -> true: asked for in the background (warm), not yet taken
 static var _eye_mats: Dictionary = {}     # eyes id -> their material: the same for every rider with those eyes
+static var _pressed: Dictionary = {}      # hair file + helmet -> the hair as it lies under it (_under_helmet)
 static var _card_mats: Dictionary = {}    # [picture, colour, grey] -> a lash material, likewise
 
 # The bones the clothes are told about each frame, found once a build, and where each
@@ -93,10 +95,13 @@ func build(new_look: Dictionary) -> bool:
 		var id := str(look.parts[slot].id)
 		# Not under hair or a beard: the head never bends, and tucked skin there would
 		# leave a step across the forehead and cheeks where the hair ends.
-		if id != "" and CharacterLook.part(id).has("bit") and not slot in ["hair", "beard"]:
-			worn |= 1 << int(CharacterLook.part(id).bit)
+		# (Groove's own clothes cover the same skin as an older part, and use its bit: "hides".)
+		var p := CharacterLook.part(id)
+		var bit := int(p.get("bit", p.get("hides", -1)))
+		if bit >= 0 and not slot in ["hair", "beard"]:
+			worn |= 1 << bit
 			if slot == "bottom":
-				deep |= 1 << int(CharacterLook.part(id).bit)
+				deep |= 1 << bit
 	var hair_color := CharacterLook.color_of(look, "hair", Color("3a2a1e"))
 	for mi: MeshInstance3D in skeleton.find_children("*", "MeshInstance3D", true, false):
 		match mi.name:
@@ -330,6 +335,16 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		m = hairs
 	elif slot == "hair":
 		m = _hair_material(entry, color)
+	elif entry.get("gear", false):
+		var hard := ShaderMaterial.new()
+		hard.shader = GEAR_SHADER
+		hard.set_shader_parameter("gear_tex", _tex(entry.tex))
+		hard.set_shader_parameter("tint", color)
+		hard.set_shader_parameter("layer_bias", LAYER_BIAS.get(slot, 0.0))
+		if str(entry.get("normal", "")) != "":
+			hard.set_shader_parameter("gear_normal", _tex(entry.normal))
+			hard.set_shader_parameter("has_normal", true)
+		m = hard
 	elif slot == "glasses":
 		var g := StandardMaterial3D.new()
 		g.albedo_texture = _tex(entry.tex)
@@ -358,12 +373,19 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		if normal != "":
 			c.set_shader_parameter("cloth_normal", _tex(normal))
 			c.set_shader_parameter("has_normal", true)
+		if entry.has("weave"):
+			c.set_shader_parameter("weave", _tex("textures/kit_weave_n.png"))
+			c.set_shader_parameter("weave_tiles", float(entry.weave))
+			c.set_shader_parameter("roughness", float(entry.get("rough", 0.8)))
+			c.set_shader_parameter("sheen", 0.2)
 		m = c
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		var skin := mi.skin
 		mi.owner = null
 		mi.get_parent().remove_child(mi)
 		mi.name = slot
+		if slot == "hair" and str(look.parts.helmet.id) != "":
+			mi.mesh = _under_helmet(mi.mesh, str(entry.file), str(look.parts.helmet.id))
 		skeleton.add_child(mi)
 		mi.skin = skin
 		mi.skeleton = NodePath("..")
@@ -375,6 +397,39 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		if slot == "glasses":
 			mi.visibility_range_end = GLASSES_SEEN
 	root.free()
+
+
+## Hair with a helmet on: what would come through it is pressed inside, easing out below
+## the rim, as it does. Worked out once for each pair of hair and helmet.
+func _under_helmet(mesh: Mesh, file: String, helmet: String) -> Mesh:
+	var key := file + helmet
+	if _pressed.has(key):
+		return _pressed[key]
+	var crown: Dictionary = CharacterLook.part(helmet).bodies[look.body].get("crown", {})
+	if crown.is_empty():
+		return mesh
+	var c := Vector3(crown.c[0], crown.c[1], crown.c[2])
+	var r := Vector3(crown.r[0], crown.r[1], crown.r[2]) - Vector3.ONE * 0.002
+	var rim: Array = crown.rim
+	var out := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for i in at.size():
+			var p := at[i]
+			var d := (p - c) / r
+			var far := d.length()
+			if far <= 1.0:
+				continue
+			var y: float = rim[0][1]
+			for k in rim.size() - 1:
+				if p.z > rim[k][0]:
+					y = lerpf(rim[k][1], rim[k + 1][1], clampf((p.z - rim[k][0]) / (rim[k + 1][0] - rim[k][0]), 0.0, 1.0))
+			at[i] = c + d / far * r * lerpf(far, 1.0, smoothstep(y - 0.03, y, p.y))
+		arr[Mesh.ARRAY_VERTEX] = at
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_pressed[key] = out
+	return out
 
 
 static func _tex(path: String) -> Texture2D:

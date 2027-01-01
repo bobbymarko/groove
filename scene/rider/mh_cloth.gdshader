@@ -11,7 +11,9 @@ render_mode cull_disabled;
 uniform sampler2D cloth_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D cloth_normal : hint_normal, filter_linear_mipmap_anisotropic;
 uniform bool has_normal = false;
-uniform vec3 tint : source_color = vec3(1.0);
+uniform vec3 tint : source_color = vec3(1.0);    // the picture's alpha says how much of it a texel takes (zips, trim: little)
+uniform sampler2D weave : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float weave_tiles = 0.0;  // the knit, this many times across the picture; 0 for none (tools/build_kit.py)
 uniform int worn = 0;
 uniform float tuck = 0.02;
 uniform float roughness = 0.85;
@@ -43,10 +45,16 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 t = texture(cloth_tex, UV).rgb;
-	ALBEDO = t * tint;
+	vec4 paint = texture(cloth_tex, UV);
+	vec3 t = paint.rgb;
+	ALBEDO = t * mix(vec3(1.0), tint, paint.a);
 	if (has_normal) {
 		NORMAL_MAP = texture(cloth_normal, UV).rgb;
+		// Stitches are under a pixel past a few metres: no look-up for riders up the road.
+		float knit = weave_tiles > 0.0 ? 1.0 - smoothstep(4.0, 7.0, -VERTEX.z) : 0.0;
+		if (knit > 0.0) {
+			NORMAL_MAP.xy += (texture(weave, UV * weave_tiles).xy - 0.5) * 0.7 * knit;
+		}
 		NORMAL_MAP_DEPTH = 1.0;
 	}
 	if (!FRONT_FACING) {
