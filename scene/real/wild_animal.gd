@@ -44,10 +44,10 @@ const MOVES := {
 ## Head carriage: [neck pitch above level, head pitch] in radians.
 const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.85, -0.75]}
 ## How far a fitted hunter lets its shoulders down to get its nose to the ground: a tilt (rad) and a drop (of its leg).
-const REACH := {"deer": 1.15}       ## how much longer a neck reaches with the nose in the grass
-const BOW := {"deer": Vector2(0.25, 0.11), "fox": Vector2(0.38, 0.17), "raccoon": Vector2(0.34, 0.12)}
+const REACH := {"deer": 0.5}       ## how much longer a neck reaches with the nose in the grass
+const BOW := {"deer": Vector2(0.27, 0.13), "fox": Vector2(0.38, 0.17), "raccoon": Vector2(0.34, 0.12)}
 
-const SPINE_BEND := [0.2, 0.45, 0.72, 0.95, 1.1]    ## how much of the neck's pitch each part of its spine takes
+const SPINE_BEND := [0.36, 0.53, 0.7, 0.91, 1.0]    ## how much of the neck's pitch each part of its spine takes
 const SPINE_TURN := [0.17, 0.33, 0.5, 0.67, 0.83]   ## and of a turn of the head
 const STRAIGHT := 0.985            ## a leg at full reach still has a little bend in it
 

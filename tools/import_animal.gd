@@ -26,9 +26,9 @@ const NECKS := {
 	"raccoon": [[[0.158, 0.372], [0.162, 0.293], [0.186, 0.236], [0.209, 0.229]], [[-0.01, 0.36], [0.06, 0.2], [0.13, 0.15]]],
 }
 ## A neck that curves (`-- spine deer`, last of all): the same two lines, the shoulders'
-## further back so that the bend is spread, and how low the neck may go.
+## further back so that the bend is spread, how low the neck may go, and its head's pitch there.
 const SPINES := {
-	"deer": [[[0.534, 1.125], [0.56, 1.03], [0.63, 0.962]], [[0.1, 0.97], [0.24, 0.8], [0.44, 0.62]], -1.15],
+	"deer": [[[0.534, 1.125], [0.56, 1.03], [0.63, 0.962]], [[0.1, 0.97], [0.24, 0.8], [0.44, 0.62]], -1.05, -1.85],
 	"rabbit": [[[0.07, 0.278], [0.094, 0.255], [0.097, 0.206], [0.122, 0.18], [0.169, 0.175]], [[-0.03, 0.25], [0.03, 0.15], [0.11, 0.09]]],
 }
 ## The last touches on a fitted model, in metres as saved (`-- groom fox`, once,
@@ -229,6 +229,8 @@ func _spine_saved(name: String) -> void:
 	rig["skull_at"] = rest[AnimalGen.HEAD].affine_inverse() * (rest[AnimalGen.BODY] * line[-1])
 	if SPINES[name].size() > 2:
 		rig["graze_low"] = SPINES[name][2]
+	if SPINES[name].size() > 3:
+		rig["graze_head"] = SPINES[name][3]
 	var binds: Array[Transform3D] = []
 	for t in WildAnimal.rest_bones(name, rig):
 		binds.append(t.affine_inverse())
