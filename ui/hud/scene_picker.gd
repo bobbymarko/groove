@@ -329,6 +329,7 @@ func _show(i: int) -> void:
 	if token != _token or not is_inside_tree():
 		return
 	var s := RideScene.new()
+	s.gentle = true                   # the list beside it stays alive meanwhile
 	s.look_override = App.look_mode
 	s.time_mode = App.time_of_day
 	if p.has("route") or p.has("course"):
@@ -343,7 +344,7 @@ func _show(i: int) -> void:
 	_stage.add_child(s)
 	_stage.move_child(s, 0)           # under the cover
 	_scene = s
-	_shown_at = 0.0
+	_shown_at = -1.0                  # it comes up once it is built
 
 
 ## Scroll the list so the picked row shows.
@@ -353,6 +354,8 @@ func _reveal_pick() -> void:
 
 
 func _process(delta: float) -> void:
+	if _shown_at < 0.0 and is_instance_valid(_scene) and _scene.built:
+		_shown_at = 0.0
 	if _map.visible and is_instance_valid(_scene) and _scene.route != null:
 		_map.set_at(clampf(_scene.distance - _scene.route_start, 0.0, _scene.route.length))
 	if _shown_at < 0.0:

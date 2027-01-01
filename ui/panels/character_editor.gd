@@ -205,12 +205,28 @@ func _build_stage() -> void:
 	_lens.dof_blur_amount = 0.028
 	_cam.attributes = _lens
 	world.add_child(_cam)
-	_show_view(_view)
 	var cover := ColorRect.new()              # it comes up out of the dark
 	cover.color = HudStyle.SCRIM
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(cover)
+	_arrive(cover)
+
+
+## You and then the camp, a piece at a time: the sidebar works meanwhile.
+func _arrive(cover: ColorRect) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _view == "stand" and CharacterLook.person_to_build(look).is_empty():
+		MhCharacter.warm(look)
+		while MhCharacter.is_warming(look):
+			await get_tree().process_frame
+	_show_view(_view)
+	_snap_cam = true
+	await get_tree().process_frame
+	while not _camp.built:
+		await get_tree().process_frame
+	await get_tree().process_frame
 	var up := cover.create_tween()
 	up.tween_property(cover, "modulate:a", 0.0, 0.5).set_delay(0.1)
 	up.tween_callback(cover.queue_free)
@@ -645,11 +661,14 @@ func _category_body(c: Dictionary, box: VBoxContainer) -> void:
 				_swatch(skins, Color.from_string(str(s.get("swatch", "#c89070")), Color.TAN), look.skin == s.id, str(s.name),
 					func() -> void: _edit(func() -> void: look.skin = s.id))
 		"face":
+			HudStyle.section_label(box, "Eye color", 13)
 			var eyes := _swatch_row(box)
 			for e: Dictionary in CharacterLook.eyes():
 				_swatch(eyes, Color.from_string(str(e.get("swatch", "#5a3a22")), Color.BROWN), look.eyes == e.id, str(e.name),
 					func() -> void: _edit(func() -> void: look.eyes = e.id))
 			for slot: String in c.slots:
+				if not CharacterLook.parts_of(slot, look.body).is_empty():
+					HudStyle.section_label(box, slot.capitalize(), 13)
 				_slot_choices(slot, box)
 		"bike":
 			var row := HFlowContainer.new()
@@ -769,7 +788,7 @@ func _swatch(parent: Control, color: Color, picked: bool, tip: String, on_presse
 		sb.bg_color = color
 		sb.set_corner_radius_all(15)
 		sb.set_border_width_all(3 if picked else (2 if st == "hover" else 1))
-		sb.border_color = HudStyle.CYAN if picked or st == "hover" else Color(1, 1, 1, 0.35)
+		sb.border_color = HudStyle.CYAN if picked or st == "hover" else color.lerp(Color.WHITE, 0.3)     # (solid: a see-through rim leaves a dotted seam)
 		b.add_theme_stylebox_override(st, sb)
 	b.pressed.connect(on_pressed)
 	parent.add_child(b)

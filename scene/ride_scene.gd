@@ -98,6 +98,10 @@ var debug_hands := false
 ## Debug material for terrain and props: "" normal, "nocull" cel without culling, "plain" unshaded vertex colours.
 var debug_material := ""
 
+## Built a piece a frame instead of all at once, so the screen it is on never freezes
+## (the previews in ScenePicker). A ride is built whole: its screen is in use at once.
+var gentle := false
+var built := false               ## everything is there and moving
 var _viewport: SubViewport
 var _sun: DirectionalLight3D
 var _env: Environment
@@ -119,7 +123,14 @@ const PIXEL_SHADOW_MAP := 4096
 const PIXEL_SHADOW_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
 
 
+## In a gentle build, a frame for the screen.
+func _breathe() -> void:
+	if gentle:
+		await get_tree().process_frame
+
+
 func _ready() -> void:
+	set_process(false)          # until all of it is there
 	# The look: a preset recolours the palette before anything reads it.
 	if preset_override != "":
 		preset_id = preset_override
@@ -147,6 +158,8 @@ func _ready() -> void:
 	# (After the route has had its say: a route by the sea in the Pixel look is no exception.)
 	if bool(ScenePreset.get_preset(preset_id).get("real_only", false)) and look_mode != "real":
 		preset_id = "summer"          # the coast's sea is the realistic look's alone
+	if gentle and look_mode == "real":
+		await RealFlora.prepare(preset_id)
 	Palette.apply(preset_id)
 	_preset = ScenePreset.get_preset(preset_id)
 	_viewport = SubViewport.new()
@@ -180,6 +193,7 @@ func _ready() -> void:
 		real = RealLook.new()
 		_world.add_child(real)
 		real.setup(_env, sun, _viewport, preset_id)
+		await _breathe()
 	else:
 		RenderingServer.directional_shadow_atlas_set_size(PIXEL_SHADOW_MAP, true)
 		RenderingServer.directional_soft_shadow_filter_set_quality(PIXEL_SHADOW_FILTER)
@@ -209,7 +223,16 @@ func _ready() -> void:
 		map_mode = true
 	elif real and route != null and route.source != "" and RouteElevation.has_dem(route.source):
 		var geo := Geo.for_route(route)
-		dem = RouteDem.load_for(route.source, geo)
+		if gentle:
+			var read: Array = [null]
+			var from := route.source          # (not self's: this scene may be gone before it is read)
+			var job := WorkerThreadPool.add_task(func() -> void: read[0] = RouteDem.load_for(from, geo))
+			while not WorkerThreadPool.is_task_completed(job):
+				await _breathe()
+			WorkerThreadPool.wait_for_task_completion(job)
+			dem = read[0]
+		else:
+			dem = RouteDem.load_for(route.source, geo)
 		if dem.has_data():
 			# Woods, fields and water square by square, where the lookup kept them (stage 2).
 			cover = CoverGrid.load_from(RouteLandCover.grid_path(route.source))
@@ -219,11 +242,13 @@ func _ready() -> void:
 			rtr.start = route_start
 			trail = rtr
 			map_mode = true
+	await _breathe()
 	terrain = MapTerrain.new(trail, dem, cover) if map_mode else TerrainStreamer.new(trail)
 	if real:
 		if route != null:
 			terrain.biome_map = BiomeMap.for_route(route, route_start)
 		terrain.use_real_ground(real.ground_type(), real.flora)
+		await _breathe()
 	_world.add_child(terrain)
 	if real and dem != null and not dem.sheets.is_empty():
 		var high := str(real.flora.biome_id) == "alpine"
@@ -235,10 +260,12 @@ func _ready() -> void:
 			var marks_on := Landmarks.new()
 			marks_on.build(stands, (terrain as MapTerrain).rt.geo, terrain as MapTerrain)
 			_world.add_child(marks_on)
+			await _breathe()
 		if not dem.streams.is_empty():
 			var creeks := Creeks.new()
 			creeks.build(dem)
 			_world.add_child(creeks)
+			await _breathe()
 		_world.add_child(hill_shade)
 	backdrop = Backdrop.new()
 	_world.add_child(backdrop)
@@ -251,6 +278,7 @@ func _ready() -> void:
 	# The fat bike belongs to the snow: in Winter it stands in for the city bike.
 	rider.fat_bike = snowy()
 	rider.bare = ambient and fpv     # behind the menus nobody sees the rider: no person is built (Rider.bare)
+	await _breathe()
 	_world.add_child(rider)
 	if fpv:
 		rider.visible = false     # first person: the rider is the camera
@@ -265,6 +293,7 @@ func _ready() -> void:
 		sea = RealSea.new()
 		sea.setup(terrain, real.flora.biome)
 		_world.add_child(sea)
+	await _breathe()
 	dust = WheelDust.new()
 	dust.position = Vector3(0.0, 0.04, -0.62)   # just behind the rear contact patch
 	dust.set_real(real != null)
@@ -299,6 +328,7 @@ func _ready() -> void:
 		if not debug_animals.is_empty():
 			wildlife.reseed(7)       # tooling: the same animals in the same places every run
 		_world.add_child(wildlife)
+	await _breathe()
 	camera = HandheldCamera.new()
 	camera.ground_height = func(x: float, z: float) -> float: return terrain.surface(x, z)
 	_world.add_child(camera)
@@ -333,6 +363,7 @@ func _ready() -> void:
 		real_rain = RealRain.new()
 		_world.add_child(real_rain)
 
+	await _breathe()
 	clip_contents = true   # the presentation overhangs by PIXEL_MARGIN texels on every side
 	_screen = TextureRect.new()
 	_screen.texture = _viewport.get_texture()
@@ -363,8 +394,11 @@ func _ready() -> void:
 	# picks neither scenery nor look for us, and everyone who does (backdrops, previews,
 	# group rides, tooling) brings no plan.
 	terrain.far_water_reach = not target_fraction_ahead.is_valid() and (ambient or rest_when_hidden or preset_override != "" or look_override != "")
+	await _breathe()
 	terrain.update_around(distance)
 	_distance_was = distance
+	built = true
+	set_process(not _resting)
 	if debug_material != "":
 		_apply_debug_material()
 

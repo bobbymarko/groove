@@ -197,6 +197,14 @@ static func _take(path: String) -> WeakRef:
 	return weak
 
 
+## Are a look's pictures still on their way (warm)?
+static func is_warming(look: Dictionary) -> bool:
+	for path: String in skin_paths(look):
+		if _warming.has(path) and ResourceLoader.load_threaded_get_status(CharacterLook.DIR + path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return true
+	return false
+
+
 ## The pictures of a look's skin: what warm() loads ahead of time.
 static func skin_paths(of_look: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()

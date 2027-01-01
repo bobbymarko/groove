@@ -28,6 +28,11 @@ var _noise: NoiseTexture2D
 var _floor: ShaderMaterial
 
 
+signal finished
+var built := false
+
+
+## Built a piece a frame, its plants too: the screen it is on never freezes.
 func _ready() -> void:
 	name = "Campsite"
 	_noise = NoiseTexture2D.new()
@@ -38,18 +43,36 @@ func _ready() -> void:
 	fn.frequency = 0.022
 	fn.fractal_octaves = 4
 	_noise.noise = fn
+	await RealFlora.prepare("summer", true)
+	await get_tree().process_frame
+	await CamperVan.prepare()
 	var van := CamperVan.new()
 	van.position = VAN_AT
 	van.rotation.y = VAN_TURN
 	add_child(van)
+	_layer()
+	await get_tree().process_frame
 	_ground(van)
+	_layer()
+	await get_tree().process_frame
 	_woods()
+	_layer()
+	await get_tree().process_frame
 	for c: Array in CHAIRS:
 		_chair(c[0], c[1])
 	_table()
+	_layer()
+	await get_tree().process_frame
 	_fire()
 	_string_lights(van)
 	_woodpile()
+	_layer()
+	await get_tree().process_frame
+	built = true
+	finished.emit()
+
+
+func _layer() -> void:
 	for n in find_children("*", "VisualInstance3D", true, false):
 		if not n is Light3D:
 			(n as VisualInstance3D).layers = LAYER
@@ -99,6 +122,8 @@ func share(eye: Vector3, toward_sun: Vector3) -> void:
 
 ## Who stands there, for the dark under them: turned by `yaw`, on a bike or on their feet.
 func ground_rider(yaw: float, bike: bool) -> void:
+	if _floor == null:
+		return                     # (still being built)
 	_floor.set_shader_parameter("rider", Vector4(sin(yaw), cos(yaw), 0.62, 0.17) if bike else Vector4(cos(yaw), -sin(yaw), 0.16, 0.25))
 
 

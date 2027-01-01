@@ -128,15 +128,35 @@ static func _grid(st: SurfaceTool, xs: PackedFloat32Array, ss: PackedFloat32Arra
 				st.add_vertex(p + Vector3(shift, 0, out))
 
 
+const PARTS: Array[String] = ["body", "fittings", "wheels", "kitchen"]
+
+
+## Its meshes ahead of time, one a frame, for a screen that must not freeze meanwhile.
+static func prepare() -> void:
+	for part: String in PARTS:
+		if not _made.has(part):
+			_make(part)
+			await (Engine.get_main_loop() as SceneTree).process_frame
+
+
+static func _make(part: String) -> void:
+	if _made.has(part):
+		return
+	match part:
+		"body": _made.body = _body()
+		"fittings": _made.fittings = _fittings().mesh(PropMaker.material(0.55))
+		"wheels": _made.wheels = _wheels().mesh(PropMaker.material(0.6))
+		"kitchen": _made.kitchen = _kitchen().mesh(PropMaker.material(0.6))
+
+
 func _init() -> void:
 	name = "CamperVan"
 	var skin_mat := ShaderMaterial.new()
 	skin_mat.shader = load("res://scene/real/camper_van.gdshader")
 	skin_mat.set_shader_parameter("door", DOOR)
 	skin_mat.set_shader_parameter("axles", Vector2(AXLES[0], AXLES[1]))
-	if _made.is_empty():
-		_made = {"body": _body(), "fittings": _fittings().mesh(PropMaker.material(0.55)),
-			"wheels": _wheels().mesh(PropMaker.material(0.6)), "kitchen": _kitchen().mesh(PropMaker.material(0.6))}
+	for part: String in PARTS:
+		_make(part)
 	_part(_made.body, skin_mat)
 	_part(_made.fittings)
 	_part(_made.wheels)
