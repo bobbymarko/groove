@@ -259,3 +259,78 @@ func test_a_skip_is_not_metres_ridden() -> void:
 	assert_eq(Wildlife.ridden(2000.0, 7000.0), 0.0)                # a Skip
 	# Counted as ridden, 5 km skipped made a deer at a good spot all but sure on the next look.
 	assert_true(WildSpecies.encounter_chance("deer", 1.0, 1.0, 5000.0) > 0.7)
+
+
+## Level, dry ground along a trail (no chunks, nothing drawn).
+class Level extends TerrainStreamer:
+	func surface(_x: float, _z: float, _t: Trail = trail) -> float:
+		return 0.0
+	func cover_at(_x: float, _z: float) -> Dictionary:
+		return {"wood": 0.2, "edge": 0.8, "open": 0.8, "water": 0.5, "wet": false, "snow": 0.0, "biome": "summer"}
+
+
+func test_birds_on_the_ground_keep_off_the_trail() -> void:
+	# The trail is the riders': songbirds and crows feed beside it, and hop about
+	# for minutes without one of them coming onto it.
+	var trail := Trail.new()
+	var land := Level.new(trail)
+	for id in ["songbird", "crow"]:
+		for side in [-1.0, 1.0]:
+			var f := WildFlock.new()
+			var z := 300.0
+			var at := Vector3(trail.x_at(z) + side * Wildlife.VERGE.x, 0.0, z)
+			f.setup(id, land, at, 7, Vector3(side, 0.0, 0.0), 5)
+			for i in 2400:
+				f.step(0.05, Vector3(trail.x_at(0.0), 0.0, 0.0), false)
+				for b in f._birds:
+					var lat := absf((b.pos as Vector3).x - trail.x_at((b.pos as Vector3).z))
+					assert_true(lat >= WildFlock.KEEP_OFF - 0.01, "%s %.2f m from the middle" % [id, lat])
+					if lat < WildFlock.KEEP_OFF - 0.01:
+						f.free()
+						land.free()
+						return
+			f.free()
+	land.free()
+
+
+func test_birds_keep_off_a_map_routes_trail_too() -> void:
+	# A map route winds any way over the land (this one runs north, so a place's
+	# world z is nothing like its distance along the route): a bird is held off
+	# the path's nearest point, and is never moved more than a step to do it.
+	var route := GpxParser.parse_file("res://tests/fixtures/sample.gpx")
+	var rt := RouteTrail.new(route, Geo.for_route(route))
+	var land := Level.new(rt)
+	var d := rt.start + 800.0
+	var mid := rt.position_at(d)
+	var hd := rt.heading_at(d)
+	var out := Vector3(hd.z, 0.0, -hd.x).normalized()
+	for id in ["songbird", "crow"]:
+		for side in [-1.0, 1.0]:
+			var f := WildFlock.new()
+			var at: Vector3 = mid + out * side * Wildlife.VERGE.x
+			f.setup(id, land, at, 7, out * side, 5)
+			for i in 1200:
+				f.step(0.05, rt.position_at(rt.start), false)
+				for b in f._birds:
+					var p: Vector3 = b.pos
+					var n := rt.nearest(p.x, p.z, 20.0)
+					assert_true(n.z > 0.0 and absf(n.y) >= WildFlock.KEEP_OFF - 0.01, "%s %.2f m from the path" % [id, absf(n.y)])
+					assert_true(Vector2(p.x - at.x, p.z - at.z).length() < 12.0, "%s carried %.0f m from its flock" % [id, p.distance_to(at)])
+					if n.z <= 0.0 or absf(n.y) < WildFlock.KEEP_OFF - 0.01 or Vector2(p.x - at.x, p.z - at.z).length() >= 12.0:
+						f.free()
+						land.free()
+						return
+			# One put down dead on the middle goes to the verge beside it, not across the map.
+			var q := f.off_trail(mid)
+			assert_near(Vector2(q.x - mid.x, q.z - mid.z).length(), WildFlock.KEEP_OFF + 0.03, 0.02)
+			f.free()
+	land.free()
+
+
+func test_a_crossing_deer_starts_sooner_for_a_fast_rider() -> void:
+	# Slow: the usual distance. Fast: far enough that five seconds on, the rider
+	# is still well short of where it crossed.
+	assert_near(Wildlife.cross_room(40.0, 3.0), 40.0, 0.01)
+	for v in [8.0, 12.0, 18.0]:
+		var room := Wildlife.cross_room(40.0, v)
+		assert_true(room - v * Wildlife.CROSS_TIME >= Wildlife.CROSS_CLEAR - 0.01, "%.0f m/s: %.0f m" % [v, room])

@@ -70,7 +70,7 @@ func setup(sp_id: String, t: TerrainStreamer, at: Vector3, n: int, away: Vector3
 		match kind:
 			"ground_birds":
 				var r := (1.8 if sp_id == "songbird" else 4.0) * sqrt(_rng.randf())
-				var p := at + Vector3(cos(i * 2.4) * r, 0.0, sin(i * 2.4) * r)
+				var p := off_trail(at + Vector3(cos(i * 2.4) * r, 0.0, sin(i * 2.4) * r), _rng.randf_range(0.0, 0.8))
 				b.pos = Vector3(p.x, terrain.surface(p.x, p.z), p.z)
 				b.mode = "ground"
 			"water_birds":
@@ -100,6 +100,43 @@ func setup(sp_id: String, t: TerrainStreamer, at: Vector3, n: int, away: Vector3
 	# (rolled here, once: rolled anew every frame they all but always went at the far end of it)
 	_flush_at = float(WildSpecies.SPECIES[sp_id].bolt) * _rng.randf_range(0.9, 1.3)
 	_write(0.0)
+
+
+## The trail is the riders': a bird on the ground this near its middle is moved
+## out to the verge on its own side (`more` metres further still), never far:
+## at most the trail's half width and a little.
+const KEEP_OFF := TerrainStreamer.TRAIL_HALF_WIDTH + 0.6
+
+
+func off_trail(p: Vector3, more := 0.0) -> Vector3:
+	if terrain == null or terrain.trail == null:
+		return p
+	var tr := terrain.trail
+	# How far along the trail it is: on the generated strip that is its world z;
+	# a map route winds any way, so there it is the nearest point of the path.
+	var along := p.z
+	var lat := 0.0
+	if tr is RouteTrail:
+		var n := (tr as RouteTrail).nearest(p.x, p.z, KEEP_OFF + 1.0)
+		if n.z <= 0.0:
+			return p                   # nowhere near the trail
+		along = n.x
+		lat = n.y
+	else:
+		lat = p.x - tr.x_at(p.z)
+	if absf(lat) >= KEEP_OFF:
+		return p
+	# Out along the trail's own sideways there, on the side it is already on
+	# (dead on the middle: the flock's side).
+	var mid := tr.position_at(along)
+	var hd := tr.heading_at(along)
+	var out := Vector3(hd.z, 0.0, -hd.x).normalized()
+	var off := Vector3(p.x - mid.x, 0.0, p.z - mid.z).dot(out)
+	var side := signf(off) if absf(off) > 0.01 else signf(Vector3(_centre.x - mid.x, 0.0, _centre.z - mid.z).dot(out))
+	if side == 0.0:
+		side = 1.0
+	var q := p + out * (side * (KEEP_OFF + 0.03 + more) - off)
+	return Vector3(q.x, p.y, q.z)
 
 
 ## Where the flock is now (the middle of its birds still about).
@@ -153,6 +190,7 @@ func step(delta: float, rider: Vector3, rider_moving: bool) -> void:
 						var np := p + hop
 						if np.distance_to(_centre) > (2.5 if species == "songbird" else 6.0):
 							np = p - hop
+						np = off_trail(np)
 						p = Vector3(np.x, terrain.surface(np.x, np.z), np.z)
 						b.hop = 0.18
 					else:

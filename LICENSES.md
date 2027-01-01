@@ -4,6 +4,7 @@ Groove is released under the MIT License (see LICENSE). The code is copyright Bo
 The pixel art (wordmark, coach portrait, icon sprite sheet, menu background) is Bobby Marko's and is covered by the same licence.
 The splash picture (assets/images/splash.png: a night ride toward the mountains, shown while the game opens and while a ride loads) was made by TheRealFrog with Google Gemini, an AI image generator, and is offered under the same licence.
 The other loading pictures (assets/images/loading/: the same trail in autumn, in summer, in winter and under the northern lights) were made by TheRealFrog with an AI image generator and are offered under the same licence.
+The deer, fox, rabbit and raccoon (assets/animals/: models and coats) were made by Bobby Marko with Tripo, an AI 3D model generator, on paid credits, fitted to the game's skeleton by tools/import_animal.gd, and are offered under the same licence.
 
 ## Third-party
 

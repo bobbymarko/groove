@@ -10,6 +10,10 @@ extends Node3D
 
 enum State { IDLE, ALERT, MOVE_OFF, FLEE, CROSS }
 
+const SWING := 1.3                ## how far a hind foot tips forward with its leg
+const ROUND := 1.1                ## how wide a lifted hock passes the belly, of its half width
+const FOLD := 0.72               ## how short a running leg folds, of its length to the ankle
+
 ## Gaits: when each leg (fore left, fore right, hind left, hind right) lifts in
 ## the cycle, the share of it a foot is down, how high it lifts and how far a
 ## cycle carries the animal (leg lengths), body bob (leg lengths) and whether
@@ -21,21 +25,26 @@ const GAITS := {
 	"hop": {"off": [0.3, 0.34, 0.0, 0.03], "duty": 0.32, "lift": 0.3, "stride": 3.6, "bob": 0.2, "hump": true},
 }
 
+const TURNS := {"fox": 1.1, "rabbit": 0.85, "raccoon": 0.85}      ## rad
+
 ## Each species' pace (m/s): pottering, leaving, fleeing; the gaits for leaving
-## and fleeing; how fast it turns (rad/s); its idle doings with weights.
+## and fleeing; how fast it turns (rad/s); its idle doings with weights; "reach":
+## how long its strides are for its legs.
 const MOVES := {
 	"deer": {"walk": 0.9, "away": 1.5, "flee": 8.0, "away_gait": "walk", "flee_gait": "bound", "turn": 2.2,
 		"idle": {"graze": 5.0, "look": 2.0, "step": 1.5}},
 	"fox": {"walk": 1.4, "away": 3.0, "flee": 6.5, "away_gait": "trot", "flee_gait": "bound", "turn": 3.0,
 		"idle": {"trot": 4.0, "look": 1.5, "pounce": 1.0, "sniff": 1.5}},
-	"rabbit": {"walk": 0.8, "away": 2.2, "flee": 5.5, "away_gait": "hop", "flee_gait": "hop", "turn": 6.0,
+	"rabbit": {"walk": 0.8, "away": 2.2, "flee": 5.5, "away_gait": "hop", "flee_gait": "hop", "turn": 6.0, "reach": 1.5,
 		"idle": {"graze": 5.0, "look": 2.0, "hop": 1.5}},
-	"raccoon": {"walk": 0.5, "away": 0.9, "flee": 2.4, "away_gait": "walk", "flee_gait": "trot", "turn": 2.0,
+	"raccoon": {"walk": 0.5, "away": 0.9, "flee": 2.4, "away_gait": "walk", "flee_gait": "trot", "turn": 2.0, "reach": 0.72,
 		"idle": {"forage": 5.0, "step": 3.0, "look": 1.0}},
 }
 
 ## Head carriage: [neck pitch above level, head pitch] in radians.
 const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.55, -0.6]}
+
+const STRAIGHT := 0.985            ## a leg at full reach still has a little bend in it
 
 static var _skins: Dictionary = {}       ## species (+ "_graze") -> Skin: the binds are the same for every one of a kind
 
@@ -66,9 +75,12 @@ var _sw_from: Array[Vector3] = []
 var _sw_to: Array[Vector3] = []
 var _sw_t := PackedFloat32Array()        ## -1: planted; else 0..1 through a step
 var _sw_rate := PackedFloat32Array()     ## steps a second when stepping on the spot
+var _turn := 1.3                         ## how far round it looks (a short thick neck turns less)
 var _neck := Vector2.ZERO                ## pitch, yaw (eased)
 var _head := 0.0
 var _tail := -0.6
+var _sway := Vector2.ZERO                ## a long tail swinging: its root, then its tip following
+var _sway_t := 0.0
 var _ears := Vector2.ZERO
 var _ear_flick := 0.0
 var _crouch := 0.0
@@ -81,6 +93,13 @@ var _leg := 1.0
 var _last_d := INF
 var _k := 1.0                            ## its size (a fawn or kit is smaller)
 var _foot_m: Array[Vector3] = []         ## the feet in its own space (kept: _pose runs every frame)
+var _wide := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   ## how far each leg is held out to pass the belly
+var _down := -1.0                ## how far its grazing self has taken over
+var _since := 0.0                ## the last step's time
+var _g: Dictionary = {}          ## the gait it moves by now, easing over to the one asked for
+var _go := -1.0                  ## 1 on the move, 0 standing, eased between
+var _drift: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]   ## what is left of a foot's jump, easing away
+var _curl := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _ground_sent := NAN                  ## the last `ground_y` handed to the shader
 var _rest_at := Vector3.INF              ## where it stood, and how turned, when every foot was last found under its hip
 var _rest_yaw := NAN
@@ -133,6 +152,7 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 	_sw_rate.resize(AnimalGen.LEGS)
 	_sw_rate.fill(4.0)
 	_choose_idle()
+	_turn = float(TURNS.get(species, 1.3))
 	_neck = Vector2(float(POSES.graze[0]) if _action in ["graze", "forage"] else 0.0, 0.0)
 	_pose()
 
@@ -144,7 +164,7 @@ static func _skin(sp_id: String, of: String) -> Skin:
 		var skin := Skin.new()
 		var binds := AnimalGen.binds(sp_id, of)    # identity: a code-built part's vertices are in its bone's own space
 		for i in AnimalGen.BONES:
-			skin.add_bind(i, binds[i])
+			skin.add_bind(i, binds[i] if i < binds.size() else Transform3D.IDENTITY)   # (the deer was fitted before TAIL2)
 		_skins[key] = skin
 	return _skins[key]
 
@@ -290,11 +310,18 @@ func _idle(delta: float) -> void:
 		"pounce":
 			_want_speed = 0.0
 			# Crouch, spring in an arc onto the mouse, nose in the grass.
+			if _timer < 1.7 and _timer > 1.3 and (speed > 0.05 or not _settled()):
+				_timer = 1.7                      # (not before its feet are under it)
 			var t := 2.2 - _timer
 			_crouch = 0.09 * smoothstep(0.0, 0.6, t) * (1.0 - smoothstep(0.9, 1.0, t))
 			_leap = clampf((t - 0.9) / 0.45, 0.0, 1.0) if t < 1.6 else 0.0
 			if t > 0.9 and t < 1.35:
-				position += Vector3(sin(yaw), 0.0, cos(yaw)) * 2.6 * delta
+				var leapt := Vector3(sin(yaw), 0.0, cos(yaw)) * 2.6 * delta
+				position += leapt
+				for i in AnimalGen.LEGS:             # all four feet are off the ground and come along
+					_feet[i] += leapt
+					_sw_from[i] += leapt
+					_sw_to[i] += leapt
 		_:
 			_want_speed = 0.0
 	if _timer < 0.0:
@@ -317,7 +344,7 @@ func _move(delta: float) -> void:
 	# Turn, then go, no faster than the turn allows (a sharp turn slows it).
 	var dy := angle_difference(yaw, _want_yaw)
 	yaw += clampf(dy, -float(_mv.turn) * delta, float(_mv.turn) * delta)
-	var accel := 6.0 if state in [State.FLEE, State.CROSS] else 2.0
+	var accel := 6.0 if state in [State.FLEE, State.CROSS] else (2.0 if _want_speed > speed else maxf(2.0, speed * 0.9))
 	speed = move_toward(speed, _want_speed * (1.0 - 0.5 * clampf(absf(dy) - 0.6, 0.0, 1.0)), accel * delta)
 	if speed > 0.01:
 		var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
@@ -347,11 +374,13 @@ func _animate(delta: float, rider: Vector3, d: float) -> void:
 			pose = "stand"
 		State.FLEE, State.CROSS:
 			pose = "run"
+	if pose in ["graze", "sniff"] and speed > float(_mv.walk) * 1.3:
+		pose = "stand"                   # (its head goes down once it has pulled up)
 	var target: Array = POSES[pose]
 	var look := 0.0
 	if state == State.ALERT or (state == State.MOVE_OFF and d < 40.0):
 		var to := rider - position
-		look = clampf(angle_difference(yaw, atan2(to.x, to.z)), -1.3, 1.3)
+		look = clampf(angle_difference(yaw, atan2(to.x, to.z)), -_turn, _turn)
 	var rate := 3.0 if state in [State.ALERT, State.FLEE] else 1.6
 	var up := float(_sh.get("graze_up", _sh.neck_up)) if pose in ["graze", "sniff"] else float(_sh.neck_up)
 	_neck.x = lerpf(_neck.x, minf(float(target[0]) + up, 1.6), 1.0 - exp(-rate * delta))
@@ -366,20 +395,71 @@ func _animate(delta: float, rider: Vector3, d: float) -> void:
 	elif species == "rabbit":
 		tail_want = 0.5
 	_tail = lerpf(_tail, tail_want, 1.0 - exp(-4.0 * delta))
+	if _sh.has("sway"):
+		_sway_t += delta * (1.1 + speed * 1.6)
+		var swing := float(_sh.sway) * (0.45 if state == State.ALERT else 1.0)
+		_sway = Vector2(sin(_sway_t) * swing, sin(_sway_t - 1.1) * swing * 1.4)
 	# Ears: pricked when alert, flicking now and then otherwise.
 	_ear_flick -= delta
 	if _ear_flick <= 0.0 and state == State.IDLE:
 		_ear_flick = _rng.randf_range(1.5, 5.0)
 		_ears = Vector2(_rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.6, 0.6))
 	_ears = _ears.lerp(Vector2.ZERO, 1.0 - exp(-3.0 * delta))
+	# A pounce or a crouch broken off is finished, not dropped (nor held in mid-air).
+	var pouncing := state == State.IDLE and _action == "pounce"
+	if _leap > 0.0 and not pouncing:
+		_leap += delta / 0.45
+		if _leap >= 1.0:
+			_leap = 0.0
+	if not pouncing and state != State.ALERT:
+		_crouch = move_toward(_crouch, 0.0, delta * 0.4)
 	_step_feet(delta)
 
 
+## The gait for how fast it is really going: it breaks into a run, and slows out
+## of one, through the gait between.
+func _pace() -> String:
+	var fast := str(_mv.flee_gait)
+	var middle := (float(_mv.away) + float(_mv.flee)) * 0.4
+	if gait == fast and speed < middle:
+		return str(_mv.away_gait)
+	if gait != fast and speed > middle:
+		return fast
+	return gait
+
+
+func _ease_gait(delta: float) -> void:
+	var to: Dictionary = GAITS[_pace()]
+	if _g.is_empty():
+		_g = {"off": (to.off as Array).duplicate(), "hump": 1.0 if bool(to.hump) else 0.0}
+		for k in ["duty", "lift", "stride", "bob"]:
+			_g[k] = float(to[k])
+		return
+	var by := 1.0 - exp(-7.0 * delta)
+	for k in ["duty", "lift", "stride", "bob"]:
+		_g[k] = lerpf(float(_g[k]), float(to[k]), by)
+	_g.hump = lerpf(float(_g.hump), 1.0 if bool(to.hump) else 0.0, by)
+	for i in AnimalGen.LEGS:
+		var d := fposmod(float(to.off[i]) - float(_g.off[i]) + 0.5, 1.0) - 0.5
+		_g.off[i] = float(_g.off[i]) + clampf(d * by, -0.9 * delta, 0.9 * delta)      # (faster and a leg skips half its step)
+
+
 func _step_feet(delta: float) -> void:
-	var g: Dictionary = GAITS[gait]
-	var stride := float(g.stride) * _leg * _k
+	_since = delta
+	_ease_gait(delta)
+	var g := _g
+	var was: Array[Vector3] = []
+	var air: Array[bool] = []
+	for i in AnimalGen.LEGS:
+		was.append(_feet[i] + _drift[i])
+		air.append(_sw_t[i] >= 0.0)
+	# (pulled up, it is still moving until its feet are all back under it)
+	var go := 1.0 if speed > 0.05 or _leap > 0.0 or not _settled() else 0.0
+	_go = go if _go < 0.0 else move_toward(_go, go, delta * (15.0 if go > _go else 5.0))
+	var stride := float(g.stride) * _leg * _k * float(_mv.get("reach", 1.0))
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
 	if speed > 0.05:
+		_rest_yaw = NAN                  # (once it stops, its feet are to be looked at)
 		var prev := _phase
 		_phase = fposmod(_phase + delta * speed / stride, 1.0)
 		var duty := float(g.duty)
@@ -428,19 +508,27 @@ func _step_feet(delta: float) -> void:
 			var t := clampf(_sw_t[i], 0.0, 1.0)
 			var lift := float(g.lift) * _leg * _k * sin(PI * t)
 			_feet[i] = _sw_from[i].lerp(_sw_to[i], smoothstep(0.0, 1.0, t)) + Vector3.UP * lift
+	# A foot that lifts or lands early, its gait changing under it, eases to where it should be.
+	for i in AnimalGen.LEGS:
+		_drift[i] *= exp(-14.0 * delta)
+		if air[i] != (_sw_t[i] >= 0.0):
+			_drift[i] = was[i] - _feet[i]
 
 
 ## Set every bone from the feet and the head carriage.
 func _pose() -> void:
 	var inv := transform.affine_inverse()
-	var g: Dictionary = GAITS[gait]
+	if _g.is_empty():
+		_ease_gait(0.0)
+	var g := _g
+	var hump := float(g.hump)
 	var R := float(_sh.r)
 	var foot_m := _foot_m
 	foot_m.resize(AnimalGen.LEGS)
 	var fore_y := 0.0
 	var hind_y := 0.0
 	for i in AnimalGen.LEGS:
-		var f := inv * _feet[i]
+		var f := inv * (_feet[i] + _drift[i])
 		foot_m[i] = f
 		if i < 2:
 			fore_y += f.y * 0.5
@@ -450,14 +538,24 @@ func _pose() -> void:
 	var ground := (fore_y + hind_y) * 0.5
 	var moving := clampf(speed / maxf(float(_mv.walk), 0.1), 0.0, 1.0)
 	var bob := float(g.bob) * _leg * moving
-	var arc := maxf(sin(TAU * (_phase - 0.15)), 0.0) if bool(g.hump) else (0.5 + 0.5 * cos(TAU * _phase * 2.0))
+	var arc := lerpf(0.5 + 0.5 * cos(TAU * _phase * 2.0), maxf(sin(TAU * (_phase - 0.15)), 0.0), hump)
 	var body_y := float(_sh.hip) + R * AnimalGen.HIP_IN + ground + bob * arc - _crouch + _leap_arc()
 	var span := float(_sh.len) * 0.67
 	var pitch := clampf(atan2(fore_y - hind_y, span), -0.35, 0.35)
-	if bool(g.hump) and speed > 0.5:
-		pitch += 0.18 * sin(TAU * (_phase - 0.05))
-	if species == "rabbit" and speed < 0.3:
-		pitch += 0.22                                     # sitting up at the front
+	pitch += 0.18 * sin(TAU * (_phase - 0.05)) * hump * smoothstep(0.3, 1.2, speed)
+	if _leap > 0.0:
+		pitch += 0.5 * sin(TAU * _leap)                   # a pounce: up, over and nose first into the grass
+	if _sh.has("squat"):
+		var sit := smoothstep(0.7, 0.1, speed)            # settled on its haunches
+		pitch += 0.12 * sit
+		body_y -= float(_sh.squat) * sit
+	elif species == "rabbit" and not _sh.has("feet"):
+		pitch += 0.22 * smoothstep(0.7, 0.1, speed)       # sitting up at the front
+	if _sh.has("sway"):
+		# A short-necked hunter puts its nose to the ground by letting its shoulders down.
+		var low := smoothstep(0.15, 0.9, float(_sh.neck_up) - _neck.x)
+		pitch -= 0.26 * low
+		body_y -= 0.06 * _leg * low
 	var tb := Transform3D(Basis(Vector3.RIGHT, -pitch), Vector3(0.0, body_y, 0.0))
 	_bone(AnimalGen.BODY, tb)
 	# Legs: two-bone IK from hip to ankle; the foot bone from ankle to toe.
@@ -465,12 +563,65 @@ func _pose() -> void:
 		var lens: Array = _sh.fore if i < 2 else _sh.hind
 		var hip := tb * ((_sh.hips as Array)[i] as Vector3)
 		var lift := clampf(_sw_t[i], 0.0, 1.0) if _sw_t[i] >= 0.0 else 0.0
-		var curl := sin(PI * lift) * (1.1 if i < 2 else 0.6)
+		_curl[i] = lerpf(_curl[i], sin(PI * lift) * (1.1 if i < 2 else 0.6), 1.0 - exp(-_since * 40.0))
+		var curl := _curl[i]
 		var fa := (float((_sh.foot_angles as Array)[i]) if _sh.has("foot_angles") else float(_sh.foot_angle)) - curl
 		var fdir := Vector3(0.0, -cos(fa), sin(fa))
 		var toe: Vector3 = foot_m[i]
+		if _leap > 0.0:
+			# A pounce: the hind legs push off and trail, the forelegs tuck, then reach
+			# down and land first.
+			var off := smoothstep(0.0, 0.25, _leap) if i < 2 else smoothstep(0.1, 0.4, _leap)
+			off *= 1.0 - (smoothstep(0.75, 0.95, _leap) if i < 2 else smoothstep(0.82, 1.0, _leap))
+			var l := float(lens[0]) + float(lens[1]) + float(lens[2])
+			var from := Vector3(0.0, -0.62, 0.3) if i < 2 else Vector3(0.0, -0.78, -0.5)
+			var to := Vector3(0.0, -0.84, 0.42) if i < 2 else Vector3(0.0, -0.72, 0.02)
+			toe = toe.lerp(hip + tb.basis * from.lerp(to, smoothstep(0.25, 0.8, _leap)) * l, off)
+			fa -= (0.7 if i < 2 else 0.5) * off
+			fdir = Vector3(0.0, -cos(fa), sin(fa))
+		# (at once if its foot is out of its reach: bolting, or the land dropping away)
+		var go := maxf(_go, clampf((toe.distance_to(hip) / (float(lens[0]) + float(lens[1]) + float(lens[2])) - 1.0) / 0.05, 0.0, 1.0))
+		var keep_len := go > 0.0 and _sh.has("feet")      # (the built bodies stand flat-footed, past their legs' reach)
+		if keep_len:
+			# On the move a leg reaches with its shoulder (or hip) first, then its foot
+			# comes along: no part of it is ever drawn longer than it is.
+			var whole := (float(lens[0]) + float(lens[1]) + float(lens[2])) * STRAIGHT
+			var to := toe - hip
+			var over := to.length() - whole
+			if over > 0.0:
+				hip += to.normalized() * minf(over, _leg * (0.16 if i < 2 else 0.1)) * go
+				toe = toe.lerp(hip + (toe - hip).limit_length(whole), go)
+			if i > 1:
+				# A hind foot brought forward tips with the leg, its hock left behind and
+				# low (tipped back, the hock went up into the belly).
+				var ahead := atan2(toe.z - hip.z, maxf(hip.y - toe.y, 0.01))
+				fa += maxf(ahead, 0.0) * SWING * go
+				fdir = Vector3(0.0, -cos(fa), sin(fa))
+		foot_m[i] = toe
 		var ankle := toe - fdir * float(lens[2])
+		if keep_len:
+			ankle = ankle.lerp(_ankle(hip, toe, ankle, (float(lens[0]) + float(lens[1])) * STRAIGHT, float(lens[2])), go)
 		var pole := Vector3(0.0, 0.0, -1.0) if i < 2 else Vector3(0.0, 0.0, 1.0)
+		if keep_len:
+			# A leg swung through under the body: not folded up into the belly, and
+			# (hind legs) past the outside of the flank.
+			var reach := float(lens[0]) + float(lens[1])
+			var down := ankle - hip
+			if down.length() < reach * FOLD:
+				var push := down.normalized() * (reach * FOLD - down.length()) * go
+				ankle += push
+				toe += push
+			# (a hock lifted as high as the belly swings round the outside of it)
+			var at := tb.affine_inverse() * ankle
+			var out := R * float(_sh.w) * ROUND * smoothstep(1.9, 1.3, -at.y / R)
+			var room := 0.0 if i < 2 else maxf(out - absf(at.x), 0.0) * signf(hip.x) * smoothstep(0.0, 0.25 * _leg, absf(at.z - (tb.affine_inverse() * hip).z)) * go
+			_wide[i] = lerpf(_wide[i], room, 1.0 - exp(-_since * 30.0))      # (eased, or the leg twitches)
+			room = _wide[i]
+			ankle.x += room
+			ankle = ankle.lerp(hip + (ankle - hip).limit_length(reach * STRAIGHT), go)
+			toe.x += room * sin(PI * lift)            # a planted foot stays where it is
+			foot_m[i] = toe
+			pole = (pole + Vector3(signf(hip.x) * absf(room) / _leg * 5.0, 0.0, 0.0)).normalized()
 		var knee := _ik(hip, ankle, float(lens[0]), float(lens[1]), pole)
 		var b := AnimalGen.LEG0 + i * 3
 		_bone(b, _seg(hip, knee))
@@ -485,10 +636,11 @@ func _pose() -> void:
 		# A fitted model's neck in two, bending along its length.
 		var bend := neck_bend(_neck.x, float(_sh.neck_up))
 		var half := float(_sh.neck[0]) * 0.5
-		var d1 := turn * Vector3(0.0, sin(bend.x), cos(bend.x))
-		var d2 := turn * Vector3(0.0, sin(bend.y), cos(bend.y))
-		_bone(AnimalGen.NECK, _seg_dir(nb, d1, side))
-		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, side))
+		# (turning to look, each part of it takes a share, or its throat tears)
+		var d1 := Basis(Vector3.UP, _neck.y * 0.33) * Vector3(0.0, sin(bend.x), cos(bend.x))
+		var d2 := Basis(Vector3.UP, _neck.y * 0.67) * Vector3(0.0, sin(bend.y), cos(bend.y))
+		_bone(AnimalGen.NECK, _seg_dir(nb, d1, Basis(Vector3.UP, _neck.y * 0.33) * Vector3.RIGHT))
+		_bone(AnimalGen.NECK2, _seg_dir(nb + d1 * half, d2, Basis(Vector3.UP, _neck.y * 0.67) * Vector3.RIGHT))
 		hb = nb + d1 * half + d2 * half
 	else:
 		var ndir := turn * Vector3(0.0, sin(_neck.x), cos(_neck.x))
@@ -507,7 +659,10 @@ func _pose() -> void:
 		var edir := th.basis * Vector3(s * 0.55, up, -0.35 + flick * 0.5).normalized()
 		_bone(AnimalGen.EAR_L + e, _seg_dir(th * at, edir, th.basis * Vector3(0.0, 0.0, -1.0) * s))
 	var tdir := Vector3(0.0, sin(_tail), -cos(_tail))
-	_bone(AnimalGen.TAIL, _seg_dir(tb * (_sh.tail_at as Vector3), tb.basis * tdir, Vector3.RIGHT))
+	var tail_t := _seg_dir(tb * (_sh.tail_at as Vector3), (tb.basis * tdir).rotated(Vector3.UP, _sway.x), Vector3.RIGHT)
+	_bone(AnimalGen.TAIL, tail_t)
+	var tail_mid := tail_t * Vector3(0.0, 0.0, float(_sh.tail[0]) * 0.5)
+	_bone(AnimalGen.TAIL2, _seg_dir(tail_mid, tail_t.basis.z.rotated(Vector3.UP, _sway.y), Vector3.RIGHT))
 	var moved := position.y != _ground_sent       # (true the first time: nothing equals NAN)
 	_ground_sent = position.y
 	if _mesh != null and moved:
@@ -515,8 +670,13 @@ func _pose() -> void:
 	if _graze_mesh != null:
 		# Head down past halfway to grazing: show it as drawn grazing.
 		var down := _neck.x < (float(_sh.neck_up) + float(_sh.graze_neck)) * 0.5
-		_graze_mesh.visible = down
-		_mesh.visible = not down
+		var was := _down
+		_down = (1.0 if down else 0.0) if _down < 0.0 else move_toward(_down, 1.0 if down else 0.0, _since * 7.0)
+		_graze_mesh.visible = _down > 0.0
+		_mesh.visible = _down < 1.0
+		if _down != was:                 # one gives way to the other, pixel by pixel
+			_mesh.set_instance_shader_parameter(&"shown", 1.0 - _down)
+			_graze_mesh.set_instance_shader_parameter(&"shown", -_down if _down < 1.0 else 1.0)
 		if moved:
 			_graze_mesh.set_instance_shader_parameter(&"ground_y", position.y)
 
@@ -576,6 +736,11 @@ static func rest_bones(sp_id: String, rig: Dictionary, neck := NAN, head := NAN)
 	return out
 
 
+## Standing with every foot where it belongs.
+func _settled() -> bool:
+	return not is_nan(_rest_yaw) and maxf(maxf(_sw_t[0], _sw_t[1]), maxf(_sw_t[2], _sw_t[3])) < 0.0
+
+
 func _leap_arc() -> float:
 	return 0.35 * sin(PI * _leap) if _leap > 0.0 else 0.0
 
@@ -583,6 +748,20 @@ func _leap_arc() -> float:
 func _bone(bone: int, t: Transform3D) -> void:
 	_skel.set_bone_pose_position(bone, t.origin)
 	_skel.set_bone_pose_rotation(bone, t.basis.get_rotation_quaternion())
+
+
+## Where the ankle goes: as asked if the leg above reaches it, else with the heel
+## lifted (the foot turned about its toe) just far enough that it does.
+static func _ankle(hip: Vector3, toe: Vector3, asked: Vector3, leg: float, foot: float) -> Vector3:
+	if asked.distance_to(hip) <= leg:
+		return asked
+	var to := toe - hip
+	var d := maxf(to.length(), 1e-4)
+	var dir := to / d
+	var x := clampf((leg * leg - foot * foot + d * d) / (2.0 * d), -leg, leg)
+	var off := asked - hip
+	off -= dir * off.dot(dir)
+	return hip + dir * x + off.normalized() * sqrt(maxf(leg * leg - x * x, 0.0))
 
 
 ## A bone from a to b: its z along the bone, x across (the body's side).

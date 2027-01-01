@@ -17,7 +17,8 @@ const EAR_R := 4
 const TAIL := 5
 const LEG0 := 6          ## legs: fore left, fore right, hind left, hind right; 3 bones each (upper, lower, foot)
 const NECK2 := 18        ## a fitted model's upper neck (its neck bends along its length)
-const BONES := 19
+const TAIL2 := 19        ## and the far half of its tail, which trails and sways
+const BONES := 20
 const HIP_IN := 0.12     ## hip joints this share of the body's radius below its middle
 const LEGS := 4
 
@@ -148,8 +149,8 @@ static func shape_from(species: String, rig: Dictionary) -> Dictionary:
 			hi = np
 		else:
 			lo = np
-	# (but no lower than level: further, one skin bends too far at the shoulders)
-	out["graze_up"] = maxf(lo, 0.35) - float(graze[0])
+	# (but no lower than its skin bears at the shoulders)
+	out["graze_up"] = maxf(lo, float(out.get("graze_low", 0.35))) - float(graze[0])
 	return out
 
 
