@@ -25,7 +25,7 @@ const SHADOW_REACH := 12.0       ## a rider behind the camera but this near may 
 const CEL := preload("res://scene/post/cel.gdshader")
 const LISTED := 5
 const KITS: Array[Color] = [Color("c8452f"), Color("2f6fb0"), Color("d9a02b"), Color("3f8f5a"), Color("8a4f9e"), Color("d8d9dc"), Color("d06a9a"), Color("2f9a9a")]
-const MEN_HAIR: Array[String] = ["hair_short_a", "hair_messy", "hair_crop"]
+const MEN_HAIR: Array[String] = ["hair_short_a", "hair_messy", "hair_crop", "hair_fade", "hair_short_c"]
 const WOMEN_HAIR: Array[String] = ["hair_ponytail", "hair_bob", "hair_braid"]
 const HAIR: Array[String] = ["#3a2a1e", "#16130f", "#8a5a2a"]
 const BOTTOMS: Array[String] = ["bottom_shorts", "bottom_cycling"]
@@ -291,7 +291,7 @@ static func stand_in(id: int) -> Dictionary:
 	var n := id / 2
 	var look := CharacterLook.default_look("female" if woman else "male")
 	look.skin = ["tan", "dark"][n % 2] if woman else ["fair", "brown"][n % 2]
-	look.parts.hair = {"id": (WOMEN_HAIR if woman else MEN_HAIR)[n % 3], "color": HAIR[(n + id) % HAIR.size()]}
+	look.parts.hair = {"id": (WOMEN_HAIR[n % WOMEN_HAIR.size()] if woman else MEN_HAIR[n % MEN_HAIR.size()]), "color": HAIR[(n + id) % HAIR.size()]}
 	look.parts.top.color = "#" + KITS[id % KITS.size()].to_html(false)
 	look.parts.bottom = {"id": BOTTOMS[n % BOTTOMS.size()], "color": "#22252c"}
 	return CharacterLook.sanitize(look)

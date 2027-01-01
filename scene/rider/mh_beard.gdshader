@@ -7,6 +7,7 @@ render_mode cull_disabled;
 // metres; UV2 is how thickly it grows there and how far along the hair this layer is.
 
 uniform vec3 tint : source_color = vec3(0.2, 0.14, 0.1);
+uniform float gloss = 0.25;        // clipped hair under locks has next to none: a lamp would show through as pale skin
 uniform float hair = 0.00085;      // metres from one hair to the next
 
 float hash(vec2 p) {
@@ -41,6 +42,6 @@ void fragment() {
 	AO = mix(0.4, 1.0, h);
 	AO_LIGHT_AFFECT = 0.5;
 	ROUGHNESS = 0.75;
-	SPECULAR = 0.25;
-	BACKLIGHT = tint * 0.2;
+	SPECULAR = gloss;
+	BACKLIGHT = tint * min(gloss, 0.2);
 }

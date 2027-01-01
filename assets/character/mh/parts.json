@@ -361,58 +361,73 @@
    "kind": "hair",
    "name": "Short",
    "color": "#3a2a1e",
-   "license": "CC0",
-   "author": "MakeHuman Community",
+   "license": "Groove",
+   "author": "Groove",
    "bodies": {
     "male": {
      "file": "male/hair_short_a.glb",
-     "tex": "textures/short02.png",
-     "normal": "textures/short02_n.jpg"
+     "fuzz": "male/hair_short_a_fuzz.glb",
+     "tex": "textures/hair_strands.png"
     }
    }
   },
   {
-   "id": "hair_short_b",
+   "id": "hair_fade",
    "kind": "hair",
-   "name": "Short spiky",
-   "color": "#2a2420",
-   "license": "CC0",
-   "author": "MakeHuman Community",
+   "name": "Fade",
+   "color": "#2a1e16",
+   "license": "Groove",
+   "author": "Groove",
    "bodies": {
     "male": {
-     "file": "male/hair_short_b.glb",
-     "tex": "textures/short04.png",
-     "normal": "textures/short04_n.jpg"
+     "file": "male/hair_fade.glb",
+     "fuzz": "male/hair_fade_fuzz.glb",
+     "tex": "textures/hair_strands.png"
     }
    }
   },
   {
    "id": "hair_short_c",
    "kind": "hair",
-   "name": "Short side part",
+   "name": "Side part",
    "color": "#4a3424",
-   "license": "CC0",
-   "author": "MakeHuman Community",
+   "license": "Groove",
+   "author": "Groove",
    "bodies": {
     "male": {
      "file": "male/hair_short_c.glb",
-     "tex": "textures/short01.png",
-     "normal": "textures/short01_n.jpg"
+     "fuzz": "male/hair_short_c_fuzz.glb",
+     "tex": "textures/hair_strands.png"
     }
    }
   },
   {
-   "id": "hair_crop",
+   "id": "hair_swept",
    "kind": "hair",
-   "name": "Crop",
-   "color": "#1c1a18",
-   "license": "CC0",
-   "author": "MakeHuman Community",
+   "name": "Swept back",
+   "color": "#5a3e28",
+   "license": "Groove",
+   "author": "Groove",
    "bodies": {
     "male": {
-     "file": "male/hair_crop.glb",
-     "tex": "textures/short03.png",
-     "normal": "textures/short03_n.jpg"
+     "file": "male/hair_swept.glb",
+     "fuzz": "male/hair_swept_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_manbun",
+   "kind": "hair",
+   "name": "Man bun",
+   "color": "#3a2618",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/hair_manbun.glb",
+     "fuzz": "male/hair_manbun_fuzz.glb",
+     "tex": "textures/hair_strands.png"
     }
    }
   },
@@ -421,13 +436,56 @@
    "kind": "hair",
    "name": "Messy",
    "color": "#6a4a2c",
-   "license": "CC0",
-   "author": "MakeHuman Community",
+   "license": "Groove",
+   "author": "Groove",
    "bodies": {
     "male": {
      "file": "male/hair_messy.glb",
-     "tex": "textures/cortu_short_messy_hair.png",
-     "normal": "textures/cortu_short_messy_hair_n.jpg"
+     "fuzz": "male/hair_messy_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_short_b",
+   "kind": "hair",
+   "name": "Spiky",
+   "color": "#2a2420",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/hair_short_b.glb",
+     "fuzz": "male/hair_short_b_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_crop",
+   "kind": "hair",
+   "name": "Crop",
+   "color": "#1c1a18",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/hair_crop.glb",
+     "fuzz": "male/hair_crop_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_buzz",
+   "kind": "hair",
+   "name": "Buzz cut",
+   "color": "#3a2a1e",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "male": {
+     "file": "male/hair_buzz_fuzz.glb"
     }
    }
   },
@@ -441,8 +499,8 @@
    "bodies": {
     "male": {
      "file": "male/hair_afro.glb",
-     "tex": "textures/afro01.png",
-     "normal": "textures/afro01_n.jpg"
+     "fuzz": "male/hair_afro_fuzz.glb",
+     "tex": "textures/hair_strands.png"
     },
     "female": {
      "file": "female/hair_afro.glb",

@@ -48,11 +48,7 @@ MEN = ("hair_short_a", "hair_short_b", "hair_short_c", "hair_crop", "hair_messy"
 WOMEN = ("hair_bob", "hair_ponytail", "hair_long", "hair_braid", "hair_bun", "hair_wavy", "top_tank", "bottom_tights")
 # id, kind, display name, source (str, or {body: str}), folder, default colour
 PARTS = [
-    ("hair_short_a", "hair", "Short", "short02", "hair", "#3a2a1e"),
-    ("hair_short_b", "hair", "Short spiky", "short04", "hair", "#2a2420"),
-    ("hair_short_c", "hair", "Short side part", "short01", "hair", "#4a3424"),
-    ("hair_crop", "hair", "Crop", "short03", "hair", "#1c1a18"),
-    ("hair_messy", "hair", "Messy", "cortu_short_messy_hair", "hair", "#6a4a2c"),
+    # The men's own hair is grown by tools/build_hair.py: run that after this.
     ("hair_afro", "hair", "Afro", "afro01", "hair", "#1a1614"),
     ("hair_bob", "hair", "Bob", "toigo_blunt_bob", "hair", "#5a3a22"),
     ("hair_ponytail", "hair", "Ponytail", "ponytail01", "hair", "#7a5230"),

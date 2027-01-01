@@ -19,7 +19,7 @@ func test_catalog_files_are_there() -> void:
 		assert_true(str(p.license) in ["CC0", "Groove"], str(p.id))
 		for body: String in p.bodies:
 			assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].file)), str(p.bodies[body].file))
-			if str(p.bodies[body].tex) != "":       # beards are drawn, not pictures
+			if str(p.bodies[body].get("tex", "")) != "":       # beards and clipped hair are drawn, not pictures
 				assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].tex)), str(p.bodies[body].tex))
 
 
@@ -233,3 +233,25 @@ func test_nothing_a_rider_loads_is_left_out_of_releases() -> void:
 			var code := FileAccess.get_file_as_string("res://scene/rider/" + f)
 			for dir: String in ["camp", "tools", "tests", "design", "build"]:
 				assert_true(not ('"res://%s/' % dir) in code, "%s loads from %s/" % [f, dir])
+
+
+## The men's grown hair (tools/build_hair.py) is all there, grows on the head, and stays out of his eyes.
+func test_mens_hair_keeps_out_of_his_eyes() -> void:
+	var grown := 0
+	for h: Dictionary in CharacterLook.parts_of("hair", "male"):
+		var entry: Dictionary = h.bodies.male
+		for file: String in [entry.file, entry.get("fuzz", "")]:
+			if file == "":
+				continue
+			var root := (load(CharacterLook.DIR + file) as PackedScene).instantiate()
+			var near := 0
+			var count := 0
+			for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+				for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+					count += 1
+					near += int(v.z > 0.125 and v.y < 0.80 and absf(v.x) < 0.055)
+			assert_true(count > 300, "%s has hair in %s" % [h.id, file])
+			assert_eq(near, 0, "%s is in his eyes" % h.id)
+			root.free()
+		grown += 1
+	assert_eq(grown, 10)

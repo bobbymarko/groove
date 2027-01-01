@@ -12,6 +12,7 @@ const SKIN_SHADER := preload("res://scene/rider/mh_skin.gdshader")
 const CLOTH_SHADER := preload("res://scene/rider/mh_cloth.gdshader")
 const GEAR_SHADER := preload("res://scene/rider/mh_gear.gdshader")
 const HAIR_SHADER := preload("res://scene/rider/mh_hair.gdshader")
+const LOCKS_SHADER := preload("res://scene/rider/mh_locks.gdshader")
 const BEARD_SHADER := preload("res://scene/rider/mh_beard.gdshader")
 const STUBBLE_SHADER := preload("res://scene/rider/mh_stubble.gdshader")
 const BROW_SHADER := preload("res://scene/rider/mh_brow.gdshader")
@@ -323,6 +324,8 @@ func _hair_material(entry: Dictionary, color: Color) -> ShaderMaterial:
 
 func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 	var entry: Dictionary = p.bodies[look.body]
+	if entry.has("fuzz"):      # the clipped hair under the locks (tools/build_hair.py)
+		_wear(slot, {"id": p.id, "bodies": {look.body: {"file": entry.fuzz}}}, color, worn)
 	var scene := load(CharacterLook.DIR + str(entry.file)) as PackedScene
 	if scene == null:
 		return
@@ -333,6 +336,17 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		hairs.shader = STUBBLE_SHADER if p.id == "beard_scruffy" else BEARD_SHADER
 		hairs.set_shader_parameter("tint", color)
 		m = hairs
+	elif slot == "hair" and not entry.has("tex"):      # hair by hair, as a beard is
+		m = ShaderMaterial.new()
+		m.shader = BEARD_SHADER
+		m.set_shader_parameter("tint", color)
+		m.set_shader_parameter("hair", 0.00062)
+		m.set_shader_parameter("gloss", 0.03)
+	elif slot == "hair" and p.bodies[look.body].has("fuzz"):
+		m = ShaderMaterial.new()
+		m.shader = LOCKS_SHADER
+		m.set_shader_parameter("hair_tex", _tex(entry.tex))
+		m.set_shader_parameter("tint", color)
 	elif slot == "hair":
 		m = _hair_material(entry, color)
 	elif entry.get("gear", false):

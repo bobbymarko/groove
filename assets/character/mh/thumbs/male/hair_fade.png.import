@@ -2,28 +2,28 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cnjd7a824udfi"
-path="res://.godot/imported/short03.png-77bf8f4c24009e4a1f14805064997d9b.ctex"
+uid="uid://dokpl4kr01ktm"
+path="res://.godot/imported/hair_fade.png-41965def31e921b8b0df5ebdf343f0c5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/character/mh/textures/short03.png"
-dest_files=["res://.godot/imported/short03.png-77bf8f4c24009e4a1f14805064997d9b.ctex"]
+source_file="res://assets/character/mh/thumbs/male/hair_fade.png"
+dest_files=["res://.godot/imported/hair_fade.png-41965def31e921b8b0df5ebdf343f0c5.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
-compress/lossy_quality=0.85
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=2
+compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

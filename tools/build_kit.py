@@ -127,6 +127,7 @@ class Mesh:
     def __init__(self, P, F, UV=None):
         self.P, self.F, self.UV = np.asarray(P, float), np.asarray(F, int), UV
         self.W = None; self.hard = None      # hard: per vertex (roughness, metal)
+        self.N = None                        # normals of its own (hair lies on a head's)
 
     def normals(self):
         n = np.cross(self.P[self.F[:, 1]] - self.P[self.F[:, 0]], self.P[self.F[:, 2]] - self.P[self.F[:, 0]])
@@ -424,7 +425,7 @@ def noise(P, scale, seed=0):
 def write_glb(body, part, m):
     """The part on the body's own skeleton (its very joints and bind poses)."""
     W = m.W; top = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, top, 1); w /= np.maximum(w.sum(1), 1e-9)[:, None]
-    N = m.normals()
+    N = m.normals() if m.N is None else m.N
     # A vertex for each corner with its own UV.
     flat = m.F.reshape(-1); uv = m.UV.reshape(-1, 2)
     key = np.concatenate([flat[:, None], np.round(uv * 65536).astype(np.int64)], 1)
@@ -1078,4 +1079,4 @@ def main():
     json.dump(cat, open(path, "w"), indent=1)
 
 
-main()
+if __name__ == "__main__": main()
