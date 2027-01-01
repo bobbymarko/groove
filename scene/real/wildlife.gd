@@ -15,6 +15,9 @@ const MAX_GROUPS := 3
 const SPOT_RANGE := 85.0         ## seen: this near and in front of the rider
 const GONE_AT := 280.0
 const CROSS_EVERY := 180.0       ## seconds between deer crossings at most
+const CROSS_TIME := 5.0          ## seconds a deer takes to turn, start and bound across
+const CROSS_CLEAR := 18.0        ## metres still between it and the rider when it is over
+const VERGE := Vector2(2.4, 5.0) ## metres off the trail's middle for birds on the ground: beside it, never on it
 const FAR_STEP := 110.0          ## beyond this a slow animal is stepped every FAR_EVERY frames (past every species' notice range)
 const FAR_EVERY := 3
 const SEASONS: Array[String] = ["winter", "autumn", "spring"]    ## the biomes that are a season of their own (the rest: summer)
@@ -36,6 +39,7 @@ var _clock := 0.0
 var _last_cross := -INF
 var _count := 0
 var _frame := 0
+var _speed := 0.0                 ## the rider's, m/s: a crossing deer must be over and gone before the rider is there
 
 
 func _init() -> void:
@@ -64,6 +68,7 @@ static func ridden(last_d: float, distance: float) -> float:
 
 func update(delta: float, rider: Vector3, distance: float, rider_speed: float, look: Vector3) -> void:
 	_clock += delta
+	_speed = rider_speed
 	var moved := ridden(_last_d, distance)
 	_last_d = distance
 	_since += moved
@@ -92,7 +97,7 @@ func update(delta: float, rider: Vector3, distance: float, rider_speed: float, l
 		var members: Array = g.members
 		if g.get("cross_to") != null and members.size() > 0:
 			var lead := members[0] as Node3D
-			if lead.position.distance_to(rider) < float(g.cross_at):
+			if lead.position.distance_to(rider) < cross_room(float(g.cross_at), rider_speed):
 				for m in members:
 					(m as WildAnimal).cross(g.cross_to + Vector3(_rng.randf_range(-3, 3), 0.0, _rng.randf_range(-3, 3)))
 				g.cross_to = null
@@ -134,6 +139,13 @@ func update(delta: float, rider: Vector3, distance: float, rider_speed: float, l
 			_groups.remove_at(gi)
 
 
+## How far ahead of the rider a deer may start across the trail: `least`, or
+## further for a fast rider, so it is across (some 5 s from standing 22 m off)
+## and well clear before the rider gets there.
+static func cross_room(least: float, rider_speed: float) -> float:
+	return maxf(least, rider_speed * CROSS_TIME + CROSS_CLEAR)
+
+
 ## One look at the land ahead: maybe an encounter there.
 func _consider(distance: float, metres: float) -> void:
 	if _gap > 0.0 or _groups.size() >= MAX_GROUPS:
@@ -162,8 +174,8 @@ func _spot(id: String, distance: float, ahead := -1.0, lat := -1.0, sight := tru
 	var d := distance + (ahead if ahead > 0.0 else _rng.randf_range(AHEAD.x, AHEAD.y))
 	var side := 1.0 if _rng.randf() < 0.5 else -1.0
 	if lat < 0.0:
-		lat = {"rabbit": _rng.randf_range(7.0, 30.0), "raccoon": _rng.randf_range(10.0, 45.0), "songbird": _rng.randf_range(0.0, 1.2),
-			"crow": _rng.randf_range(0.0, 2.5) if _rng.randf() < 0.6 else _rng.randf_range(18.0, 50.0), "hawk": _rng.randf_range(30.0, 90.0), "geese": 0.0, "duck": 0.0}.get(id, _rng.randf_range(14.0, 60.0))
+		lat = {"rabbit": _rng.randf_range(7.0, 30.0), "raccoon": _rng.randf_range(10.0, 45.0), "songbird": _rng.randf_range(VERGE.x, VERGE.y),
+			"crow": _rng.randf_range(VERGE.x + 1.0, VERGE.y + 3.0) if _rng.randf() < 0.6 else _rng.randf_range(18.0, 50.0), "hawk": _rng.randf_range(30.0, 90.0), "geese": 0.0, "duck": 0.0}.get(id, _rng.randf_range(14.0, 60.0))
 	var p := trail.position_at(d)
 	var hd := trail.heading_at(d)
 	var out := Vector3(hd.z, 0.0, -hd.x).normalized() * side
@@ -210,7 +222,7 @@ func _in_sight(a: Vector3, b: Vector3) -> bool:
 func _forced_spot(id: String, distance: float) -> Dictionary:
 	var spot := {}
 	for i in 20:
-		var lat := _rng.randf_range(0.0, 1.5) if id in ["songbird", "crow"] else _rng.randf_range(force_lat.x, force_lat.y)
+		var lat := _rng.randf_range(VERGE.x, VERGE.y) if id in ["songbird", "crow"] else _rng.randf_range(force_lat.x, force_lat.y)
 		spot = _spot(id, distance, _rng.randf_range(40.0, 55.0), lat)
 		if not spot.is_empty():
 			break
@@ -235,7 +247,7 @@ func _spawn(id: String, spot: Dictionary, distance: float) -> void:
 	# A deer crossing: in woods, now and then, never early in the ride or in rain.
 	if id == "deer" and float(cover.wood) + float(cover.edge) > 0.5 and _clock > 60.0 and _clock - _last_cross > CROSS_EVERY \
 			and rain < 0.3 and _rng.randf() < 0.35 and force.is_empty():
-		var near := _spot(id, distance, _rng.randf_range(70.0, 85.0), 22.0)
+		var near := _spot(id, distance, cross_room(_rng.randf_range(70.0, 85.0), _speed) + 25.0 * float(_speed > 8.0), 22.0)
 		# (only a crossing that found its place counts: the wait until the next, and one or two deer)
 		if not near.is_empty():
 			_last_cross = _clock

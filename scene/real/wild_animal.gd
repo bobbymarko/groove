@@ -579,7 +579,9 @@ func _pose() -> void:
 			toe = toe.lerp(hip + tb.basis * from.lerp(to, smoothstep(0.25, 0.8, _leap)) * l, off)
 			fa -= (0.7 if i < 2 else 0.5) * off
 			fdir = Vector3(0.0, -cos(fa), sin(fa))
-		var keep_len := _go > 0.0 and _sh.has("feet")      # (the built bodies stand flat-footed, past their legs' reach)
+		# (at once if its foot is out of its reach: bolting, or the land dropping away)
+		var go := maxf(_go, clampf((toe.distance_to(hip) / (float(lens[0]) + float(lens[1]) + float(lens[2])) - 1.0) / 0.05, 0.0, 1.0))
+		var keep_len := go > 0.0 and _sh.has("feet")      # (the built bodies stand flat-footed, past their legs' reach)
 		if keep_len:
 			# On the move a leg reaches with its shoulder (or hip) first, then its foot
 			# comes along: no part of it is ever drawn longer than it is.
@@ -587,18 +589,18 @@ func _pose() -> void:
 			var to := toe - hip
 			var over := to.length() - whole
 			if over > 0.0:
-				hip += to.normalized() * minf(over, _leg * (0.16 if i < 2 else 0.1)) * _go
-				toe = toe.lerp(hip + (toe - hip).limit_length(whole), _go)
+				hip += to.normalized() * minf(over, _leg * (0.16 if i < 2 else 0.1)) * go
+				toe = toe.lerp(hip + (toe - hip).limit_length(whole), go)
 			if i > 1:
 				# A hind foot brought forward tips with the leg, its hock left behind and
 				# low (tipped back, the hock went up into the belly).
 				var ahead := atan2(toe.z - hip.z, maxf(hip.y - toe.y, 0.01))
-				fa += maxf(ahead, 0.0) * SWING * _go
+				fa += maxf(ahead, 0.0) * SWING * go
 				fdir = Vector3(0.0, -cos(fa), sin(fa))
 		foot_m[i] = toe
 		var ankle := toe - fdir * float(lens[2])
 		if keep_len:
-			ankle = ankle.lerp(_ankle(hip, toe, ankle, (float(lens[0]) + float(lens[1])) * STRAIGHT, float(lens[2])), _go)
+			ankle = ankle.lerp(_ankle(hip, toe, ankle, (float(lens[0]) + float(lens[1])) * STRAIGHT, float(lens[2])), go)
 		var pole := Vector3(0.0, 0.0, -1.0) if i < 2 else Vector3(0.0, 0.0, 1.0)
 		if keep_len:
 			# A leg swung through under the body: not folded up into the belly, and
@@ -606,17 +608,17 @@ func _pose() -> void:
 			var reach := float(lens[0]) + float(lens[1])
 			var down := ankle - hip
 			if down.length() < reach * FOLD:
-				var push := down.normalized() * (reach * FOLD - down.length()) * _go
+				var push := down.normalized() * (reach * FOLD - down.length()) * go
 				ankle += push
 				toe += push
 			# (a hock lifted as high as the belly swings round the outside of it)
 			var at := tb.affine_inverse() * ankle
 			var out := R * float(_sh.w) * ROUND * smoothstep(1.9, 1.3, -at.y / R)
-			var room := 0.0 if i < 2 else maxf(out - absf(at.x), 0.0) * signf(hip.x) * smoothstep(0.0, 0.25 * _leg, absf(at.z - (tb.affine_inverse() * hip).z)) * _go
+			var room := 0.0 if i < 2 else maxf(out - absf(at.x), 0.0) * signf(hip.x) * smoothstep(0.0, 0.25 * _leg, absf(at.z - (tb.affine_inverse() * hip).z)) * go
 			_wide[i] = lerpf(_wide[i], room, 1.0 - exp(-_since * 30.0))      # (eased, or the leg twitches)
 			room = _wide[i]
 			ankle.x += room
-			ankle = ankle.lerp(hip + (ankle - hip).limit_length(reach * STRAIGHT), _go)
+			ankle = ankle.lerp(hip + (ankle - hip).limit_length(reach * STRAIGHT), go)
 			toe.x += room * sin(PI * lift)            # a planted foot stays where it is
 			foot_m[i] = toe
 			pole = (pole + Vector3(signf(hip.x) * absf(room) / _leg * 5.0, 0.0, 0.0)).normalized()
