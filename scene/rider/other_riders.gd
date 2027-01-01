@@ -167,12 +167,21 @@ func place_tags() -> void:
 	_spread_tags()
 
 
+## The ride came into another biome: everyone's wheels throw up its ground.
+func set_ground(snow: bool, dark: bool, biome: String) -> void:
+	for id in _shown:
+		(_shown[id].dust as WheelDust).set_ground(snow, dark, biome)
+
+
 ## What a rider leaves behind, as we do: dust off the rear wheel and a tyre track.
 func _trail_behind(s: Dictionary, r: Rider, track: RiderTrack, away: float) -> void:
 	var rolling := away < TRACKS and track.riding
 	var snow: float = _scene.snow_at(r.global_position) if rolling and _scene.real else 0.0
-	(s.dust as WheelDust).update(track.speed if rolling and away < DUSTY else 0.0, _scene._rain, snow)
-	if rolling and track.speed > 0.05:
+	# (A mod with a trail of its own hides ours: everyone's, not just our own rider's.)
+	(s.dust as WheelDust).visible = _scene.dust.visible
+	(s.marks as TreadMarks).visible = _scene.marks.visible
+	(s.dust as WheelDust).update(track.speed if rolling and away < DUSTY and _scene.dust.visible else 0.0, _scene._rain, snow)
+	if rolling and _scene.marks.visible and track.speed > 0.05:
 		var marks: TreadMarks = s.marks
 		marks.snow = snow
 		marks.add(r.to_global(Vector3(0.0, 0.0, -0.55)), r.global_transform.basis.x, _scene.terrain.surface)
@@ -219,7 +228,7 @@ func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	var dust := WheelDust.new()
 	dust.position = Vector3(0.0, 0.04, -0.62)
 	dust.set_real(_scene.real != null, PUFFS)
-	dust.set_ground(_scene.snowy(), bool(ScenePreset.get_preset(Palette.preset_id).get("dust_dark", false)), _scene.biome_here())
+	dust.set_ground(_scene.snowy(), _scene.dusty_dark(), _scene.biome_here())
 	r.add_child(dust)
 	var marks := TreadMarks.new(_scene.real != null)       # (its own place in the world; it goes when its rider does)
 	marks.keep = TRACK_KEEP_REAL if _scene.real else TRACK_KEEP
@@ -233,6 +242,9 @@ func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 ## realistic one (a black tyre went pale): plain lit materials in the same colours.
 ## (Also for anything else painted that way: a weapon in the Apocalypse.)
 static func light_bike(r: Node) -> void:
+	for chain: MultiMeshInstance3D in r.find_children("*", "MultiMeshInstance3D", true, false):
+		if _is_cel(chain.material_override):
+			chain.material_override = _lit(chain.material_override)
 	for mi: MeshInstance3D in r.find_children("*", "MeshInstance3D", true, false):
 		if _is_cel(mi.material_override):
 			mi.material_override = _lit(mi.material_override)

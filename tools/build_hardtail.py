@@ -5,8 +5,10 @@
 # Written in the game's axes: +Z forward, +Y up, +X the rider's left, metres, tyres on y = 0,
 # the bottom bracket at z = 0. Parts (their origins are what they turn about):
 #   Frame, Steer (fork, stem, bars: at the head tube's foot), WheelFront, WheelRear (hubs),
-#   Crank (bottom bracket; its -X arm points down), Pedal (its middle), Saddle (middle of its top), Post.
-import bpy, sys, math
+#   Crank (bottom bracket; its -X arm points down), Pedal (its middle), Saddle (middle of its top), Post,
+#   LinkOuter and LinkInner (one link of chain each, lying along Z), Jockey (a wheel of the rear mech).
+# Where the chain runs goes in <name>_chain.json beside it, for the game to lay the links along.
+import bpy, sys, math, json
 from math import sin, cos, pi, radians, sqrt
 from mathutils import Vector as V, Matrix
 
@@ -230,7 +232,7 @@ for s in (-1, 1):
     f.tube([bo - nor * 0.040 + x * 0.006 - dn * 0.05, bo - nor * 0.030 + x * 0.026 - dn * 0.02, bo + x * 0.0385 + dn * 0.015, bo + nor * 0.020 + x * 0.033 + dn * 0.05, bo + nor * 0.012 + x * 0.02 + dn * 0.0945, bo - nor * 0.030 + x * 0.008 + dn * 0.0945, bo - nor * 0.040 + x * 0.006 + dn * 0.05], 0.0028, "black", n=7, smooth=5)
 f.box(bo - nor * 0.0405, (0.016, 0.11, 0.004), "black", y=dn)
 
-# --------------------------------------------- chain, mech: on the frame, they do not turn
+# --------------------------------------------- the chain's path; the mech is on the frame
 PITCH = 0.0127
 ring_r, cog_r = 32 * PITCH / (2 * pi), 21 * PITCH / (2 * pi)
 RING_X, COG_X = -0.052, -0.0525
@@ -259,26 +261,31 @@ for i in range(4):
     path += [c + V((cos(a0 + (a1 - a0) * j / k), sin(a0 + (a1 - a0) * j / k))) * abs(r) for j in range(k + 1)]
 length = sum((path[i] - path[i - 1]).length for i in range(len(path)))
 links = int(round(length / PITCH / 2)) * 2
-at, pins, walked, i = 0.0, [], 0.0, 0
-for k in range(links):
-    want = length * k / links
+SUB = 6                                    # places a link, for the chain to move through
+pins, walked, i = [], 0.0, 0
+for k in range(links * SUB):
+    want = length * k / (links * SUB)
     while walked + (path[(i + 1) % len(path)] - path[i]).length < want:
         walked += (path[(i + 1) % len(path)] - path[i]).length
         i += 1
     a, b = path[i], path[(i + 1) % len(path)]
     pins.append(a.lerp(b, (want - walked) / max((b - a).length, 1e-9)))
-for k in range(links):
-    a, b = pins[k], pins[(k + 1) % links]
-    d = (b - a).normalized()
-    mid = (a + b) * 0.5
-    t = min(1.0, max(0.0, (mid.x - BB.z) / (REAR.z - BB.z)))
-    x = RING_X + (COG_X - RING_X) * t
+run = []
+for p in pins:
+    t = min(1.0, max(0.0, (p.x - BB.z) / (REAR.z - BB.z)))
+    run += [round(RING_X + (COG_X - RING_X) * t, 5), round(p.y, 5), round(p.x, 5)]
+with open(OUT.replace(".glb", "_chain.json"), "w") as out:
+    json.dump({"links": links, "sub": SUB, "teeth": 32, "jockey_teeth": 12, "jockeys": [[COG_X, UP.y, UP.z], [COG_X, LOW.y, LOW.z]], "run": run}, out, separators=(",", ":"))
+for name, w in (("LinkOuter", 0.0029), ("LinkInner", 0.0017)):
+    k = Part(name)
     for s in (-1, 1):
-        w = s * (0.0029 if k % 2 else 0.0017)
-        f.box(V((x + w, mid.y, mid.x)), (0.0010, 0.0078, 0.0165), "chain", y=V((0, d.x, -d.y)))
-    f.tube([V((x - 0.0031, a.y, a.x)), V((x + 0.0031, a.y, a.x))], 0.0024, "chain", n=6)
+        k.box(V((s * w, 0, 0)), (0.0010, 0.0078, 0.0165), "chain")
+    k.tube([V((-0.0031, 0, -PITCH / 2)), V((0.0031, 0, -PITCH / 2))], 0.0024, "chain", n=6)
+    k.done()
+j = Part("Jockey")
+j.ring_gear(V((0, 0, 0)), 12, 0.0235, -0.0012, 0.0012, 0.005, "black")
+j.done()
 for c in (UP, LOW):
-    f.ring_gear(c + V((COG_X, 0, 0)), 12, 0.0235, -0.0012, 0.0012, 0.005, "black")
     f.lathe(c + V((COG_X, 0, 0)), [(-0.009, 0.005), (0.009, 0.005)], "satin", n=12)
 cage = (LOW - UP).normalized()
 cs = V((0, -cage.z, cage.y))

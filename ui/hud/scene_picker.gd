@@ -320,7 +320,7 @@ func _show(i: int) -> void:
 		await t.finished
 		if token != _token:
 			return
-		_scene.queue_free()
+		_scene.let_go()
 		_scene = null
 	# The old world's nodes go at the end of this frame; its shared settings (the
 	# realistic look's sun and shade) are free a frame after that.

@@ -31,6 +31,7 @@ const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light s
 const BMX := "res://assets/bike/bmx.glb"
 ## The hardtail: modelled by tools/build_hardtail.py to a real trail bike's measurements.
 const HARDTAIL := "res://assets/bike/hardtail.glb"
+const HARDTAIL_CHAIN := "res://assets/bike/hardtail_chain.json"   ## where its chain runs
 const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
 const SADDLE_FROM := Vector3(0.0, 0.9, 0.05)  ## the saddle is what is above and behind this (measured on the model)
 var _bb := BB                ## bottom bracket of the bike in use
@@ -44,6 +45,9 @@ var _steer_at := Vector3.ZERO   ## a point on that axis, where the node stands
 var _steer_axis := Vector3.UP
 var _steered := 0.0          ## where they are now
 const STEER_MOST := 0.6
+const FOLD_MOST := 1.05         ## how far the bike may lag behind the trail's direction (rad)
+const SWING_ROUND := 1.6        ## and how fast it is swung back to that (rad for each metre ridden)
+var _along_was := 0.0           ## how far along it was the last time (ride_along)
 var _rear_at := Vector3.INF     ## where the back wheel stands (ride_along), on the flat
 var _wheelbase := 1.15       ## m, near enough for every bike but the hardtail
 var _back := 0.55            ## and how far its back axle is behind the middle of the bike (the bottom bracket)
@@ -61,6 +65,9 @@ var _thigh_l: MeshInstance3D
 var _thigh_r: MeshInstance3D
 var _shin_l: MeshInstance3D
 var _shin_r: MeshInstance3D
+var _chain: Dictionary = {}  ## the hardtail's chain: where it runs (HARDTAIL_CHAIN)
+var _links: Array[MultiMeshInstance3D] = []
+var _jockeys: Array[MeshInstance3D] = []
 var _bmx_crank: Node3D       ## the BMX's (or the hardtail's) chainring and both arms, in one piece
 var _body: Node3D
 var _mixamo: RiderBody
@@ -505,6 +512,71 @@ func _dress_hardtail_cranks() -> void:
 	for pedal: MeshInstance3D in [_pedal_l, _pedal_r]:
 		pedal.mesh = null
 		_hardtail_part(_kit, "Pedal", pedal)
+	_dress_chain(get_node("Hardtail"))
+
+
+static var _chain_runs: Dictionary = {}    ## [link kind] -> the chain's links, at each step of moving on two links
+
+## The hardtail's chain and the two little wheels of its rear mech. Every link's place at
+## every step is worked out once, for all riders; turning the cranks only picks the step.
+func _dress_chain(root: Node3D) -> void:
+	if not ResourceLoader.exists(HARDTAIL_CHAIN):
+		return
+	_chain = (load(HARDTAIL_CHAIN) as JSON).data
+	for kind in 2:
+		var src := _kit.find_child(["LinkOuter", "LinkInner"][kind], true, false) as MeshInstance3D
+		if not _chain_runs.has(kind):
+			var steps: Array[MultiMesh] = []
+			for step in int(_chain.sub) * 2:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = src.mesh
+				var at := chain_links(_chain, kind, step)
+				mm.instance_count = at.size()
+				for n in at.size():
+					mm.set_instance_transform(n, at[n])
+				steps.append(mm)
+			_chain_runs[kind] = steps
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Chain%d" % kind
+		mmi.multimesh = _chain_runs[kind][0]
+		mmi.material_override = _hardtail_paint(src.mesh.surface_get_material(0) as BaseMaterial3D)
+		root.add_child(mmi)
+		_links.append(mmi)
+	for at: Array in _chain.jockeys:
+		var wheel := _hardtail_part(_kit, "Jockey", root)
+		wheel.position = Vector3(at[0], at[1], at[2])
+		_jockeys.append(wheel)
+
+
+## Where the chain's links of a kind (0 outer, 1 inner: every other one) lie at a step.
+static func chain_links(chain: Dictionary, kind: int, step: int) -> Array[Transform3D]:
+	var run: Array = chain.run
+	var sub := int(chain.sub)
+	@warning_ignore("integer_division")
+	var all := run.size() / 3
+	var out: Array[Transform3D] = []
+	@warning_ignore("integer_division")
+	for n in int(chain.links) / 2:
+		var o := posmod((n * 2 + kind) * sub + step, all) * 3
+		var p := posmod((n * 2 + kind + 1) * sub + step, all) * 3
+		var a := Vector3(run[o], run[o + 1], run[o + 2])
+		var b := Vector3(run[p], run[p + 1], run[p + 2])
+		var along := (b - a).normalized()
+		out.append(Transform3D(Basis(Vector3.RIGHT, along.cross(Vector3.RIGHT), along).orthonormalized(), (a + b) * 0.5))
+	return out
+
+
+func _move_chain() -> void:
+	var on := crank_angle / TAU * float(_chain.teeth)      # links drawn over the chainring
+	for kind in _links.size():
+		var steps: Array = _chain_runs[kind]
+		var step: MultiMesh = steps[posmod(floori(on * float(_chain.sub)), steps.size())]
+		if _links[kind].multimesh != step:
+			_links[kind].multimesh = step
+	var turn := on / float(_chain.jockey_teeth) * TAU
+	_jockeys[0].rotation.x = -turn       # the chain passes the upper one on its other side
+	_jockeys[1].rotation.x = turn
 
 
 static var _slim: ArrayMesh   # the BMX's frame with grips a hand fits round
@@ -694,9 +766,16 @@ func ride_along(trail: Trail, ground: TerrainStreamer, along: float, lane: float
 	front += Vector3(flat.z, 0.0, -flat.x) * lane
 	front.y = 0.0
 	var axis := front - _rear_at
-	if absf(axis.length() - _wheelbase) > 1.0 or axis.normalized().dot(flat) < -0.7:    # just set down here, moved, or turned round
+	if absf(axis.length() - _wheelbase) > 1.0:    # just set down here, or moved
 		axis = flat
+	var rolled := clampf(absf(along - _along_was), 0.0, 1.0)
+	_along_was = along
 	axis = axis.normalized()
+	# A bend tighter than the bike can roll (a path that doubles back on the spot): rather than
+	# fold up, the back is swung round after the front over the next metre or two.
+	var fold := flat.signed_angle_to(axis, Vector3.UP)
+	if absf(fold) > FOLD_MOST:
+		axis = axis.rotated(Vector3.UP, -signf(fold) * minf(absf(fold) - FOLD_MOST, rolled * SWING_ROUND))
 	_rear_at = front - axis * _wheelbase
 	var pos := _rear_at + axis * _back
 	pos.y = ground.surface(pos.x, pos.z)
@@ -755,6 +834,8 @@ static func _pedal_offset(a: float, side_x: float) -> Vector3:
 func _update_cranks() -> void:
 	if _bmx_crank:
 		_bmx_crank.rotation.x = crank_angle + PI     # at rest its -X arm points down
+	if not _links.is_empty():
+		_move_chain()
 	for side_i in 2:
 		var side := -1.0 if side_i == 0 else 1.0
 		var a := crank_angle + (0.0 if side_i == 0 else PI)

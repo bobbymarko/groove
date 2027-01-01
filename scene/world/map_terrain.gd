@@ -48,6 +48,9 @@ var _far_due := false             ## a far ring rebuild waits for the worker
 var _rider := Vector2.ZERO
 var _rider_s := 0.0               ## the rider's distance along the trail
 var _first := true
+var _ribbon_laid := false
+var _still_job := -1               ## the workers' group task on the still mesh
+var _still_cells: Array = []       ## its squares, done but not put up yet
 
 
 func _init(t: RouteTrail, d: RouteDem, g: CoverGrid = null) -> void:
@@ -261,6 +264,32 @@ func _lod_for(d: float) -> float:
 	return 2.0 if d < 192.0 else (4.0 if d < FLORA_REACH else 8.0)
 
 
+func lay_first(z: float) -> bool:
+	_wait = false
+	update_around(z)
+	_wait = true
+	if _still_job >= 0:
+		if not WorkerThreadPool.is_group_task_completed(_still_job):
+			return false
+		_still_end()
+	if not _still_cells.is_empty():
+		for i in mini(40, _still_cells.size()):
+			_put_still(_still_cells.pop_back())
+		return false
+	if not _ribbon_laid or (_still == null and _ring == null):
+		return false
+	for q in _queue:
+		if q.d < 100.0:
+			return false
+	for key: Vector2i in _building:
+		if ((Vector2(key) + Vector2(0.5, 0.5)) * TILE).distance_to(_rider) < 100.0:
+			return false
+	if _first:
+		_first = false
+		_ribbon_due = true            # the fine one, as after one made on the spot
+	return true
+
+
 func update_around(z: float) -> void:
 	var p := rt.position_at(z)
 	_rider = Vector2(p.x, p.z)
@@ -304,7 +333,7 @@ func update_around(z: float) -> void:
 		if not want.has(key):
 			(_tiles[key].node as Node).queue_free()
 			_tiles.erase(key)
-	if _first:
+	if _first and _wait:
 		_first = false
 		# The ground under the rider must exist on the first frame.
 		var now := _queue.filter(func(q: Dictionary) -> bool: return q.d < 100.0)
@@ -316,7 +345,7 @@ func update_around(z: float) -> void:
 		for i in now.size():
 			_finish_tile(built[i])
 			_queue.erase(now[i])
-	elif not _tiles.has(c):
+	elif _wait and not _tiles.has(c):
 		# After a jump (Skip) every tile here was for the old place. The workers
 		# take a few frames to bring the new ones: until then the rider's own tile
 		# stands in coarse and bare (289 heights), so there is ground to ride on.
@@ -423,7 +452,14 @@ func _process(_delta: float) -> void:
 			return
 
 
-func _exit_tree() -> void:
+func _busy() -> bool:
+	return _jobs.any(func(job: Thread) -> bool: return job.is_alive()) or (_still_job >= 0 and not WorkerThreadPool.is_group_task_completed(_still_job))
+
+
+func _join() -> void:
+	if _still_job >= 0:
+		WorkerThreadPool.wait_for_group_task_completion(_still_job)
+		_still_job = -1
 	for job in _jobs:
 		job.wait_to_finish()
 	_jobs.clear()
@@ -873,6 +909,9 @@ func _update_ribbon(_z: float) -> void:
 	if _ribbon != null and _rider.distance_to(_ribbon_at) < RIBBON_R:
 		return
 	_ribbon_at = _rider
+	if not _wait:
+		_start(_build_ribbon.bind(_rider, RIBBON_NOW, false))
+		return
 	_finish_ribbon(_build_ribbon(_rider, RIBBON_NOW, false))
 	_ribbon_due = true
 
@@ -1005,6 +1044,7 @@ func _ribbon_run(base: int, rows: int, across: int, flat: PackedVector3Array, no
 
 
 func _finish_ribbon(r: Dictionary) -> void:
+	_ribbon_laid = true
 	if (r.verts as PackedVector3Array).is_empty():
 		return
 	var parts: Array = r.parts
@@ -1058,7 +1098,7 @@ func _update_bridges() -> void:
 		var near := Vector2(p.x, p.z).distance_to(_rider) < RIBBON_R
 		if near and not _bridges.has(k):
 			var half := (float(b.to) - float(b.from)) * 0.5
-			if Vector2(p.x, p.z).distance_to(_rider) > half + RIBBON_NOW:
+			if not _wait or Vector2(p.x, p.z).distance_to(_rider) > half + RIBBON_NOW:
 				# A long bridge is hundreds of planks: a worker makes it (it is 700 m off yet;
 				# at the start of a ride too, where each one made on the spot added to the wait).
 				_bridges[k] = null
@@ -1107,7 +1147,9 @@ func _update_far() -> void:
 		if _still == null:
 			_build_still()
 		return
-	if _ring == null:
+	if _ring == null and not _wait:
+		_far_due = true
+	elif _ring == null:
 		_ring_at = _rider
 		# Keep the first frame cheap. Refine on the same worker as later updates.
 		_finish_far(_build_far(_rider, 120))
@@ -1123,7 +1165,6 @@ func _build_still() -> void:
 	_still.shader = load("res://scene/real/canyon_far.gdshader")
 	_still.set_shader_parameter("noise_tex", (_material as ShaderMaterial).get_shader_parameter("noise_tex"))
 	_canyon_material(_still)
-	_still.set_shader_parameter("rough_nrm", _picture("near.nrm"))
 	var near: Rect2 = sheets[0].box
 	var cells: Array = []
 	var held := sheets[1].box
@@ -1148,18 +1189,37 @@ func _build_still() -> void:
 				z += size
 			x += size
 	var meshes := []
-	meshes.resize(cells.size())
-	var job := WorkerThreadPool.add_group_task(func(i: int) -> void:
-		meshes[i] = _still_cell(cells[i][0], cells[i][1], cells[i][2], cells[i][3], cells[i][4]), cells.size())
-	WorkerThreadPool.wait_for_group_task_completion(job)
-	for a: Array in meshes:
-		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		var mi := MeshInstance3D.new()
-		mi.mesh = m
-		mi.material_override = _still
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+	meshes.resize(cells.size() + 1)
+	_still_cells = meshes
+	_still_job = WorkerThreadPool.add_group_task(func(i: int) -> void:
+		if i == cells.size():
+			meshes[i] = [_read_picture("near.nrm")]
+		else:
+			meshes[i] = _still_cell(cells[i][0], cells[i][1], cells[i][2], cells[i][3], cells[i][4]), cells.size() + 1)
+	if _wait:
+		_still_end()
+		for a: Array in _still_cells:
+			_put_still(a)
+		_still_cells = []
+
+
+func _put_still(a: Array) -> void:
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = _still
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+## The workers' part of the still mesh is done (or waited for): what only needs doing once.
+func _still_end() -> void:
+	WorkerThreadPool.wait_for_group_task_completion(_still_job)
+	_still_job = -1
+	var rough: Image = (_still_cells.pop_back() as Array)[0]
+	_still.set_shader_parameter("rough_nrm", ImageTexture.create_from_image(rough) if rough else null)
+	var near: Rect2 = sheets[0].box
 	if grid != null and grid.has_water():
 		var w := _far_water(near.get_center(), 0.0, near.size.length())
 		if not (w.verts as PackedVector3Array).is_empty():
@@ -1216,12 +1276,17 @@ func _still_cell(x0: float, z0: float, size: float, step: float, under := Rect2(
 
 
 func _picture(file: String) -> Texture2D:
+	var img := _read_picture(file)
+	return ImageTexture.create_from_image(img) if img else null
+
+
+func _read_picture(file: String) -> Image:
 	var img := Image.new()
 	var b := FileAccess.get_file_as_bytes(rt.route.source.get_base_dir().path_join(file))
 	if b.is_empty() or (img.load_jpg_from_buffer(b) if b[0] == 0xff else img.load_png_from_buffer(b)) != OK:
 		return null
 	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	return img
 
 
 static func _inverse_box(b: Rect2) -> Vector4:

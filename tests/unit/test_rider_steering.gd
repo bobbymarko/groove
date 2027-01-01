@@ -66,3 +66,23 @@ func test_the_back_tyre_never_slides() -> void:
 	assert_true(steered > 0.001, "the trail bends")
 	r.free()
 	g.free()
+
+
+## Where a path doubles back on the spot (Angels Landing's switchbacks), the bike swings
+## round; it never jumps to face the other way.
+func test_the_bike_swings_round_a_switchback() -> void:
+	var route := RouteLibrary.load_route("res://assets/routes/angels-landing/route.gpx")
+	var geo := Geo.for_route(route)
+	var t := RouteTrail.new(route, geo, RouteDem.load_for(route.source, geo), null)
+	var g := Flat.new(t)
+	var r := Rider.new()
+	for at: float in [905.0, 995.0, 1095.0, 1880.0, 4975.0, 5190.0, 6160.0]:
+		var d := at - 6.0
+		r.ride_along(t, g, d, 0.0, 2.0)
+		while d < at + 12.0:
+			var was := r.rotation.y
+			d += 0.05
+			r.ride_along(t, g, d, 0.0, 2.0)
+			assert_true(absf(angle_difference(was, r.rotation.y)) < 0.15, "no jump at %.2f m" % d)
+	r.free()
+	g.free()

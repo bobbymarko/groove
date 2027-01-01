@@ -272,6 +272,18 @@ def even_rims(m, rounds=14):
     return m
 
 
+def level_rim(m, loop, waves=4, folds=8):
+    """One open edge cut level: no ripple in its height shorter than a 1/waves of the way round;
+    its folds in and out stay, down to 1/folds. The cloth near it follows."""
+    L = m.P[loop]; seg = np.linalg.norm(np.roll(L, -1, 0) - L, axis=1); at = np.concatenate([[0], np.cumsum(seg)[:-1]]) / seg.sum() * 2 * np.pi; new = L.copy()
+    for ax, top in ((0, folds), (1, waves), (2, folds)):
+        B = np.stack([np.ones_like(at)] + [f(k * at) for k in range(1, top + 1) for f in (np.sin, np.cos)], 1); new[:, ax] = B @ np.linalg.lstsq(B * seg[:, None] ** 0.5, L[:, ax] * seg ** 0.5, rcond=None)[0]
+    e = m.neighbours(); held = np.zeros(len(m.P), bool); held[loop] = True; fix = np.zeros_like(m.P); fix[loop] = new - L; move = fix.copy()
+    for _ in range(10): move = np.where(held[:, None], fix, m.average(move, e) * 0.9)
+    m.P = m.P + move
+    return m
+
+
 def hem(m, body, deep=0.007, which=lambda c: True):
     """Turn the open edges in: cloth has a thickness, and no one sees an edge thin as paper."""
     even_rims(m); N = m.normals(); P, F = [m.P], [m.F]; n = len(m.P)
@@ -613,6 +625,8 @@ def jersey_loose(body):
     neck_rim = min(m.rims(), key=lambda l: abs(m.P[l].mean(0)[0]) * 10 - m.P[l].mean(0)[1]); dn = np.min(np.linalg.norm(m.P[:, None] - m.P[neck_rim][None, ::3], axis=2), 1)
     drape(body, m, 1 - smooth(0.012, 0.03, dn))
     over_chest(body, m, 30)
+    for l in m.rims(): level_rim(m, l, 3 if abs(m.P[l].mean(0)[0]) < 0.05 else 2, 7)
+    neck = m.P[max((l for l in m.rims() if abs(m.P[l].mean(0)[0]) < 0.05), key=lambda l: m.P[l].mean(0)[1])].copy()
     hem(m, body, 0.010)
     d = unwrap(m, top_labels(body, m)); finish_cloth(body, "top_trail", m, 6)
     p = Paint(m, 1024); P = p.P; x, y, zz = P[..., 0], P[..., 1], P[..., 2]; zc = torso_z(body, y)
@@ -627,7 +641,7 @@ def jersey_loose(body):
     ang = np.degrees(np.arctan2(ax, zz - zc)); rad = np.hypot(x, zz - zc)
     p.seam(np.where((y < a1[1]) & (t < 0.05), np.radians(ang - 96) * rad, 1.0), along=y)
     # Collar rib, hems with a double stitch.
-    nn = unit([0, 1.0, 0.42]); dc = (P - (n + np.array([0, -0.004, 0]))) @ nn + 0.018; nk = np.hypot(x, zz - n[2]) < 0.105
+    dc = 0.021 - p.at(np.min(np.linalg.norm(m.P[:, None] - neck[None], axis=2), 1))[..., 0]; nk = np.hypot(x, zz - n[2]) < 0.105
     col = smooth(-0.0008, 0.0008, dc) * nk; p.panel(col, 0.34); p.h += col * 0.0003 * np.sin(np.arctan2(x, zz - n[2]) * 120); p.seam(np.where(nk, dc, 1.0), stitch=False)
     hy = m.P[:, 1]; rims = [m.P[l] for l in Mesh(m.P, m.F).rims()]
     hemd = np.interp(zz, [-0.10, 0.13], [0.0, 0.05]) + hip - 0.055
@@ -828,7 +842,7 @@ def vents(n, grow=0.0):
     phi = np.arcsin(np.clip(n[..., 0], -1, 1)); u, w = np.abs(phi) * 0.13, np.arctan2(n[..., 2], n[..., 1]) * 0.14; out = np.zeros(u.shape)
     for vu, vw, hw, hl in VENTS:
         du = u - vu - 0.10 * np.sign(vu) * (w - vw); dw = w - vw; wide = hw * (1 - 0.40 * np.clip(-dw / hl, 0, 1))
-        d = np.hypot(np.maximum(np.abs(du) - wide * 0.45, 0), np.maximum(np.abs(dw) - hl + hw * 0.55, 0)) - wide * 0.55 - grow; out = np.maximum(out, 1 - smooth(-0.0016, 0.0020, d))
+        d = np.hypot(np.maximum(np.abs(du) - wide * 0.45, 0), np.maximum(np.abs(dw) - hl + hw * 0.55, 0)) - wide * 0.55 - grow; out = np.maximum(out, 1 - smooth(-0.0018, 0.0024, d))
     return out
 
 
@@ -836,7 +850,7 @@ def helmet(body):
     """Trail and XC helmet: a ribbed, vented shell low at the back, a short visor, straps and a dial."""
     h = head_of(body); c, r0 = h["c"], h["r"] + 0.006; by = h["brow"]
     rim_z = np.array([-0.16, -0.09, -0.02, 0.06, 0.13]) + c[2]; rim_y = np.array([-0.034, -0.020, 0.016, 0.024, 0.042]) + by
-    NA, NS = 320, 140; az = np.arange(NA) * 2 * np.pi / NA
+    NA, NS = 720, 300; az = np.arange(NA) * 2 * np.pi / NA       # fine enough to draw a vent's edge cleanly; thinned out after
     def thick(n):
         fr = n[..., 2]; side = np.abs(n[..., 0]); phi = np.arcsin(np.clip(n[..., 0], -1, 1)); a = np.abs(phi) * 0.13
         rib = 0.0036 * np.cos(a * 2 * np.pi / 0.0385 + np.pi) * smooth(0.32, 0.62, n[..., 1]) * (1 - smooth(0.085, 0.115, a))
@@ -862,7 +876,7 @@ def helmet(body):
     for k in range(K - 1):
         a, b, d, e = k * NA + i, k * NA + jn, (k + 1) * NA + i, (k + 1) * NA + jn; F += [np.stack([a, d, b], 1), np.stack([b, d, e], 1)]
     F.append(np.stack([np.full(NA, len(P) - 1), i, jn], 1)); m = Mesh(P, np.concatenate(F))
-    full = m; tree_p = P; m = with_modifiers(full, ("DECIMATE", {"ratio": 0.17}))
+    full = m; tree_p = P; m = with_modifiers(full, ("DECIMATE", {"ratio": 22000 / len(full.F)}))
     from mathutils.kdtree import KDTree
     kd = KDTree(len(P)); [kd.insert(q, i) for i, q in enumerate(P.tolist())]; kd.balance(); near = np.array([kd.find(q)[1] for q in m.P.tolist()])
     vm, sm = vmask[near], sv[near]; rough = np.where((vm > 0.5) | (sm > 0.876), 0.88, 0.33); m.hard = np.stack([rough, np.zeros_like(rough)], 1)
@@ -888,14 +902,22 @@ def helmet(body):
             path = np.array(path)
             for _ in range(3): path[1:-1] = path[1:-1] * 0.5 + (path[:-2] + path[2:]) * 0.25
             path[:, 0] = np.where(sg > 0, np.maximum(path[:, 0], 0), path[:, 0]); parts.append(patch_uv(made(ribbon(path, nn, 0.0125), 0.85), *black)); ends.append(path[-1])
-        J = (ends[0] + ends[1]) / 2; under = np.array([0, chin[1] - 0.004, chin[2] - 0.036]); path, nn = [], []
-        for t in np.linspace(0, 1, 12):
-            q = J * (1 - t) + under * t; q = q + np.array([sg * 0.018, -0.012, 0]) * math.sin(math.pi * t); cc, nrm, _i, _d = body.tree.find_nearest(Vector(q)); path.append(np.array(cc) + np.array(nrm) * 0.0032); nn.append(np.array(nrm))
-        path = np.array(path)
-        for _ in range(4): path[1:-1] = path[1:-1] * 0.5 + (path[:-2] + path[2:]) * 0.25
-        path[0] = J; parts.append(patch_uv(made(ribbon(path, nn, 0.0135), 0.85), *black))
+        # Pulled tight: the outline of the jaw cut from ear to chin, and only what stands out of it.
+        J = (ends[0] + ends[1]) / 2; under = np.array([0, chin[1] - 0.004, chin[2] - 0.036]); O = np.array([0, J[1] + 0.012, J[2]]); ex = np.array([sg, 0, 0.0]); ey = unit(under - O); pts = []
+        for a in np.radians(np.linspace(-8, 98, 54)):
+            dr = ex * math.cos(a) + ey * math.sin(a); hit = body.tree.ray_cast(Vector(O + dr * 0.25), Vector(-dr), 0.25)
+            if hit[0] is not None: q = np.array(hit[0]) + dr * 0.0042 - O; pts.append((q @ ex, q @ ey))
+        pts = np.array(pts); pts = np.concatenate([pts, pts * [-1, 1]]); start = np.array([(J - O) @ ex, (J - O) @ ey]); pts = np.concatenate([pts, [start, start * [-1, 1]]])
+        up = [] # (the outline's far side: a hull from one ear to the other)
+        for q in sorted(pts.tolist()):
+            while len(up) > 1 and (up[-1][0] - up[-2][0]) * (q[1] - up[-2][1]) - (up[-1][1] - up[-2][1]) * (q[0] - up[-2][0]) >= 0: up.pop()
+            up.append(q)
+        up = np.array(up); up = up[up[:, 0] >= 0][::-1]; up = np.concatenate([[start], up[up[:, 1] > start[1] + 0.004]]); up = np.concatenate([up, [[0, np.interp(0, up[::-1, 0], up[::-1, 1])]]])
+        run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(up, axis=0), axis=1))]); ss = np.linspace(0, run[-1], 14); flat = np.stack([np.interp(ss, run, up[:, 0]), np.interp(ss, run, up[:, 1])], 1)
+        path = O + flat[:, :1] * ex + flat[:, 1:] * ey; tang = np.gradient(flat, axis=0); nn = [unit(ex * -(-t[1]) + ey * -t[0]) for t in tang]; path[0] = J
+        parts.append(patch_uv(made(ribbon(path, nn, 0.0135), 0.85), *black))
         parts.append(patch_uv(made(ribbon(J + np.linspace(-0.011, 0.011, 4)[:, None] * np.array([0, 1, 0.0]) + np.array([sg * 0.0016, 0, 0]), [[sg, 0, 0.0]] * 4, 0.020, 0.004), 0.5), *black))
-        if sg > 0: parts.append(patch_uv(made(ribbon(path[6:10] + np.array(nn[6:10]) * 0.002, nn[6:10], 0.019, 0.006), 0.4), *black))
+        if sg > 0: parts.append(patch_uv(made(ribbon(path[4:8] + np.array(nn[4:8]) * 0.002, nn[4:8], 0.019, 0.006), 0.4), *black))
     # The cradle round the back of the head, and its dial.
     band, nn = [], []
     for a in np.radians(np.linspace(125, 235, 21)):

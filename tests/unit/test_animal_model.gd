@@ -305,3 +305,25 @@ func test_legs_keep_their_length_stopping_and_pouncing() -> void:
 		assert_true(worst < 1.15, "%s: a leg %.2f times its length" % [sp, worst])
 		a.free()
 	ground.free()
+
+
+## Sniffing and foraging, a nose is at the ground, not held over it.
+func test_a_sniffing_nose_reaches_the_ground() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var ground := Flat.new(Trail.new())
+	for what in [["fox", "sniff"], ["raccoon", "forage"], ["rabbit", "graze"]]:
+		var a := WildAnimal.new()
+		root.add_child(a)
+		a.set_process(false)
+		a.setup(what[0], "", "summer", ground, Vector3.ZERO, 0.0, Vector3.RIGHT, 1.0, 3)
+		a.state = WildAnimal.State.IDLE
+		a._action = what[1]
+		a.speed = 0.0
+		a._want_speed = 0.0
+		for f in 300:
+			a._animate(1.0 / 60.0, Vector3(0, 0, -500), 500.0)
+			a._pose()
+		var nose := a._skel.get_bone_global_pose(AnimalGen.HEAD) * Vector3(0.0, 0.0, float(a._sh.head[0]))
+		assert_true(nose.y < 0.06 and nose.y > -0.02, "%s: %.3f m up" % [what[0], nose.y])
+		a.free()
+	ground.free()

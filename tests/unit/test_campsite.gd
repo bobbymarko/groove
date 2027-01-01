@@ -4,7 +4,7 @@ extends TestCase
 
 
 func test_van_is_van_sized() -> void:
-	var m := CamperVan._body()
+	var m := CamperVan._mesh_of(CamperVan._body())
 	var box := m.get_aabb()
 	assert_true(box.size.x > 5.5 and box.size.x < 6.5, "length %.2f" % box.size.x)
 	assert_true(box.size.y > 2.0 and box.size.y < 3.0, "height %.2f" % box.size.y)

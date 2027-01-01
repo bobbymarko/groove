@@ -78,7 +78,13 @@ static func _skin_normal(x: float, s: float) -> Vector3:
 	return n if n.y * (p.y - (_along(TOP, x) + _along(LOW, x)) * 0.5) + n.z * p.z > 0.0 else -n
 
 
-static func _body() -> ArrayMesh:
+static func _mesh_of(arrays: Array) -> ArrayMesh:
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
+
+static func _body() -> Array:
 	var xs := PackedFloat32Array()
 	var x := -2.97
 	while x < 2.98:
@@ -113,7 +119,7 @@ static func _body() -> ArrayMesh:
 	for i in 13:
 		ds.append(lerpf(0.02, 1.45, i / 12.0))
 	_grid(st, dx, ds, false, -DOOR_SLID, 0.075, 1.0)
-	return st.commit()
+	return st.commit_to_arrays()
 
 
 static func _grid(st: SurfaceTool, xs: PackedFloat32Array, ss: PackedFloat32Array, closed: bool, shift: float, out: float, part: float) -> void:
@@ -135,6 +141,15 @@ const PARTS: Array[String] = ["body", "fittings", "wheels", "kitchen"]
 static func prepare() -> void:
 	for part: String in PARTS:
 		if not _made.has(part):
+			if part == "body":             # the long one: worked out beside the game
+				var out: Array = [null]
+				var job := WorkerThreadPool.add_task(func() -> void: out[0] = _body())
+				while not WorkerThreadPool.is_task_completed(job):
+					await (Engine.get_main_loop() as SceneTree).process_frame
+				WorkerThreadPool.wait_for_task_completion(job)
+				if not _made.has(part):
+					_made.body = _mesh_of(out[0])
+				continue
 			_make(part)
 			await (Engine.get_main_loop() as SceneTree).process_frame
 
@@ -143,7 +158,7 @@ static func _make(part: String) -> void:
 	if _made.has(part):
 		return
 	match part:
-		"body": _made.body = _body()
+		"body": _made.body = _mesh_of(_body())
 		"fittings": _made.fittings = _fittings().mesh(PropMaker.material(0.55))
 		"wheels": _made.wheels = _wheels().mesh(PropMaker.material(0.6))
 		"kitchen": _made.kitchen = _kitchen().mesh(PropMaker.material(0.6))

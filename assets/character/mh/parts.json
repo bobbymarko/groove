@@ -164,13 +164,13 @@
      "file": "male/top_trail.glb",
      "tex": "textures/kit_trail_male.png",
      "normal": "textures/kit_trail_male_n.png",
-     "weave": 93.8
+     "weave": 97.7
     },
     "female": {
      "file": "female/top_trail.glb",
      "tex": "textures/kit_trail_female.png",
      "normal": "textures/kit_trail_female_n.png",
-     "weave": 105.7
+     "weave": 105.4
     }
    },
    "hides": 0

@@ -42,7 +42,9 @@ const MOVES := {
 }
 
 ## Head carriage: [neck pitch above level, head pitch] in radians.
-const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.55, -0.6]}
+const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.85, -0.75]}
+## How far a fitted hunter lets its shoulders down to get its nose to the ground: a tilt (rad) and a drop (of its leg).
+const BOW := {"fox": Vector2(0.38, 0.17), "raccoon": Vector2(0.34, 0.12)}
 
 const STRAIGHT := 0.985            ## a leg at full reach still has a little bend in it
 
@@ -554,8 +556,9 @@ func _pose() -> void:
 	if _sh.has("sway"):
 		# A short-necked hunter puts its nose to the ground by letting its shoulders down.
 		var low := smoothstep(0.15, 0.9, float(_sh.neck_up) - _neck.x)
-		pitch -= 0.26 * low
-		body_y -= 0.06 * _leg * low
+		var bow: Vector2 = BOW.get(species, Vector2(0.26, 0.06))
+		pitch -= bow.x * low
+		body_y -= bow.y * _leg * low
 	var tb := Transform3D(Basis(Vector3.RIGHT, -pitch), Vector3(0.0, body_y, 0.0))
 	_bone(AnimalGen.BODY, tb)
 	# Legs: two-bone IK from hip to ankle; the foot bone from ankle to toe.
@@ -700,7 +703,7 @@ func _head_for(pose: String, neck: float) -> float:
 		"graze":
 			level = grazing
 		"sniff":
-			level = lerpf(drawn, grazing, 0.6)
+			level = lerpf(drawn, grazing, 0.7)
 		"alert":
 			level = drawn + 0.1
 		"run":

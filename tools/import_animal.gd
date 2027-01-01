@@ -28,6 +28,20 @@ const NECKS := {
 	"rabbit": [[[0.07, 0.278], [0.094, 0.255], [0.097, 0.206], [0.122, 0.18], [0.169, 0.175]], [[0.02, 0.23], [0.06, 0.155], [0.135, 0.11]]],
 	"raccoon": [[[0.158, 0.372], [0.162, 0.293], [0.186, 0.236], [0.209, 0.229]], [[-0.01, 0.36], [0.06, 0.2], [0.13, 0.15]]],
 }
+## The last touches on a fitted model, in metres as saved (`-- groom fox`, once,
+## after `neck`). "smooth": [across (either side), up, forward, reach, passes]
+## lets a hard edge down; "spikes": boxes [low z, high z, low y, high y, how far
+## out a point may stand, passes] whose loose tufts go; "patch": [across, up, forward,
+## reach, and how far off (across, up, forward) to copy the coat from].
+const GROOM := {
+	"fox": {"smooth": [[0.0, 0.43, 0.165, 0.075, 25], [0.045, 0.40, 0.17, 0.06, 25], [0.06, 0.36, 0.18, 0.05, 20], [0.0, 0.48, 0.23, 0.07, 6]],
+		"spikes": [[0.37, 0.47, 0.40, 0.49, 0.002]],
+		"graze_low": -0.3,
+		"patch": [[0.07, 0.37, 0.14, 0.055, 0.0, -0.075, -0.03], [0.0, 0.435, 0.17, 0.055, 0.0, 0.0, -0.09], [0.035, 0.42, 0.17, 0.055, 0.0, 0.0, -0.09], [0.06, 0.385, 0.175, 0.045, 0.0, 0.03, 0.055]]},
+	"rabbit": {"smooth": [[0.0, 0.17, 0.16, 0.04, 30], [0.0, 0.222, 0.07, 0.03, 20]], "spikes": [],
+		"patch": [[0.0, 0.258, 0.098, 0.034, 0.0, -0.035, -0.13], [0.0, 0.235, 0.088, 0.024, 0.0, -0.015, -0.13]]},
+	"raccoon": {"smooth": [], "spikes": [[0.215, 0.297, 0.25, 0.335, 0.0022], [0.27, 0.34, 0.2, 0.28, 0.004, 3]], "patch": []},
+}
 const JOINTS := {
 	"fox": {"fore": [[0.226, 0.286], [0.184, 0.211], [0.203, 0.075], [0.229, 0.0]],
 		"hind": [[-0.135, 0.323], [-0.09, 0.211], [-0.214, 0.102], [-0.158, 0.0]],
@@ -75,6 +89,9 @@ func _init() -> void:
 	var species := args[1]
 	if path == "neck":
 		_neck_saved(species)
+		return
+	if path == "groom":
+		_groom_saved(species)
 		return
 	if path == "soften":
 		_soften_saved(species)
@@ -260,6 +277,176 @@ func _soften_saved(name: String) -> void:
 	for k in old.get_meta_list():
 		m.set_meta(k, old.get_meta(k))
 	_finish(name, P.size(), ResourceSaver.save(m, path, ResourceSaver.FLAG_COMPRESS))
+
+
+func _groom_saved(name: String) -> void:
+	var file := OUT + name + ".res"
+	var old := load(file) as ArrayMesh
+	var arr := old.surface_get_arrays(0)
+	P = arr[Mesh.ARRAY_VERTEX]
+	N = arr[Mesh.ARRAY_NORMAL]
+	var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	_find_edges(index)
+	var todo: Dictionary = GROOM[name]
+	for s: Array in todo.smooth:
+		var give := {}
+		for v in P.size():
+			if _same[v] == v:
+				var d := Vector3(absf(P[v].x), P[v].y, P[v].z).distance_to(Vector3(s[0], s[1], s[2]))
+				if d < float(s[3]):
+					give[v] = 1.0 - smoothstep(0.4, 1.0, d / float(s[3]))
+		_even(give, int(s[4]))
+	for b: Array in todo.spikes:
+		var box := {}
+		for v in P.size():
+			if _same[v] == v and P[v].z > float(b[0]) and P[v].z < float(b[1]) and P[v].y > float(b[2]) and P[v].y < float(b[3]):
+				box[v] = 1.0
+		for round_ in 3:
+			var was := P.duplicate()
+			_even(box, int(b[5]) if b.size() > 5 else 25)
+			var out := {}
+			for v: int in box:
+				if was[v].distance_to(P[v]) > float(b[4]):
+					out[v] = 1.0
+			for e in _edges:                       # (and where each is rooted)
+				if out.get(e.x, 0.0) == 1.0 and not out.has(e.y) and box.has(e.y):
+					out[e.y] = 0.5
+				elif out.get(e.y, 0.0) == 1.0 and not out.has(e.x) and box.has(e.x):
+					out[e.x] = 0.5
+			log_lines.append("%d points of tufts" % out.size())
+			for v: int in box:
+				P[v] = was[v].lerp(P[v], float(out.get(v, 0.0)))
+	for v in P.size():
+		P[v] = P[_same[v]]
+	var n := PackedVector3Array()
+	n.resize(P.size())
+	for t in range(0, index.size(), 3):
+		var f := (P[index[t + 2]] - P[index[t]]).cross(P[index[t + 1]] - P[index[t]])
+		for k in 3:
+			n[_same[index[t + k]]] += f
+	var was_at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var moved := {}
+	for v in P.size():
+		if P[v] != was_at[v]:
+			moved[_same[v]] = true
+	for v in P.size():
+		if moved.has(_same[v]):
+			N[v] = n[_same[v]].normalized()
+	arr[Mesh.ARRAY_VERTEX] = P
+	arr[Mesh.ARRAY_NORMAL] = N
+	for s: Array in todo.patch:
+		_patch(name, arr, s)
+	arr[Mesh.ARRAY_TANGENT] = null
+	var st := SurfaceTool.new()
+	st.create_from_arrays(arr)
+	st.generate_tangents()
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays())
+	m.surface_set_material(0, old.surface_get_material(0))
+	for k in old.get_meta_list():
+		m.set_meta(k, old.get_meta(k))
+	if todo.has("graze_low"):
+		var rig: Dictionary = m.get_meta("rig")
+		rig["graze_low"] = todo.graze_low
+		m.set_meta("rig", rig)
+	_finish(name, P.size(), ResourceSaver.save(m, file, ResourceSaver.FLAG_COMPRESS))
+
+
+## Each of these points toward the middle of its neighbours, as far as it gives.
+func _even(give: Dictionary, passes: int) -> void:
+	var near: Array[Vector2i] = []
+	for e in _edges:
+		if give.has(e.x) or give.has(e.y):
+			near.append(e)
+	for pass_ in passes:
+		var sum := {}
+		var n := {}
+		for e in near:
+			for w: Vector2i in [e, Vector2i(e.y, e.x)]:
+				if give.has(w.x):
+					sum[w.x] = (sum.get(w.x, Vector3.ZERO) as Vector3) + P[w.y]
+					n[w.x] = int(n.get(w.x, 0)) + 1
+		for v: int in sum:
+			P[v] = P[v].lerp((sum[v] as Vector3) / int(n[v]), 0.5 * float(give[v]))
+
+
+## Copies the coat from one place on the skin onto another (both sides), fading at its edge.
+func _patch(name: String, arr: Array, s: Array) -> void:
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var file := ProjectSettings.globalize_path(OUT + name)
+	var at := Vector3(s[0], s[1], s[2])
+	var by := Vector3(s[4], s[5], s[6])
+	var reach := float(s[3])
+	var from: Array[int] = []                       # triangles the coat may come from
+	for t in range(0, index.size(), 3):
+		var c := (P[index[t]] + P[index[t + 1]] + P[index[t + 2]]) / 3.0
+		if Vector3(absf(c.x), c.y, c.z).distance_to(at + by) < reach * 1.8:
+			from.append(t)
+	var coat := Image.load_from_file(file + "_coat.png")
+	var bumps := Image.load_from_file(file + "_normal.png")
+	var size := Vector2(coat.get_size())
+	var new_coat := coat.duplicate() as Image
+	var new_bumps := bumps.duplicate() as Image
+	var done := 0
+	for t in range(0, index.size(), 3):
+		var a := P[index[t]]
+		var b := P[index[t + 1]]
+		var c := P[index[t + 2]]
+		var mid := (a + b + c) / 3.0
+		if Vector3(absf(mid.x), mid.y, mid.z).distance_to(at) > reach + 0.01:
+			continue
+		var ua := uv[index[t]] * size
+		var ub := uv[index[t + 1]] * size
+		var uc := uv[index[t + 2]] * size
+		var lo := ua.min(ub).min(uc).floor() - Vector2.ONE
+		var hi := ua.max(ub).max(uc).ceil() + Vector2.ONE
+		var area := (ub - ua).cross(uc - ua)
+		if absf(area) < 1e-6:
+			continue
+		for y in range(int(lo.y), int(hi.y) + 1):
+			for x in range(int(lo.x), int(hi.x) + 1):
+				var q := Vector2(x + 0.5, y + 0.5)
+				var wb := (q - ua).cross(uc - ua) / area
+				var wc := (ub - ua).cross(q - ua) / area
+				if wb < -0.15 or wc < -0.15 or wb + wc > 1.15:
+					continue
+				var p := a + (b - a) * wb + (c - a) * wc
+				var d := Vector3(absf(p.x), p.y, p.z).distance_to(at) / reach
+				if d >= 1.0:
+					continue
+				var want := p + by
+				var best := INF
+				var src := Vector2.ZERO
+				for f in from:
+					var fa := P[index[f]]
+					var fc := (fa + P[index[f + 1]] + P[index[f + 2]]) / 3.0
+					if fc.distance_squared_to(want) > 0.0012:
+						continue
+					var e1 := P[index[f + 1]] - fa
+					var e2 := P[index[f + 2]] - fa
+					var g := Vector3(e1.dot(e1), e1.dot(e2), e2.dot(e2))
+					var det := g.x * g.z - g.y * g.y
+					if det < 1e-18:
+						continue
+					var o := want - fa
+					var sb := clampf((g.z * o.dot(e1) - g.y * o.dot(e2)) / det, 0.0, 1.0)
+					var sc := clampf((g.x * o.dot(e2) - g.y * o.dot(e1)) / det, 0.0, 1.0 - sb)
+					var off := (fa + e1 * sb + e2 * sc).distance_squared_to(want)
+					if off < best:
+						best = off
+						src = uv[index[f]] + (uv[index[f + 1]] - uv[index[f]]) * sb + (uv[index[f + 2]] - uv[index[f]]) * sc
+				if best == INF:
+					continue
+				var k := 1.0 - smoothstep(0.55, 1.0, d)
+				var to := Vector2i(posmod(x, int(size.x)), posmod(y, int(size.y)))
+				var sp := Vector2i((src * size).clamp(Vector2.ZERO, size - Vector2.ONE))
+				new_coat.set_pixelv(to, coat.get_pixelv(to).lerp(coat.get_pixelv(sp), k))
+				new_bumps.set_pixelv(to, bumps.get_pixelv(to).lerp(bumps.get_pixelv(sp), k))
+				done += 1
+	new_coat.save_png(file + "_coat.png")
+	new_bumps.save_png(file + "_normal.png")
+	log_lines.append("patched %d px at %s" % [done, at])
 
 
 func _finish(name: String, n: int, err: int) -> void:

@@ -41,6 +41,7 @@ var dust: WheelDust
 var horde: Horde                 ## only in presets with "zombies": true
 var others: OtherRiders          ## the riders of a group ride (R52); null alone
 var wildlife: Wildlife           ## the realistic look's animals (R44); none among the zombies
+var debug_animal_lat := Vector2.ZERO    ## how far off the trail those stand (zero: as Wildlife has it)
 var debug_animals: Array[String] = []   ## tooling: these species placed ahead at once
 var effort := 0.5                ## current target as a fraction of FTP (drives the horde)
 var rain: Rain
@@ -121,6 +122,14 @@ var _blur_was := -1.0            ## the edge streaking last sent to the picture
 ## Smooth ride had whatever the last realistic scene (Home's backdrop) left behind.
 const PIXEL_SHADOW_MAP := 4096
 const PIXEL_SHADOW_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
+
+
+## Gone at the end of this frame, without the screen waiting for the ground's workers.
+func let_go() -> void:
+	if terrain:
+		terrain.park()
+	set_process(false)
+	queue_free()
 
 
 ## In a gentle build, a frame for the screen.
@@ -325,6 +334,8 @@ func _ready() -> void:
 		wildlife.terrain = terrain
 		wildlife.trail = trail
 		wildlife.force = debug_animals
+		if debug_animal_lat != Vector2.ZERO:
+			wildlife.force_lat = debug_animal_lat
 		if not debug_animals.is_empty():
 			wildlife.reseed(7)       # tooling: the same animals in the same places every run
 		_world.add_child(wildlife)
@@ -395,6 +406,8 @@ func _ready() -> void:
 	# group rides, tooling) brings no plan.
 	terrain.far_water_reach = not target_fraction_ahead.is_valid() and (ambient or rest_when_hidden or preset_override != "" or look_override != "")
 	await _breathe()
+	while gentle and not terrain.lay_first(distance):
+		await _breathe()
 	terrain.update_around(distance)
 	_distance_was = distance
 	built = true
@@ -719,7 +732,9 @@ func _follow_biome() -> void:
 	real.set_biome(id)
 	_preset = ScenePreset.get_preset(id)
 	snow.emitting = bool(_preset.get("snow", true))
-	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)), id)
+	dust.set_ground(bool(_preset.get("snow", true)), dusty_dark(), id)
+	if others:
+		others.set_ground(bool(_preset.get("snow", true)), dusty_dark(), id)
 
 
 ## The size, in pixels, of the picture the camera draws (what unproject_position speaks in).
@@ -958,6 +973,11 @@ func snow_at(p: Vector3) -> float:
 	if terrain is MapTerrain and (terrain as MapTerrain).alpine:
 		return smoothstep(0.2, 0.5, (terrain as MapTerrain).dem.growth(p.x, p.z).b) * smoothstep(2150.0, 2230.0, p.y)
 	return 0.0
+
+
+## Ash and soot, not earth, off the wheels here.
+func dusty_dark() -> bool:
+	return bool(_preset.get("dust_dark", false))
 
 
 ## A map route's trail is drawn a few centimetres over the ground: a track lies on that.
