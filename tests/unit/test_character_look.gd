@@ -254,6 +254,7 @@ func test_hair_keeps_out_of_their_eyes() -> void:
 	_out_of_the_eyes("female", 0.76, 7)
 
 
+## Hair may lie on the chest: only from the brow to the chin counts.
 func _out_of_the_eyes(body: String, brow: float, styles: int) -> void:
 	var grown := 0
 	for h: Dictionary in CharacterLook.parts_of("hair", body):
@@ -267,7 +268,7 @@ func _out_of_the_eyes(body: String, brow: float, styles: int) -> void:
 			for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 				for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 					count += 1
-					near += int(v.z > 0.125 and v.y < brow and absf(v.x) < 0.055)
+					near += int(v.z > 0.125 and v.y < brow and v.y > brow - 0.14 and absf(v.x) < 0.055)
 			assert_true(count > 300, "%s has hair in %s" % [h.id, file])
 			assert_eq(near, 0, "%s is in the eyes (%s)" % [h.id, body])
 			root.free()

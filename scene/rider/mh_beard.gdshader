@@ -9,6 +9,7 @@ render_mode cull_disabled;
 uniform vec3 tint : source_color = vec3(0.2, 0.14, 0.1);
 uniform vec3 under : source_color = vec3(0.8, 0.6, 0.5);      // the skin, seen between clipped hairs
 uniform float show = 0.0;          // how much of it
+uniform float even = 0.0;          // 1: no hair stands out from the next (the ground under locks)
 uniform float gloss = 0.25;        // clipped hair under locks has next to none: a lamp would show through as pale skin
 uniform float hair = 0.00085;      // metres from one hair to the next
 
@@ -40,7 +41,7 @@ void fragment() {
 	}
 	ALPHA = cover;
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
-	ALBEDO = tint * mix(0.45, 1.15, h) * (0.7 + 0.6 * hash(cell + 7.7));
+	ALBEDO = tint * mix(mix(0.45, 1.15, h) * (0.7 + 0.6 * hash(cell + 7.7)), 0.72, even);
 	if (show > 0.0) {
 		float bare = show * (1.0 - smoothstep(0.1, 0.95, grow)) * mix(1.0, 0.25, h) * (0.5 + hash(cell + 3.1));
 		ALBEDO = mix(ALBEDO * 1.1, under * 0.75, clamp(bare, 0.0, 0.85));
