@@ -22,6 +22,9 @@ var look_override := ""          ## tooling: force a look regardless of settings
 var real: RealLook               ## the realistic look's sky and lighting, only in look "real"
 var fpv := false                 ## first-person camera (the realistic look, unless another view is picked)
 var view := "first"              ## the realistic look's camera (App.RIDE_VIEWS); set with set_view
+const FPV_NEAR := 0.1        ## first person's near plane (m)
+var _eye := Vector3.INF      ## the top of the rider's neck in the rider's own space, eased (first person)
+var _head_seen := Vector3.INF   ## where it was at the end of the last frame (_see_head)
 const LAMP_AT := Vector3(0.0, -0.45, -0.3)     ## the bars, below and ahead of the eyes
 const SEE_THROUGH := {"drone": 6.0}      ## metres of leaves opened up in front of the camera (in_the_way); 1.6 in the others
 const LOOK_BACK_CHUNKS := 12     ## ground kept behind the rider while the camera looks that way
@@ -252,9 +255,9 @@ func _ready() -> void:
 	rider.fat_bike = snowy()
 	rider.bare = ambient and fpv     # behind the menus nobody sees the rider: no person is built (Rider.bare)
 	_world.add_child(rider)
+	rider.visible = not rider.bare
 	if fpv:
-		rider.visible = false     # first person: the rider is the camera
-		OtherRiders.light_bike(rider)   # for the other views
+		OtherRiders.light_bike(rider)   # seen close up, in first person too (your own arms and bars)
 		backdrop.visible = false  # the real sky, the terrain and FarRange make the horizon
 	if fpv and not map_mode:          # a map ride's horizon is its real hills
 		far_range = FarRange.new()
@@ -486,18 +489,21 @@ func is_group_ride() -> bool:
 	return others != null and others.get_script() == OtherRiders
 
 
-## The realistic look's camera: "first" (the rider's eyes), "second" (in front, looking
-## back at the rider), "third" (behind them), "side" or "drone" (high behind). The other
-## looks have one view.
+## The realistic look's camera: "first" (the rider's eyes; you see your own arms, legs
+## and what you ride), "second" (in front, looking back at the rider), "third" (behind
+## them), "side", "drone" (high behind) or "orbit" (turned and zoomed with the mouse).
+## The other looks have one view.
 func set_view(id: String) -> void:
 	if real == null:
 		return
 	view = id
 	fpv = id == "first"
-	rider.visible = not fpv
+	rider.visible = not rider.bare
+	camera.near = FPV_NEAR if fpv else HandheldCamera.NEAR    # the rider's own shoulders are a hand's width from the eyes
+	_eye = Vector3.INF
 	camera.cut()
 	RenderingServer.global_shader_parameter_set("see_rider", Vector4.ZERO)      # set each frame in the views from outside
-	terrain.look_back(LOOK_BACK_CHUNKS if id in ["second", "side"] else TerrainStreamer.BEHIND)
+	terrain.look_back(LOOK_BACK_CHUNKS if id in ["second", "side", "orbit"] else TerrainStreamer.BEHIND)
 	# The bar light stays on the bars, whoever is looking.
 	_lamp.reparent(camera if fpv else rider, false)
 	_lamp.position = LAMP_AT if fpv else Vector3(0.0, 1.03, 0.6)
@@ -703,7 +709,13 @@ func current_grade() -> float:
 	return trail.grade_at(distance)
 
 
+func _see_head() -> void:
+	if is_instance_valid(rider):
+		_head_seen = rider.head_local()
+
+
 func _process(raw_delta: float) -> void:
+	_see_head.call_deferred()      # (every frame, in every view: first person is then right from its first frame)
 	var delta := raw_delta * time_scale
 	var grade := trail.grade_at(distance)
 	if route != null and not map_mode and distance - route_start > route.length:
@@ -784,7 +796,21 @@ func _process(raw_delta: float) -> void:
 		RenderingServer.global_shader_parameter_set("see_rider", Vector4(seen.x, seen.y, seen.z, SEE_THROUGH.get(view, 1.6)))
 	elif fpv:
 		var flat := Vector3(_heading_here.x, 0.0, _heading_here.z).normalized()
-		var eye := rider.global_position + Vector3.UP * 1.48 + flat * 0.3
+		# From the rider's own eyes: where their head is on what they ride (a bike, a mod's
+		# horse), eased over half a second so the pedal strokes do not rock the view, and
+		# never off to the side with the lean (the swaying made Bob motion sick).
+		# The head as it was once everything had posed the rider last frame: a mod's ride seats
+		# its rider after this runs, and the head is then somewhere else than the game put it.
+		var at := _head_seen if _head_seen != Vector3.INF else rider.head_local()
+		_eye = at if _eye == Vector3.INF else _eye.lerp(at, 1.0 - exp(-raw_delta / 0.5))
+		var ahead := rider.global_basis.z.normalized()
+		var over := flat.cross(Vector3.UP).cross(ahead).normalized()
+		if over.y < 0.0:
+			over = -over
+		# (the eyes go round the neck when the head is turned: Rider.eye_local)
+		var from_neck := Rider.EYE_FROM_HEAD.rotated(Vector3.UP, camera_yaw + camera.look_turn)
+		var eye := rider.global_position + over * (_eye.y + from_neck.y) + ahead * (_eye.z + from_neck.z) \
+				+ over.cross(ahead) * from_neck.x
 		# Look where the bike is going, as a rider's eyes lead into a bend by
 		# a little over half a second; the view eases after it (HandheldCamera).
 		# Pitched by half the average grade of the next 30 m.

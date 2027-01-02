@@ -221,7 +221,7 @@ func _run() -> void:
 	for id: String in App.RIDE_VIEWS.slice(1) + ["first"]:
 		await _key(KEY_V)
 		await _frames(20)
-		if rs._scene.view != id or rs._scene.rider.visible != (id != "first"):
+		if rs._scene.view != id or not rs._scene.rider.visible or rs._scene.fpv != (id == "first"):
 			_fail("V did not change to the %s view" % id)
 			return
 	await _frames(10)

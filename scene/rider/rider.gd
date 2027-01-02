@@ -448,6 +448,49 @@ static func _city_material(src: Material) -> ShaderMaterial:
 ## A mod's bike picked in the Character screen: the mod builds it under the
 ## rider and hides the game's. Nothing happens when the mod is not installed
 ## here (another rider's look in multiplayer): the default bike stays.
+const HEAD_FALLBACK := Vector3(0.0, 1.38, 0.15)   ## where the top of a rider's neck usually is, when no head can be found
+const EYE_FROM_HEAD := Vector3(0.0, 0.1, 0.15)    ## from there up and forward to just in front of the eyes
+var _eye_skel: Skeleton3D
+var _eye_bone := -1
+var _eye_wait := 0
+
+
+## Where the rider's eyes are, in the rider's own space (+Z is ahead, +X their left), with
+## the head turned `turn` radians to the left: the eyes go round the neck as a head's do,
+## so looking back is from behind one's own head, never through it.
+func eye_local(turn := 0.0) -> Vector3:
+	return head_local() + EYE_FROM_HEAD.rotated(Vector3.UP, turn)
+
+
+## The top of the neck of whoever is riding, the game's person or a mod's, however they
+## sit on what they ride (the rider's own space).
+func head_local() -> Vector3:
+	if not is_instance_valid(_eye_skel):
+		_eye_bone = -1
+		_eye_wait -= 1
+		if _eye_wait > 0 or _body == null:
+			return HEAD_FALLBACK
+		_eye_wait = 30          # (a person still loading is looked for again in half a second, not every frame)
+		for found: Node in _body.find_children("*", "Skeleton3D", true, false):
+			var skel := found as Skeleton3D
+			var bone := skel.find_bone("Head")
+			if bone < 0:
+				bone = skel.find_bone("head")
+			for b in skel.get_bone_count():
+				if bone >= 0:
+					break
+				if skel.get_bone_name(b).to_lower().ends_with("head"):
+					bone = b
+			if bone >= 0:
+				_eye_skel = skel
+				_eye_bone = bone
+				break
+		if _eye_bone < 0:
+			return HEAD_FALLBACK
+	var head := _eye_skel.global_transform * _eye_skel.get_bone_global_pose(_eye_bone).origin
+	return global_transform.affine_inverse() * head
+
+
 func _build_mod_bike(bike_id: String) -> void:
 	var entry: Dictionary = CharacterLook.mod_bikes.get(bike_id, {})
 	var build: Callable = entry.get("build", Callable())

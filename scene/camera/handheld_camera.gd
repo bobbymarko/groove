@@ -19,9 +19,11 @@ var _smooth_pos := Vector3.ZERO
 var _initialized := false
 
 
+const NEAR := 0.3
+
 func _init() -> void:
 	fov = 56.0
-	near = 0.3
+	near = NEAR
 	far = 3000.0
 
 
@@ -87,8 +89,10 @@ func update_fpv(eye: Vector3, forward: Vector3, delta: float) -> void:
 	_smooth_pos = _smooth_pos.lerp(forward, 1.0 - exp(-delta / 0.3)).normalized()
 	global_position = eye
 	look_at(eye + _smooth_pos, Vector3.UP)
-	if fpv_yaw != 0.0:
-		global_rotate(Vector3.UP, fpv_yaw)
+	if fpv_yaw + look_turn != 0.0:
+		global_rotate(Vector3.UP, fpv_yaw + look_turn)
+	if look_tip != 0.0:
+		rotate_object_local(Vector3.RIGHT, look_tip)
 
 
 const CHASE_BACK := 4.4      ## metres behind the rider in third person,
@@ -101,6 +105,20 @@ const SIDE_RISE := 1.2       ## the ground there this much higher than across th
 const SIDE_WAIT := 1.5       ## seconds it has to stay so
 const DRONE_BACK := 11.0
 const DRONE_UP := 8.0
+
+const LOOK_ROUND := 2.6      ## first person: the head turns this far either way (radians),
+const LOOK_DOWN := -1.35     ## down to the pedals
+const LOOK_UP := 0.9         ## and up at the sky
+var look_turn := 0.0         ## first person: the head turned by the mouse (radians, + = left)
+var look_tip := 0.0          ## and tipped (+ = up)
+
+const ORBIT_NEAR := 1.6      ## the orbit view zooms between these (metres from the rider)
+const ORBIT_FAR := 40.0
+const ORBIT_LOW := -0.2      ## and tips between these (radians above level)
+const ORBIT_HIGH := 1.45
+var orbit_turn := 0.0        ## the orbit view: radians round the rider, 0 = behind, + = round to their right
+var orbit_tip := 0.32        ## radians above level
+var orbit_reach := 5.5       ## metres from the rider
 
 var _side := 1.0             ## the side view is on the rider's right (1) or left (-1)
 var _swing := 1.0            ## where the camera is on its way there, by way of behind the rider
@@ -121,7 +139,8 @@ func update_view(id: String, rider_pos: Vector3, heading: Vector3, delta: float)
 		_smooth_pos = flat           # (as in first person)
 	_smooth_pos = _smooth_pos.lerp(flat, 1.0 - exp(-delta / (0.9 if id == "drone" else 0.3))).normalized()
 	_swing = move_toward(_swing, _side, delta * 0.9)
-	var spot := view_spot(id, rider_pos, _smooth_pos, sin(_swing * PI * 0.5))
+	var spot := orbit_spot(rider_pos, _smooth_pos, orbit_turn, orbit_tip, orbit_reach) if id == "orbit" \
+			else view_spot(id, rider_pos, _smooth_pos, sin(_swing * PI * 0.5))
 	var at: Vector3 = spot[0]
 	at.y = maxf(at.y, _ground(at, rider_pos.y) + CLEARANCE)
 	global_position = at
@@ -140,6 +159,37 @@ static func view_spot(id: String, rider_pos: Vector3, flat: Vector3, side := 1.0
 		"drone":
 			return [rider_pos - flat * DRONE_BACK + Vector3.UP * DRONE_UP, rider_pos + flat * 5.0]
 	return [rider_pos - flat * CHASE_BACK + Vector3.UP * CHASE_UP, rider_pos + Vector3.UP * 1.25 + flat * 2.0]
+
+
+## The orbit view: `reach` metres from the rider, `turn` radians round from behind them
+## and `tip` radians above level, looking at them.
+static func orbit_spot(rider_pos: Vector3, flat: Vector3, turn: float, tip: float, reach: float) -> Array[Vector3]:
+	var centre := rider_pos + Vector3.UP * 1.0
+	var out := (-flat).rotated(Vector3.UP, turn) * cos(tip) + Vector3.UP * sin(tip)
+	return [centre + out * reach, centre]
+
+
+## A drag of the mouse in first person, in pixels: the view goes with the hand, as if the
+## picture were pulled round. It stays where it is left (look_forward puts it back).
+func look_drag(by: Vector2) -> void:
+	look_turn = clampf(look_turn + by.x * 0.005, -LOOK_ROUND, LOOK_ROUND)
+	look_tip = clampf(look_tip + by.y * 0.005, LOOK_DOWN, LOOK_UP)
+
+
+func look_forward() -> void:
+	look_turn = 0.0
+	look_tip = 0.0
+
+
+## A drag of the mouse in the orbit view, in pixels.
+func orbit_drag(by: Vector2) -> void:
+	orbit_turn = wrapf(orbit_turn - by.x * 0.008, -PI, PI)
+	orbit_tip = clampf(orbit_tip + by.y * 0.006, ORBIT_LOW, ORBIT_HIGH)
+
+
+## The wheel in the orbit view: each step in (+) or out (-) is an eighth of the way.
+func orbit_zoom(steps: float) -> void:
+	orbit_reach = clampf(orbit_reach * pow(0.88, steps), ORBIT_NEAR, ORBIT_FAR)
 
 
 ## The side view keeps to the lower side of the trail, so a hillside doesn't come between.
