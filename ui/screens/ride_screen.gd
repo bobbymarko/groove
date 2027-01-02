@@ -248,7 +248,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_S: _skip()
 		KEY_RIGHT: _scene.camera.orbit = wrapf(_scene.camera.orbit + deg_to_rad(15.0), -PI, PI)
 		KEY_LEFT: _scene.camera.orbit = wrapf(_scene.camera.orbit - deg_to_rad(15.0), -PI, PI)
-		KEY_0: _scene.camera.orbit = 0.0
+		KEY_0:
+			_scene.camera.orbit = 0.0
+			_scene.camera.look_forward()
 		KEY_P: _runner.toggle_pause()
 		KEY_UP, KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: _runner.adjust_bias(5 if event.shift_pressed else 1)
 		KEY_DOWN, KEY_MINUS, KEY_KP_SUBTRACT: _runner.adjust_bias(-5 if event.shift_pressed else -1)
@@ -696,7 +698,8 @@ func _free_ride_tick(snap: Dictionary) -> void:
 		_runner.complete()
 
 
-## V: first person, second (from in front, looking back at you), third (from behind), side, drone.
+## V: first person, second (from in front, looking back at you), third (from behind), side, drone,
+## orbit (drag to turn the camera round you, the wheel to zoom). In first person a drag looks round.
 func next_view() -> void:
 	if _scene.real == null:
 		return                       # the pixel looks have the one view
@@ -707,7 +710,39 @@ func next_view() -> void:
 
 func _show_view(id: String) -> void:
 	_scene.set_view(id)
-	_view_btn.text = {"first": "1st person", "second": "2nd person", "third": "3rd person", "side": "Side", "drone": "Drone"}[id]
+	_view_btn.text = {"first": "1st person", "second": "2nd person", "third": "3rd person", "side": "Side", "drone": "Drone", "orbit": "Orbit"}[id]
+	_view_btn.tooltip_text = {"orbit": "Drag to look round you, scroll to zoom", "first": "Drag to look round, double-click to look ahead"}.get(id, "")
+
+
+## The orbit view is turned by dragging on the ride itself and zoomed with the wheel
+## (or two fingers on a trackpad); the buttons over it keep their own clicks.
+func _on_scene_input(event: InputEvent) -> void:
+	if _scene.real == null or not _scene.view in ["orbit", "first"]:
+		return
+	var cam: HandheldCamera = _scene.camera
+	if _scene.view == "first":
+		# First person: drag to look round from your own eyes (down at your legs and what you ride),
+		# a double click to look ahead again.
+		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			cam.look_drag(event.relative)
+		elif event is InputEventScreenDrag:
+			cam.look_drag(event.relative)
+		elif event is InputEventMouseButton and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
+			cam.look_forward()
+		return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			cam.orbit_zoom(maxf(event.factor, 1.0))
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			cam.orbit_zoom(-maxf(event.factor, 1.0))
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		cam.orbit_drag(event.relative)
+	elif event is InputEventScreenDrag:
+		cam.orbit_drag(event.relative)
+	elif event is InputEventMagnifyGesture:
+		cam.orbit_zoom((event.factor - 1.0) * 8.0)
+	elif event is InputEventPanGesture:
+		cam.orbit_zoom(-event.delta.y)
 
 
 ## H: hide every bit of the HUD to just look at the world; H again brings it back.
@@ -794,6 +829,7 @@ func _fmt(seconds: float) -> String:
 
 func _build_ui() -> void:
 	_scene = RideScene.new()
+	_scene.gui_input.connect(_on_scene_input)
 	_scene.name = "RideScene"
 	_scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var shared := Group.joined() and App.route == null
