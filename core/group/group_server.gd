@@ -15,6 +15,7 @@ const BAN_KEY_SHOWN := 6         ## letters of a banned rider's key shown to tel
 
 var title := ""                  ## the server's name, shown to those who join
 var scene := "summer"
+var time := "live"               ## a GroupProtocol.TIMES key: everyone rides at the same hour
 var password := ""               ## "" lets anyone in
 var bans := {}                   ## rider key -> name when banned; bans_changed says when to save it
 var max_riders := 50
@@ -148,7 +149,7 @@ func _welcome(p: Dictionary, m: Dictionary) -> void:
 				p.owed[o.id] = true
 	p.name = GroupProtocol.clean_name(m.get("name", ""))
 	p.id = _free_id()
-	_say(p, {"t": "welcome", "id": p.id, "title": title, "scene": scene, "riders": others, "looks": true})
+	_say(p, {"t": "welcome", "id": p.id, "title": title, "scene": scene, "time": time, "hour": GroupProtocol.live_hour(Time.get_unix_time_from_system()), "riders": others, "looks": true})
 	for o in _peers:
 		if o.id > 0 and o != p:
 			_say(o, {"t": "join", "id": p.id, "name": p.name})

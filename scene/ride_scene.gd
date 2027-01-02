@@ -39,6 +39,7 @@ var _rain_goal := 0.0            ## what the schedule says, looked up once a sec
 var _rain_clock := 1.0
 var time_mode := "live"          ## Daylight.MODES key; "live" follows the clock at 4x
 var hour_override := -1.0        ## tooling: fixed world hour
+var shared_hour := Callable()    ## a group ride: the hour everyone rides at, over our own setting
 var _tuning: Dictionary = {}
 var _sky_mat: ProceduralSkyMaterial
 var _daylight_clock := 1.0
@@ -488,13 +489,19 @@ func set_time_mode(mode: String) -> void:
 	_apply_daylight()
 
 
+func _hour() -> float:
+	if hour_override >= 0.0:
+		return hour_override
+	return float(shared_hour.call()) if shared_hour.is_valid() else Daylight.hour_for_mode(time_mode)
+
+
 ## Sun or moon, sky, fog and ambient for the current world hour, on top of the
 ## user's tuning (noon sun height and direction, brightness, shadow strength).
 func _apply_daylight() -> void:
 	if _sun == null or _env == null or _tuning.is_empty():
 		return
 	_follow_biome()
-	var hour := hour_override if hour_override >= 0.0 else Daylight.hour_for_mode(time_mode)
+	var hour := _hour()
 	var noon := float(_tuning.get("sun_elevation", 25.0)) + float(_preset.get("sun_lift", 0.0))
 	var arc := 1.0
 	if real:
@@ -670,7 +677,7 @@ func _process(raw_delta: float) -> void:
 	terrain.far_water_reach = not target_fraction_ahead.is_valid()   # hills from a workout's plan are fixed as late as can be
 	terrain.update_around(distance)
 	if wildlife:
-		wildlife.hour = hour_override if hour_override >= 0.0 else Daylight.hour_for_mode(time_mode)
+		wildlife.hour = _hour()
 		wildlife.rain = _rain
 		wildlife.update(delta, rider.global_position, distance, speed if riding else 0.0, _heading_here)
 	if debug_eye != Vector3.INF:

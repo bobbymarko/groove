@@ -77,11 +77,15 @@ func _ready() -> void:
 ## What a button chooses, in small words over it.
 static func _labelled(bar: Control, words: String) -> VBoxContainer:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 2)
 	v.size_flags_vertical = Control.SIZE_SHRINK_END
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(v)
-	HomeUI.text(v, words, 15, 520, HudStyle.TEXT_DIM)
+	var in_line := MarginContainer.new()      # with the words in the button
+	in_line.add_theme_constant_override("margin_left", 21)
+	in_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(in_line)
+	HomeUI.text(in_line, words, 15, 520, HudStyle.TEXT_DIM)
 	return v
 
 

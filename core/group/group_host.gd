@@ -4,7 +4,7 @@ extends Node
 ## GROOVE_* variables or server.cfg (in that order), bans kept in a file, and
 ## list / kick / ban / unban from a second run of the program (docs: server/README.md).
 
-const OPTIONS := {"name": "", "scene": "summer", "password": "", "max": "50", "port": "8799", "address": "*"}
+const OPTIONS := {"name": "", "scene": "summer", "time": "live", "password": "", "max": "50", "port": "8799", "address": "*"}
 const COMMANDS: Array[String] = ["list", "kick", "ban", "unban"]
 const SCENES: Array[String] = ["winter", "summer", "autumn", "spring", "desert", "birchwood", "coast", "dunes", "tropical"]
 
@@ -32,6 +32,8 @@ static func options(args: PackedStringArray, folder: String) -> Dictionary:
 			out[k] = a.substr(k.length() + 1)
 	if not SCENES.has(out.scene):
 		out.problem = "No scene called \"%s\". Choose from: %s" % [out.scene, ", ".join(SCENES)]
+	elif not GroupProtocol.TIMES.has(out.time):
+		out.problem = "No time called \"%s\". Choose from: %s" % [out.time, ", ".join(GroupProtocol.TIMES.keys())]
 	elif not str(out.port).is_valid_int() or int(out.port) < 1 or int(out.port) > 65535:
 		out.problem = "The port must be a number from 1 to 65535"
 	elif not str(out.max).is_valid_int() or int(out.max) < 1 or int(out.max) > 500:
@@ -48,6 +50,7 @@ func start(args: PackedStringArray, folder: String) -> String:
 	server = GroupServer.new()
 	server.title = str(o.name).left(GroupProtocol.MAX_NAME)
 	server.scene = o.scene
+	server.time = o.time
 	server.password = o.password
 	server.max_riders = int(o.max)
 	server.log_joins = true
@@ -63,8 +66,8 @@ func start(args: PackedStringArray, folder: String) -> String:
 	DirAccess.make_dir_recursive_absolute(_commands_dir())
 	for f in DirAccess.get_files_at(_commands_dir()):
 		DirAccess.remove_absolute(_commands_dir().path_join(f))
-	print("Groove server%s: %s, port %s, up to %s riders%s" % [" \"%s\"" % server.title if server.title != "" else "",
-		o.scene, o.port, o.max, ", password on" if o.password != "" else ""])
+	print("Groove server%s: %s, %s, port %s, up to %s riders%s" % [" \"%s\"" % server.title if server.title != "" else "",
+		o.scene, o.time, o.port, o.max, ", password on" if o.password != "" else ""])
 	return ""
 
 

@@ -810,6 +810,7 @@ func _build_ui() -> void:
 	var shared := Group.joined() and App.route == null
 	if shared:                       # a group ride (R52): the server's scenery, beside the others
 		_scene.preset_override = Group.scene
+		_scene.shared_hour = Group.hour
 		_scene.distance = Group.start_distance(_scene.distance)
 	add_child(_scene)
 	if shared:

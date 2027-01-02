@@ -21,6 +21,8 @@ var title := ""                  ## the server's name
 var refused := false             ## the server said no (rather than not answering)
 var wants_password := false      ## the last try was refused for want of the right one
 var scene := ""                  ## the server's scenery, everyone's world
+var time := "live"               ## the server's time of day (GroupProtocol.TIMES)
+var _hour_ahead := 0.0           ## its live hour less ours: clocks differ
 var riders := {}                 ## id -> {name, track, look ({} until known), look_by (seconds: draw them anyway then)}
 var look := {}                   ## ours, as others get it (CharacterLook.to_net)
 var id := 0
@@ -239,6 +241,7 @@ func _hear(b: PackedByteArray, text: bool) -> void:
 				return
 			id = int(m.get("id", 0))
 			scene = where
+			_take_time(m)
 			title = str(m.get("title", "")).left(200)
 			title = GroupProtocol.clean_name(title) if title != "" else ""
 			state = State.JOINED
@@ -266,6 +269,21 @@ func _hear(b: PackedByteArray, text: bool) -> void:
 			changed.emit()
 		"refuse":
 			_refused(str(m.get("why", "")))
+
+
+## A server from before it kept the time says nothing: then it is live, by our own clock.
+func _take_time(m: Dictionary) -> void:
+	time = str(m.get("time", "live"))
+	if not GroupProtocol.TIMES.has(time):
+		time = "live"
+	var h: Variant = m.get("hour")
+	_hour_ahead = float(h) - GroupProtocol.live_hour(Time.get_unix_time_from_system()) if h is float and is_finite(h) else 0.0
+
+
+## The hour everyone in the group rides at.
+func hour() -> float:
+	var h: float = GroupProtocol.TIMES[time]
+	return h if h >= 0.0 else fposmod(GroupProtocol.live_hour(Time.get_unix_time_from_system()) + _hour_ahead, 24.0)
 
 
 func _add(r: Dictionary) -> void:
