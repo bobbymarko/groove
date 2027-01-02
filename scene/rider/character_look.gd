@@ -27,7 +27,7 @@ const BIKES := [
 	{"id": "fat", "name": "Fat bike", "paint": true},
 	{"id": "bmx", "name": "BMX", "paint": true},
 ]
-const DEFAULT_BIKE := "city"
+const DEFAULT_BIKE := "hardtail"
 const DEFAULT_PAINT := "#ef6a01"
 const DEFAULT_BAGS := "#404536"     ## look.bags: a colour, or "" for none
 ## What each body wears until you choose. Hair is the one that differs.

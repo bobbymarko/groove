@@ -67,8 +67,6 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 				rs.preset_override = a.trim_prefix("preset=")
 			if a.begins_with("quality="):
 				rs.quality_override = a.trim_prefix("quality=")
-			if a == "look=real":
-				rs.look_override = "real"
 			if a.begins_with("route="):
 				rs.route = RouteLibrary.load_route(a.trim_prefix("route="))
 			if a.begins_with("course="):
@@ -112,11 +110,7 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 		root.add_child(scene)
 		if rs.real_rain and rs.rain_override >= 0.0:
 			rs.real_rain.soak(rs.rain_override)
-		if OS.get_cmdline_user_args().has("nofilter"):
-			rs.set_look_mode("off")
 		for a in OS.get_cmdline_user_args():
-			if a.begins_with("look="):
-				rs.set_look_mode(a.trim_prefix("look="))
 			if a.begins_with("fog="):
 				var tuned: Dictionary = root.get_node("App").scene_tuning.duplicate()
 				tuned["fog_density"] = float(a.trim_prefix("fog="))
@@ -241,7 +235,7 @@ func _run(scene_path: String, out_path: String, mode: String) -> void:
 				scene.call("show_tab", "History")
 			else:
 				scene.call("open_" + mode)
-			print("[dbg] open_%s took %.0f ms (look %s)" % [mode, (Time.get_ticks_usec() - t0) / 1000.0, root.get_node("App").look_mode])
+			print("[dbg] open_%s took %.0f ms" % [mode, (Time.get_ticks_usec() - t0) / 1000.0])
 			for i in 30:
 				await process_frame
 			if mode == "settings" and OS.get_cmdline_user_args().has("look"):

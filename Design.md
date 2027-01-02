@@ -5,7 +5,7 @@ Working name: **Groove**. Source: Bob's "Groove UI System" board (design/referen
 ## Tone
 Night-sky navy over ink, one cyan for anything interactive, orange only for "active / focus", the workout zone ramp for effort. Big numbers, small labels. The realistic world behind, glass UI in front (see Glass).
 
-The realistic look is the default everywhere, rides and menus alike (Bob, 2026-12-05); Pixel and Smooth remain in Settings but are on their way out. The pixel-era rules below (pixel faces, stepped corners, hairline borders on every panel) still describe those two looks; Glass overrides them wherever they disagree.
+The realistic look is the default everywhere, rides and menus alike (Bob, 2026-12-05); Pixel and Smooth are gone (Bob, 2027-01-02). Where the pixel-era rules below (pixel faces, stepped corners, hairline borders on every panel) disagree with Glass, Glass wins.
 
 ## Copy
 As few words as the screen needs, and no more (Bob, 2026-12-05). Before adding any text, ask whether the control already says it; if it does, leave the text out.

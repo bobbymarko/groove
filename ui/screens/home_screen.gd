@@ -414,7 +414,13 @@ func _build_ui() -> void:
 	_trainer = HomeUI.bare(right, "", open_devices, 19)
 	_gap(right, 8)
 	_you = HudStyle.icon_button(right, "person", _open_you, 26)
-	_you.custom_minimum_size = Vector2(46, 46)
+	_you.text = "Menu"
+	_you.expand_icon = false
+	_you.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_you.add_theme_font_override("font", GrooveHud.font({"weight": 600}))
+	_you.add_theme_font_size_override("font_size", 19)
+	_you.add_theme_constant_override("icon_max_width", 22)
+	HudStyle.style_button(_you, "ghost", 16, 8)
 	_update_dot = _dot(_you, 12)
 	(_update_dot.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = HudStyle.CYAN
 	_update_dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)

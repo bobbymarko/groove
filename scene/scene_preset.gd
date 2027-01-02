@@ -161,7 +161,6 @@ const PRESETS := {
 		"rocks": ["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3", "un/Rock_2.obj", "un/Rock_5.obj"],
 		"cover": ["Grass_Common_Tall", "un/Plant_1.obj"],
 		"snow": false, "prop_snow": false, "sun_lift": 24.0, "dead_share": 0.0, "rain_chance": 0.3, "tree_density": 0.45,
-		"real_only": true,     # the sea is drawn only in the realistic look; Pixel and Smooth do not offer it
 	},
 	"dunes": {
 		"name": "Dunes", "description": "Grassy dunes above a long sandy beach",
@@ -179,7 +178,6 @@ const PRESETS := {
 		"rocks": ["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3", "un/Rock_2.obj", "un/Rock_5.obj"],
 		"cover": ["Grass_Common_Tall", "un/Plant_1.obj"],
 		"snow": false, "prop_snow": false, "sun_lift": 24.0, "dead_share": 0.0, "rain_chance": 0.3, "tree_density": 0.45,
-		"real_only": true,     # the sea is drawn only in the realistic look; Pixel and Smooth do not offer it
 	},
 	"tropical": {
 		"name": "Tropical", "description": "Palms, white sand and a turquoise lagoon",
@@ -197,7 +195,6 @@ const PRESETS := {
 		"rocks": ["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3", "un/Rock_2.obj", "un/Rock_5.obj"],
 		"cover": ["Grass_Common_Tall", "un/Plant_1.obj"],
 		"snow": false, "prop_snow": false, "sun_lift": 36.0, "dead_share": 0.0, "rain_chance": 0.2, "tree_density": 0.45,
-		"real_only": true,     # the sea is drawn only in the realistic look; Pixel and Smooth do not offer it
 	},
 	"apocalypse": {
 		"name": "Apocalypse", "description": "Ash, dead wood and a horde that grows with your effort",

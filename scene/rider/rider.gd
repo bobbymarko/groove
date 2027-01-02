@@ -24,12 +24,10 @@ const CITY_BB := Vector3(0.0, 0.27, 0.0)
 const CITY_WHEEL_R := 0.34
 const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer (measured on the model)
 const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light sits
-## The BMX: a copy of camp's made-up trail BMX (camp/art/blender/build_bike.py), as releases leave camp/ out. Faces +X.
-const BMX := "res://assets/bike/bmx.glb"
 ## The game's own bikes, modelled by tools/build_bikes.py to real ones' measurements. Each has its model,
 ## where its chain runs (<id>_chain.json), its tyre's width on the ground (m) and how its bars are held:
 ## hoods: a drop bar, by its brakes; lean: the rider's torso further forward than on the others (rad).
-const MADE := {"hardtail": {"tyre": 0.056}, "packer": {"tyre": 0.061, "bags": true}, "gravel": {"tyre": 0.042, "hoods": true, "lean": 0.1}, "fat": {"tyre": 0.1}}
+const MADE := {"hardtail": {"tyre": 0.056}, "packer": {"tyre": 0.061, "bags": true}, "gravel": {"tyre": 0.042, "hoods": true, "lean": 0.1}, "fat": {"tyre": 0.1}, "bmx": {"tyre": 0.045}}
 const HOOD_WRIST := {"male": Vector3(0.030, 0.045, -0.066), "female": Vector3(0.028, 0.039, -0.058)}   # from a hood to the wrist: outward, up, forward
 const MADE_DIR := "res://assets/bike/"
 const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
@@ -70,7 +68,7 @@ var _steps: Array = []        ## of _chain_runs, this bike's
 var _links: Array[MultiMeshInstance3D] = []
 var _hoods := false          ## a drop bar: the hands hold its brake hoods, palms in
 var _jockeys: Array[MeshInstance3D] = []
-var _bmx_crank: Node3D       ## the BMX's (or a bike in MADE's) chainring and both arms, in one piece
+var _made_crank: Node3D       ## the chainring of a bike in MADE and both arms, in one piece
 var _body: Node3D
 var _mixamo: RiderBody
 var _stopped := 0.0          # 0 = feet on the pedals, 1 = one foot down on the ground
@@ -95,7 +93,7 @@ var force_pose := false
 ## No person on the bike until the rider is first shown (a backdrop's rider never is). Set before _ready.
 var bare := false
 var _whole: Dictionary = {}   ## `look` made whole (CharacterLook.sanitize), worked out once
-var _kit: Node                ## the BMX's parts while the bike is being built
+var _kit: Node                ## the parts of a bike in MADE while it is being built
 var _rolls := 0               ## turns of the wheels since they were last trued (_roll_wheels)
 
 
@@ -106,9 +104,8 @@ func _ready() -> void:
 	var drop := _saddle_drop()
 	var make := CharacterLook.bike_to_build({"bike": bike_id})
 	fat_bike = make == "fat"
-	var bmx := make == "bmx" and _build_bmx(drop)
 	var made := MADE.has(make) and _build_made(make, drop)
-	if not (bmx or made):
+	if not made:
 		_build_city_bike(drop)
 	# Bar light: a spot from the stem, forward and a little down. Off by day.
 	_headlight = SpotLight3D.new()
@@ -128,8 +125,6 @@ func _ready() -> void:
 	_crank_r = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
 	_pedal_l = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
 	_pedal_r = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
-	if bmx:
-		_dress_bmx_cranks()
 	if made:
 		_headlight.position = Vector3(0.0, 1.02, 0.53)
 		_dress_made_cranks(make)
@@ -176,24 +171,14 @@ func _whole_look() -> Dictionary:
 	return _whole
 
 
-static var _paints: Dictionary = {}    # [colour, the snow's, linear] -> the paint in it: one for all riders
+static var _paints: Dictionary = {}    # [colour, the snow's] -> the paint in it: one for all riders
 
 ## Bike paint in a colour (MeshLib.cel_material). Shared, so nobody changes one: OtherRiders swaps it for another.
-static func _paint(col: Color, linear := false) -> ShaderMaterial:
-	var key := [col, Palette.PINE_SNOW, linear]
+static func _paint(col: Color) -> ShaderMaterial:
+	var key := [col, Palette.PINE_SNOW]
 	if not _paints.has(key):
-		var m := MeshLib.cel_material(false, col)
-		if linear:
-			m.set_meta("linear", true)
-		_paints[key] = m
+		_paints[key] = MeshLib.cel_material(false, col)
 	return _paints[key]
-
-
-## The BMX's parts, taken out once for all of a bike's building.
-func _bmx_kit() -> Node:
-	if _kit == null:
-		_kit = (load(BMX) as PackedScene).instantiate()
-	return _kit
 
 
 func _free_kit() -> void:
@@ -283,7 +268,6 @@ func _with_bars(p: Vector3) -> Vector3:
 
 
 static var _city_split: Array = []    # [the city bike's frame, its fork and bars]: one for all riders
-static var _bmx_split: Array = []
 
 ## A mesh in two: the triangles with any corner outside `pick` (material, vertex -> bool), and the rest.
 static func _split(mesh: Mesh, pick: Callable) -> Array:
@@ -309,62 +293,6 @@ static func _split(mesh: Mesh, pick: Callable) -> Array:
 			out[k].add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			out[k].surface_set_material(out[k].get_surface_count() - 1, m)
 	return out
-
-
-## The BMX, painted in the rider's colour. False if its file is missing.
-func _build_bmx(drop: float) -> bool:
-	if not ResourceLoader.exists(BMX):
-		return false
-	var kit := _bmx_kit()
-	var at := {}
-	for socket in ["axle_front", "axle_rear", "bb", "grip_l", "seat"]:
-		var n := kit.find_child("frame__" + socket, true, false) as Node3D
-		if n == null:
-			_free_kit()
-			return false
-		at[socket] = _turned(n.position)
-	var root := Node3D.new()
-	root.name = "Bmx"
-	add_child(root)
-	var frame := _bmx_part(kit, "frame", root)
-	var paints: Array = []
-	for i in frame.mesh.get_surface_count():
-		paints.append(frame.get_surface_override_material(i))
-	frame.mesh = _slim_grips(frame.mesh, (kit.find_child("frame__grip_l", true, false) as Node3D).position)
-	# The bars, stem and number plate turn with the fork (the kit faces +X).
-	if _bmx_split.is_empty():
-		_bmx_split = _split(frame.mesh, func(m: Material, v: Vector3) -> bool:
-			return v.x > 0.4 and m.resource_name in ["chrome", "accent", "grip"])
-	var bars := MeshInstance3D.new()
-	bars.name = "Bars"
-	bars.rotation = frame.rotation
-	var paint_of := {}
-	for i in paints.size():
-		paint_of[frame.mesh.surface_get_material(i)] = paints[i]
-	frame.mesh = _bmx_split[0]
-	bars.mesh = _bmx_split[1]
-	for mi: MeshInstance3D in [frame, bars]:
-		for i in mi.mesh.get_surface_count():
-			mi.set_surface_override_material(i, paint_of[mi.mesh.surface_get_material(i)])
-	_make_steer(Vector3(0.0, 0.56, 0.47), Vector3(0.0, 0.86, 0.41), root)
-	_steers(bars)
-	_steers(_bmx_part(kit, "fork", root))
-	_front_wheel = _bmx_wheel(kit, at.axle_front)
-	_steers(_front_wheel)
-	_rear_wheel = _bmx_wheel(kit, at.axle_rear)
-	# The saddle on its post, up the line of the seat tube to where riders sit.
-	var tube: Vector3 = (at.seat - at.bb).normalized()
-	var top := SADDLE_TOP - drop - 0.06
-	var seat: Vector3 = at.bb + tube * ((top - at.bb.y) / tube.y)
-	var post := _bmx_part(kit, "seatpost", root)
-	post.position = seat + Vector3(0.0, 0.02, 0.0)
-	post.basis = Basis(Quaternion(Vector3.UP, tube)) * post.basis
-	_bmx_part(kit, "saddle", root).position = seat + Vector3(0.0, 0.0, 0.03)
-	_bb = at.bb
-	_bar_at = Vector3(0.0, at.grip_l.y, at.grip_l.z)
-	_grip_x = absf(at.grip_l.x) - 0.02   # the whole hand on the grip, none past its end
-	_wheel_r = at.axle_rear.y
-	return true           # (the kit is kept for the cranks: _ready frees it)
 
 
 ## The materials of the bikes in MADE: [metallic, roughness, colour (none: as the model has it)].
@@ -457,10 +385,10 @@ func _build_made(id: String, drop: float) -> bool:
 func _dress_made_cranks(id: String) -> void:
 	_crank_l.mesh = null
 	_crank_r.mesh = null
-	_bmx_crank = Node3D.new()
-	add_child(_bmx_crank)
-	_bmx_crank.position = _bb
-	_made_part(_kit, "Crank", _bmx_crank).position = Vector3.ZERO
+	_made_crank = Node3D.new()
+	add_child(_made_crank)
+	_made_crank.position = _bb
+	_made_part(_kit, "Crank", _made_crank).position = Vector3.ZERO
 	for pedal: MeshInstance3D in [_pedal_l, _pedal_r]:
 		pedal.mesh = null
 		_made_part(_kit, "Pedal", pedal)
@@ -469,7 +397,7 @@ func _dress_made_cranks(id: String) -> void:
 
 static var _chain_runs: Dictionary = {}    ## bike -> [link kind] the chain's links, at each step of moving on two links
 
-## Its chain and the two little wheels of its rear mech. Every link's place at
+## Its chain and, if it has one, the two little wheels of its rear mech. Every link's place at
 ## every step is worked out once, for all riders; turning the cranks only picks the step.
 func _dress_chain(id: String, root: Node3D) -> void:
 	var file := MADE_DIR + id + "_chain.json"
@@ -531,79 +459,11 @@ func _move_chain() -> void:
 		var step: MultiMesh = steps[posmod(floori(on * float(_chain.sub)), steps.size())]
 		if _links[kind].multimesh != step:
 			_links[kind].multimesh = step
+	if _jockeys.is_empty():      # one gear
+		return
 	var turn := on / float(_chain.jockey_teeth) * TAU
 	_jockeys[0].rotation.x = -turn       # the chain passes the upper one on its other side
 	_jockeys[1].rotation.x = turn
-
-
-static var _slim: ArrayMesh   # the BMX's frame with grips a hand fits round
-
-## The kit's grips are 5.4 cm thick, made for the camp's chunky riders. These riders'
-## fingers close round about 3 cm, so the ends of the bar are drawn in to that.
-static func _slim_grips(mesh: Mesh, grip: Vector3) -> ArrayMesh:
-	if _slim:
-		return _slim
-	_slim = ArrayMesh.new()
-	for i in mesh.get_surface_count():
-		var arrays := mesh.surface_get_arrays(i)
-		var pts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		for k in pts.size():
-			var off := Vector2(pts[k].x - grip.x, pts[k].y - grip.y)
-			if absf(pts[k].z) > absf(grip.z) - 0.07 and off.length() < 0.04:
-				pts[k].x = grip.x + off.x * 0.57
-				pts[k].y = grip.y + off.y * 0.57
-				if mesh.surface_get_material(i).resource_name != "grip":
-					pts[k].z = signf(pts[k].z) * (absf(grip.z) - 0.055)   # the bar stops just inside the grip
-		arrays[Mesh.ARRAY_VERTEX] = pts
-		_slim.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		_slim.surface_set_material(i, mesh.surface_get_material(i))
-	return _slim
-
-
-## The kit's +X forward to the game's +Z.
-static func _turned(v: Vector3) -> Vector3:
-	return Vector3(-v.z, v.y, v.x)
-
-
-## One of the BMX's parts under `parent`, facing the game's way, in its colours.
-func _bmx_part(kit: Node, part: String, parent: Node3D) -> MeshInstance3D:
-	var src := kit.find_child(part, true, false) as MeshInstance3D
-	var mi := MeshInstance3D.new()
-	mi.name = part.capitalize()
-	mi.mesh = src.mesh
-	mi.rotation.y = -PI * 0.5
-	var paint := Color.from_string(str(_whole_look().bike_color), Color(CharacterLook.DEFAULT_PAINT))
-	for i in src.mesh.get_surface_count():
-		var m := src.mesh.surface_get_material(i) as BaseMaterial3D
-		var col := m.albedo_color
-		if m.resource_name in ["frame", "accent"]:
-			col = paint
-		mi.set_surface_override_material(i, _paint(col.srgb_to_linear(), true))
-	parent.add_child(mi)
-	return mi
-
-
-## A wheel that turns about X, as the game turns them, with the kit's wheel inside.
-func _bmx_wheel(kit: Node, axle: Vector3) -> MeshInstance3D:
-	var hub := MeshInstance3D.new()
-	hub.position = axle
-	add_child(hub)
-	_bmx_part(kit, "wheel", hub)
-	return hub
-
-
-## The BMX's own crank and pedals on the game's, which stay as what turns (now unseen).
-func _dress_bmx_cranks() -> void:
-	var kit := _bmx_kit()
-	_crank_l.mesh = null
-	_crank_r.mesh = null
-	_bmx_crank = Node3D.new()
-	_bmx_crank.position = _bb
-	add_child(_bmx_crank)
-	_bmx_part(kit, "crank", _bmx_crank)
-	for pedal: MeshInstance3D in [_pedal_l, _pedal_r]:
-		pedal.mesh = null
-		_bmx_part(kit, "pedal", pedal)
 
 
 ## How far this rider's saddle is slid down its post: riders sit at the same height
@@ -794,8 +654,8 @@ static func _pedal_offset(a: float, side_x: float) -> Vector3:
 
 
 func _update_cranks() -> void:
-	if _bmx_crank:
-		_bmx_crank.rotation.x = crank_angle + PI     # at rest its -X arm points down
+	if _made_crank:
+		_made_crank.rotation.x = crank_angle + PI     # at rest its -X arm points down
 	if not _links.is_empty():
 		_move_chain()
 	for side_i in 2:

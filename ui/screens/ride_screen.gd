@@ -238,8 +238,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if _side.is_open():
 		return   # the sheet owns the keyboard (Escape closes it, never the ride)
-	if event.keycode == KEY_F and not (OS.is_debug_build() or App.dry_run):
-		return   # fast-forward is for development (docs/dev-setup.md): in a release a stray F ran the ride and its recording at 20x
+	if event.keycode == KEY_F and not can_speed_up(_trainer):
+		return   # a stray F once ran a real ride and its recording at 20x
 	match event.keycode:
 		KEY_SPACE: _runner.toggle_pause()
 		KEY_D: open_devices()
@@ -255,13 +255,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_H: toggle_hud()
 		KEY_V: next_view()
 		KEY_F:
-			_runner.time_scale = 1.0 if _runner.time_scale > 1.0 else 20.0  # dev: fast-forward
+			_runner.time_scale = 1.0 if _runner.time_scale > 1.0 else 20.0  # fast-forward
 			_scene.time_scale = _runner.time_scale
 		KEY_T: _tuning.visible = not _tuning.visible
 
 
+## F runs the ride 20 times as fast: on the simulator, never with a real trainer.
+static func can_speed_up(trainer: Trainer) -> bool:
+	return trainer is SimulatedTrainer
+
+
 func _bind_trainer(t: Trainer) -> void:
 	_trainer = t
+	if not can_speed_up(t) and _runner.time_scale > 1.0:      # a real trainer took over from a sped-up simulator
+		_runner.time_scale = 1.0
+		if _scene:
+			_scene.time_scale = 1.0
 	# The simulator has no pedals to stop: auto-pause is for real trainers only.
 	_runner.auto_pause = App.auto_pause and not (t is SimulatedTrainer)
 	if t == null:
@@ -801,7 +810,6 @@ func _build_ui() -> void:
 	var shared := Group.joined() and App.route == null
 	if shared:                       # a group ride (R52): the server's scenery, beside the others
 		_scene.preset_override = Group.scene
-		_scene.look_override = "real"
 		_scene.distance = Group.start_distance(_scene.distance)
 	add_child(_scene)
 	if shared:

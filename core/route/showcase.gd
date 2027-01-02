@@ -20,7 +20,7 @@ static func is_showcase(path: String) -> bool:
 	return path.begins_with(DIR + "/")
 
 
-## {name, place, biome, virtual: the real trail is closed to bikes}
+## {name, place, biome}
 static func info(path: String) -> Dictionary:
 	if not _infos.has(path):
 		var v: Variant = JSON.parse_string(FileAccess.get_file_as_string(path.get_base_dir().path_join("info.json")))

@@ -188,6 +188,11 @@ func test_random_looks_only_use_the_bodys_parts() -> void:
 			assert_eq(str(p.parts[slot].id), str(CharacterEditor.PRESETS[i].parts[slot][0]), "preset " + str(CharacterEditor.PRESETS[i].name))
 
 
+func test_new_riders_start_on_the_hardtail() -> void:
+	assert_eq(CharacterLook.default_look().bike, "hardtail")
+	assert_eq(CharacterLook.sanitize({"bike": "city"}).bike, "city", "a saved bike stays")
+
+
 func test_the_bmx_and_its_paint() -> void:
 	var look := CharacterLook.default_look()
 	look.bike = "bmx"
@@ -240,7 +245,7 @@ func test_mod_people_bones_are_found_by_name() -> void:
 
 ## Releases leave out camp/, tools/, tests/, design/ and build/ (export_presets.cfg): from there the BMX came out as the city bike.
 func test_nothing_a_rider_loads_is_left_out_of_releases() -> void:
-	assert_true(ResourceLoader.exists(Rider.BMX), "the BMX is there")
+	assert_true(ResourceLoader.exists("res://assets/bike/bmx.glb"), "the BMX is there")
 	for f in DirAccess.get_files_at("res://scene/rider"):
 		if f.get_extension() == "gd":
 			var code := FileAccess.get_file_as_string("res://scene/rider/" + f)

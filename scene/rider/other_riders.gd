@@ -266,8 +266,6 @@ static func _lit(cel: ShaderMaterial) -> StandardMaterial3D:
 		m.albedo_color = Color(c.x, c.y, c.z)
 	elif c is Color:
 		m.albedo_color = c
-	if cel.has_meta("linear"):            # the BMX's colours are already made linear, and this material does that itself
-		m.albedo_color = m.albedo_color.linear_to_srgb()
 	m.vertex_color_use_as_albedo = cel.get_shader_parameter("use_vertex_color") != false
 	if cel.get_shader_parameter("use_texture") == true:
 		m.albedo_texture = cel.get_shader_parameter("albedo_tex")

@@ -80,8 +80,6 @@ func _build(v: VBoxContainer) -> void:
 	App.lookup_progress.connect(cb)
 	scen.tree_exiting.connect(func() -> void: App.lookup_progress.disconnect(cb))
 	scen.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if Showcase.is_showcase(path) and Showcase.info(path).get("virtual", false):
-		HudStyle.label(v, "Virtual only: the real trail is closed to bikes.", 15, 500, HudStyle.TEXT_DIM)
 	if route.estimated:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 10)

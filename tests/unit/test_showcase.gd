@@ -11,7 +11,6 @@ func test_listed_first_with_its_own_scenery() -> void:
 	var r := RouteLibrary.load_route(PATH)
 	assert_eq(r.name, "Angels Landing")
 	assert_eq(r.main_biome(), "canyon")
-	assert_true(Showcase.info(PATH).virtual)
 	assert_true(ScenePreset.PRESETS.has("canyon"))
 
 

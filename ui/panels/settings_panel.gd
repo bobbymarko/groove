@@ -19,7 +19,6 @@ var _preview: RideScene          ## the Look tab's preview, built on first view
 var _preview_slot: Label         ## stands where the preview goes until then
 var _tuning: TuningPanel
 var _preview_building := false
-var _tuning_card: Control       ## the Scene tuning card, hidden when no slider applies
 var _about: Control
 
 
@@ -273,7 +272,6 @@ func _build_ui() -> void:
 	# --- Look ---
 	var look := _page()
 	var l := HudStyle.section(look, "Look")
-	var looks := ["real", "off", "16bit"]       # Realistic first: the default; Pixel and Smooth are on their way out
 	var look_note := HudStyle.label(l, "", 12, 500, HudStyle.TEXT_DIM)
 	look_note.visible = false
 	var qualities := ["low", "medium", "high"]
@@ -285,21 +283,6 @@ func _build_ui() -> void:
 			# Plants, grass, shadows and effects are read when the ride's world is built.
 			look_note.text = "Quality applies from the next ride."
 			look_note.visible = true)
-	quality_row.visible = App.look_mode == "real"
-	HudStyle.segmented(HudStyle.row(l, "Look"), ["Realistic", "Smooth", "Pixel"], maxi(looks.find(App.look_mode), 0),
-		func(i: int) -> void:
-			var was_real: bool = App.look_mode == "real"
-			App.look_mode = looks[i]
-			App.save_settings()
-			if _preview:
-				_preview.set_look_mode(App.look_mode)
-			_show_tuning_for(App.look_mode)
-			# The realistic look (first person, its own sky and plants) is built with the world.
-			look_note.text = "Realistic shows from the next ride." if (App.look_mode == "real") != was_real else ""
-			quality_row.visible = App.look_mode == "real"
-			look_note.visible = look_note.text != "")
-	l.move_child(quality_row, l.get_child_count() - 1)
-	l.move_child(look_note, l.get_child_count() - 1)
 	var times := Daylight.MODES.keys()
 	HudStyle.segmented(HudStyle.row(l, "Time of day"), Daylight.MODE_NAMES, maxi(times.find(App.time_of_day), 0),
 		func(i: int) -> void:
@@ -328,15 +311,7 @@ func _build_ui() -> void:
 	_tuning = tuning
 	var t := HudStyle.section(look, "Scene tuning", "", "Reset", tuning.reset)
 	t.add_child(tuning)
-	_tuning_card = t.get_parent() as Control
-	_show_tuning_for(App.look_mode)
 	_show_page(0)
-
-
-## Only the tuning sliders that change something in this look; no card when none do.
-func _show_tuning_for(look: String) -> void:
-	if _tuning and _tuning_card:
-		_tuning_card.visible = _tuning.show_for_look(look) > 0
 
 
 func _status_line(parent: Control, text: String, ok: bool) -> Label:

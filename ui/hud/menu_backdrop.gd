@@ -179,7 +179,6 @@ func _build_world() -> void:
 	scene = RideScene.new()
 	scene.ambient = true
 	scene.gentle = true                    # the menus over it stay alive meanwhile
-	scene.look_override = "real"
 	scene.preset_override = str(_card.preset)
 	if _card.has("route"):
 		scene.route = RouteLibrary.load_route(str(_card.route))

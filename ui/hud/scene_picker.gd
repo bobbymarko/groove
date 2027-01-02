@@ -107,7 +107,7 @@ func _ready() -> void:
 ## The choices, and which is picked: the route ridden last if it was one, else the saved scene.
 func _gather() -> void:
 	_season = App.ride_season if SEASONS.has(App.ride_season) else "live"
-	if App.look_mode == "real" and workout != null:
+	if workout != null:
 		_picks.append({"course": true, "season": _season, "data": Course.make(workout, App.ftp, App.weight_kg + App.BIKE_KG, Course.season_of(_season))})
 	for id: String in ScenePreset.ORDER:
 		if offered(id):
@@ -128,7 +128,7 @@ func _gather() -> void:
 
 ## Coasts are offered only in the realistic look, the one that draws the sea.
 static func offered(id: String) -> bool:
-	return ScenePreset.ORDER.has(id) and (App.look_mode == "real" or not bool(ScenePreset.get_preset(id).get("real_only", false)))
+	return ScenePreset.ORDER.has(id)
 
 
 ## On the right, as Home's sheets are: the choices in a list that scrolls, the
@@ -330,7 +330,6 @@ func _show(i: int) -> void:
 		return
 	var s := RideScene.new()
 	s.gentle = true                   # the list beside it stays alive meanwhile
-	s.look_override = App.look_mode
 	s.time_mode = App.time_of_day
 	if p.has("route") or p.has("course"):
 		s.route = p.data
@@ -439,7 +438,7 @@ func _leave() -> void:
 static func route_fit(w: Workout, r: Route) -> String:
 	var g := Geo.for_route(r)
 	var loop := RouteTrail.loops(r, g)      # (an out-and-back ends where it began too, and turns back)
-	var km := Course.distance_at(r, w, w.total_duration(), App.ftp, App.weight_kg + App.BIKE_KG, true, loop, not RideScene.on_true_map(r, App.look_mode))
+	var km := Course.distance_at(r, w, w.total_duration(), App.ftp, App.weight_kg + App.BIKE_KG, true, loop, not RideScene.on_true_map(r))
 	var text := "~%s %s at your pace" % [App.distance_text(km), App.distance_unit().to_lower()]
 	if km > r.length:
 		text += ", carrying on round" if loop else ", turning back at the end"
