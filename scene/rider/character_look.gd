@@ -24,7 +24,7 @@ const BIKES := [
 	{"id": "packer", "name": "Bikepacker", "paint": true, "bags": true},     # "bags": carries bags in look.bags
 	{"id": "gravel", "name": "Gravel bike", "paint": true},
 	{"id": "city", "name": "City bike"},
-	{"id": "fat", "name": "Fat bike"},
+	{"id": "fat", "name": "Fat bike", "paint": true},
 	{"id": "bmx", "name": "BMX", "paint": true},
 ]
 const DEFAULT_BIKE := "city"

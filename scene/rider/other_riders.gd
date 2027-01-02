@@ -233,7 +233,7 @@ func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	var marks := TreadMarks.new(_scene.real != null)       # (its own place in the world; it goes when its rider does)
 	marks.keep = TRACK_KEEP_REAL if _scene.real else TRACK_KEEP
 	marks.lift = _scene.track_lift()
-	marks.set_tyre(RideScene.tyre_width(r))
+	marks.set_tyre(r.tyre_width)
 	r.add_child(marks)
 	return {"rider": r, "tag": tag, "look": look, "away": 0.0, "owed": 0.0, "near": false, "gap": 0.0, "dust": dust, "marks": marks}
 

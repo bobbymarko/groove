@@ -314,7 +314,7 @@ func _ready() -> void:
 	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)), biome_here())
 	rider.add_child(dust)
 	marks.lift = track_lift()
-	marks.set_tyre(tyre_width(rider))
+	marks.set_tyre(rider.tyre_width)
 	if bool(_preset.get("zombies", false)):
 		horde = Horde.new()
 		horde.rider = rider
@@ -988,10 +988,6 @@ func dusty_dark() -> bool:
 ## A map route's trail is drawn a few centimetres over the ground: a track lies on that.
 func track_lift() -> float:
 	return TreadMarks.LIFT + ((terrain as MapTerrain).trail_lift() if terrain is MapTerrain else 0.0)
-
-
-static func tyre_width(r: Rider) -> float:
-	return 0.1 if r.fat_bike and r.tyre_width < 0.05 else r.tyre_width
 
 
 ## City bikes ride on fat tyres here.

@@ -1,7 +1,7 @@
 # Blender script: builds the game's own bikes from measurements, assets/bike/<kind>.glb:
 #   blender --background --factory-startup --python tools/build_bikes.py -- <kind> assets/bike/<kind>.glb [picture.png]
 # hardtail: a steel trail hardtail; packer: a steel bikepacking bike on a rigid fork, with its bags;
-# gravel: a carbon gravel bike with drop bars. Their proportions are those of real bikes (size medium:
+# gravel: a carbon gravel bike with drop bars; fat: a carbon fat bike on 26 x 4.6 in tyres. Their proportions are those of real bikes (size medium:
 # SPECS below). Our own drawing: no maker's marks.
 # Written in the game's axes: +Z forward, +Y up, +X the rider's left, metres, tyres on y = 0,
 # the bottom bracket at z = 0. Parts (their origins are what they turn about):
@@ -23,9 +23,14 @@ SPECS = {     # metres, degrees. seat: length of the seat tube; sec: half the ty
     "packer": dict(R=0.374, drop=0.068, chainstay=0.430, head=68, tilt=74, stack=0.623, reach=0.416, tube=0.115, offset=0.055, seat=0.45, sec=0.0325, stem=0.080,
                    ring=32, cog=21, teeth=(51, 45, 39, 34, 30, 26, 23, 20, 18, 15, 12, 10), tubes=(0.0145, 0.0175, 0.0155, 0.0235)),
     "gravel": dict(R=0.353, drop=0.070, chainstay=0.430, head=71.5, tilt=73.5, stack=0.555, reach=0.385, tube=0.107, offset=0.050, seat=0.50, sec=0.0222, stem=0.080,
-                   ring=40, cog=19, teeth=(44, 38, 33, 29, 25, 21, 19, 17, 15, 13, 11, 10), tubes=(0.0175, 0.0245, 0.0175, 0.0265))}
+                   ring=40, cog=19, teeth=(44, 38, 33, 29, 25, 21, 19, 17, 15, 13, 11, 10), tubes=(0.0175, 0.0245, 0.0175, 0.0265)),
+    "fat": dict(R=0.380, drop=0.061, chainstay=0.450, head=68, tilt=74.5, stack=0.594, reach=0.456, tube=0.102, offset=0.051, seat=0.42, sec=0.0565, stem=0.055,
+                ring=30, cog=21, teeth=(51, 45, 39, 34, 30, 26, 23, 20, 18, 15, 12, 10), tubes=(0.0185, 0.0270, 0.0168, 0.0275))}
 SPEC = SPECS[KIND]
-TRAIL, PACK, GRAVEL = KIND == "hardtail", KIND == "packer", KIND == "gravel"
+TRAIL, PACK, GRAVEL, FAT = KIND == "hardtail", KIND == "packer", KIND == "gravel", KIND == "fat"
+MOULD = GRAVEL or FAT                      # carbon: moulded, not welded
+DX, FX = (0.025, 0.020) if FAT else (0.0, 0.0)     # how much further out the rear and front hubs' ends are, for a fat tyre
+CX = 0.014 if FAT else 0.0                 # and the cranks
 R = SPEC["R"]                              # wheel
 BB = V((0, R - SPEC["drop"], 0))
 REAR = V((0, R, -sqrt(SPEC["chainstay"] ** 2 - SPEC["drop"] ** 2)))
@@ -136,7 +141,7 @@ class Part:
 
     def weld(self, a, d, r, b, axis, big):
         """The bead where a tube (from a along d, radius r) runs into a bigger one (through b along axis, radius big)."""
-        if GRAVEL:                           # moulded, not welded
+        if MOULD:
             return
         d, axis = V(d).normalized(), V(axis).normalized()
         s = d.cross(axis).normalized()
@@ -192,10 +197,10 @@ fb = Part("FrameBags")                                # bags and what straps the
 RT, RD, RS, RH = SPEC["tubes"]      # top, down, seat and head tube
 f.tube([HEAD_FOOT, HEAD_FOOT + AXIS * 0.003, HEAD_FOOT + AXIS * 0.006, HEAD_TOP - AXIS * 0.006, HEAD_TOP - AXIS * 0.003, HEAD_TOP], [RH + 0.0017, RH + 0.0017, RH, RH, RH + 0.0017, RH + 0.0017], "paint", n=28)
 top_a = HEAD_TOP - AXIS * 0.028
-BIG = 0.005 if GRAVEL else 0.0                       # a moulded frame's bigger bottom bracket
+BIG = 0.005 if MOULD else 0.0                       # a moulded frame's bigger bottom bracket
 top_b = BB + SEAT * (TOP - 0.048)
 down_a = HEAD_FOOT + AXIS * 0.030
-if GRAVEL:
+if MOULD:
     f.tube([top_a + AXIS * 0.004, top_a.lerp(top_b, 0.12), top_a.lerp(top_b, 0.5), top_a.lerp(top_b, 0.9), top_b], [0.022, 0.0192, RT, 0.0155, 0.0165], "paint", n=24, smooth=5, oval=1.0)
 else:
     f.tube([top_a, top_b], RT, "paint", n=22)
@@ -207,27 +212,32 @@ f.tube([BB, SEAT_TOP], RS, "paint", n=22)
 f.weld(top_a.lerp(top_b, 0.3), top_a - top_b, RT, HEAD_TOP, AXIS, RH)
 f.weld(top_a.lerp(top_b, 0.6), top_b - top_a, RT, BB, SEAT, RS)
 f.weld(down_a.lerp(bend, 0.9), down_a - bend, 0.0178 if TRAIL else RD * 0.97, HEAD_TOP, AXIS, RH)
-f.lathe(BB, [(-0.0365, 0.0205 + BIG), (-0.0355, 0.0215 + BIG), (0.0355, 0.0215 + BIG), (0.0365, 0.0205 + BIG)], "paint", n=28)
+SH = 0.0415 if FAT else 0.0365                       # half the shell
+f.lathe(BB, [(-SH, 0.0205 + BIG), (0.001 - SH, 0.0215 + BIG), (SH - 0.001, 0.0215 + BIG), (SH, 0.0205 + BIG)], "paint", n=28)
 f.weld(BB + SEAT * 0.1, -SEAT, RS, BB, (1, 0, 0), 0.0213)
 f.weld(BB + (bend - BB).normalized() * 0.1, BB - bend, RD, BB, (1, 0, 0), 0.0213)
-STAY = TOP - (0.15 if GRAVEL else 0.055)             # where the seat stays meet the seat tube: low on the gravel bike, which gives there
+STAY = TOP - (0.15 if GRAVEL else 0.075 if FAT else 0.055)             # where the seat stays meet the seat tube: low on the gravel bike, which gives there
 for s in (-1, 1):
-    f.lathe(BB + V((s * 0.0405, 0, 0)), [(-0.004, 0.0222), (0.004, 0.0222)], "satin", n=28)
+    f.lathe(BB + V((s * (SH + 0.004), 0, 0)), [(-0.004, 0.0222), (0.004, 0.0222)], "satin", n=28)
     # Chainstay: out round the tyre, and back to the dropout.
     drop = REAR + V((s * 0.0735, 0.0, 0.0))
     c0, c1 = BB + V((0, -0.004, -0.008)), REAR + V((0, -0.006, 0.035))
-    f.tube([c0.lerp(c1, t) + V((s * x, 0, 0)) for t, x in ((0, 0.022), (0.18, 0.040), (0.45, 0.0485), (0.78, 0.0635), (1, 0.0725))],
-           [0.0115 + BIG, 0.0125 + BIG * 0.4, 0.0115, 0.0095 + BIG * 0.3, 0.008 + BIG * 0.3], "paint", n=14, smooth=6)
+    if FAT:                                          # tucked in behind the chainring, then well out round the tyre
+        f.tube([c0.lerp(c1, t) + V((s * x, 0, 0)) for t, x in ((0, 0.027), (0.13, 0.043), (0.22, 0.0615), (0.32, 0.0725), (0.5, 0.0765), (0.78, 0.0865), (1, 0.0955))],
+               [0.0150, 0.0125, 0.0098, 0.0088, 0.0088, 0.0088, 0.0085], "paint", n=18, smooth=6, oval=1.45)
+    else:
+        f.tube([c0.lerp(c1, t) + V((s * x, 0, 0)) for t, x in ((0, 0.022), (0.18, 0.040), (0.45, 0.0485), (0.78, 0.0635), (1, 0.0725))],
+               [0.0115 + BIG, 0.0125 + BIG * 0.4, 0.0115, 0.0095 + BIG * 0.3, 0.008 + BIG * 0.3], "paint", n=14, smooth=6)
     st = BB + SEAT * STAY
     c1 = REAR + V((0, 0.035, 0.022))
-    f.tube([st.lerp(c1, t) + V((s * x, 0, 0)) for t, x in ((0, 0.012), (0.10, 0.029), (0.32, 0.046), (0.70, 0.063), (1, 0.0725))],
-           [0.0085, 0.0085, 0.008, 0.0075, 0.007], "paint", n=12, smooth=6)
+    f.tube([st.lerp(c1, t) + V((s * x, 0, 0)) for t, x in (((0, 0.012), (0.09, 0.044), (0.20, 0.068), (0.45, 0.0765), (0.75, 0.0875), (1, 0.0960)) if FAT else ((0, 0.012), (0.10, 0.029), (0.32, 0.046), (0.70, 0.063), (1, 0.0725)))],
+           [0.0105, 0.0098, 0.0088, 0.0082, 0.0080, 0.0080] if FAT else [0.0085, 0.0085, 0.008, 0.0075, 0.007], "paint", n=12, smooth=6, oval=1.3 if FAT else 1.0)
     # Dropout: a plate with its sliding chip and the axle through it.
     z, y = REAR.z, REAR.y
-    f.plate([(z + 0.045, y - 0.014), (z + 0.045, y + 0.002), (z + 0.033, y + 0.020), (z + 0.030, y + 0.046), (z + 0.016, y + 0.046), (z + 0.006, y + 0.028), (z - 0.016, y + 0.020), (z - 0.022, y), (z - 0.016, y - 0.018), (z + 0.01, y - 0.022)], s * 0.0695, s * 0.0765, "paint")
-    f.plate([(z - 0.014, y - 0.011), (z + 0.022, y - 0.011), (z + 0.026, y), (z + 0.022, y + 0.011), (z - 0.014, y + 0.011), (z - 0.018, y)], s * 0.0755, s * 0.0782, "satin")
-    f.lathe(REAR + V((s * 0.079, 0, 0)), [(-0.001, 0.0085), (0.0015, 0.0085), (0.0015, 0.004), (-0.0005, 0.0035)], "satin", n=16)
-    f.lathe(REAR + V((s * 0.078, 0, 0.0175)), [(-0.001, 0.0038), (0.0016, 0.0034)], "steel", n=10)
+    f.plate([(z + 0.045, y - 0.014), (z + 0.045, y + 0.002), (z + 0.033, y + 0.020), (z + 0.030, y + 0.046), (z + 0.016, y + 0.046), (z + 0.006, y + 0.028), (z - 0.016, y + 0.020), (z - 0.022, y), (z - 0.016, y - 0.018), (z + 0.01, y - 0.022)], s * (0.0695 + DX), s * (0.0765 + DX), "paint")
+    f.plate([(z - 0.014, y - 0.011), (z + 0.022, y - 0.011), (z + 0.026, y), (z + 0.022, y + 0.011), (z - 0.014, y + 0.011), (z - 0.018, y)], s * (0.0755 + DX), s * (0.0782 + DX), "satin")
+    f.lathe(REAR + V((s * (0.079 + DX), 0, 0)), [(-0.001, 0.0085), (0.0015, 0.0085), (0.0015, 0.004), (-0.0005, 0.0035)], "satin", n=16)
+    f.lathe(REAR + V((s * (0.078 + DX), 0, 0.0175)), [(-0.001, 0.0038), (0.0016, 0.0034)], "steel", n=10)
 # Bridge between the stays, over the tyre.
 bridge = (BB + SEAT * STAY).lerp(REAR + V((0, 0.035, 0.022)), 0.12)
 f.tube([bridge - V((0.030, 0, 0)), bridge + V((0.030, 0, 0))], 0.0055, "paint", n=10)
@@ -235,9 +245,9 @@ f.lathe(SEAT_TOP - SEAT * 0.006, [(-0.010, RS + 0.002), (-0.009, RS + 0.0033), (
 f.box(SEAT_TOP - SEAT * 0.006 + V((0, 0, -0.022)), (0.016, 0.011, 0.01), "satin", y=SEAT)
 f.lathe(HEAD_TOP + AXIS * 0.005, [(-0.005, RH + 0.0017), (0.002, RH + 0.0013), (0.006, 0.0195)], "satin", n=28, axis=AXIS)          # headset
 # Rear brake caliper, inside the left stays.
-cal = REAR + V((0.050, 0.048, 0.052))
+cal = REAR + V((0.050 + DX, 0.048, 0.052))
 f.box(cal, (0.034, 0.05, 0.026), "satin", y=V((0, 1, 0.9)), taper=0.85)
-f.tube([cal + V((0.008, 0.02, 0.022)), REAR + V((0.061, 0.125, 0.115)), BB + SEAT * (STAY - 0.02) + V((0.044, -0.045, -0.058)), BB + SEAT * (STAY - 0.015) + V((0.012, 0, -0.014))], 0.0026, "black", n=6, smooth=6)
+f.tube([cal + V((0.008, 0.02, 0.022)), REAR + V((0.061 + DX, 0.125, 0.115)), BB + SEAT * (STAY - 0.02) + V((0.044 + DX, -0.045, -0.058)), BB + SEAT * (STAY - 0.015) + V((0.012, 0, -0.014))], 0.0026, "black", n=6, smooth=6)
 # A bottle in its cage on a tube, `at` on its line, `dn` down it, r its radius.
 def bottle(at, dn, r, f=f):
     nor = V((0, dn.z, -dn.y))
@@ -308,7 +318,7 @@ if PACK:                                             # a bag that fills the fram
 # --------------------------------------------- the chain's path; the mech is on the frame
 PITCH = 0.0127
 ring_r, cog_r = SPEC["ring"] * PITCH / (2 * pi), SPEC["cog"] * PITCH / (2 * pi)
-RING_X, COG_X = -0.052, -0.0525
+RING_X, COG_X = -0.052 - CX, -0.0525 - DX
 UP, LOW = REAR + V((0, -0.128, 0.012)), REAR + V((0, -0.208, 0.046))
 circles = [(V((BB.z, BB.y)), ring_r), (V((LOW.z, LOW.y)), 0.024), (V((UP.z, UP.y)), -0.024), (V((REAR.z, REAR.y)), cog_r)]
 outs, ins = [], []
@@ -365,14 +375,14 @@ cs = V((0, -cage.z, cage.y))
 for s in (-1, 1):
     poly = [UP + (cs * cos(a) + -cage * sin(a)) * 0.014 for a in [pi * j / 8 for j in range(9)]] + [LOW + (cs * cos(a) + -cage * sin(a)) * 0.012 for a in [pi + pi * j / 8 for j in range(9)]]
     f.plate([(p.z, p.y) for p in poly], COG_X + s * 0.006, COG_X + s * 0.0078, "satin")
-hang = REAR + V((-0.080, -0.020, -0.004))
-f.tube([REAR + V((-0.079, 0, 0)), hang], 0.008, "satin", n=10)
-knuckle = UP + V((-0.066, 0.016, 0))
+hang = REAR + V((-0.080 - DX, -0.020, -0.004))
+f.tube([REAR + V((-0.079 - DX, 0, 0)), hang], 0.008, "satin", n=10)
+knuckle = UP + V((-0.066 - DX, 0.016, 0))
 f.lathe(hang, [(-0.013, 0.010), (-0.011, 0.0135), (0.006, 0.0135)], "satin", n=18)
 for a, b in ((-0.010, -0.004), (0.010, 0.012)):      # the two links its body swings on
     f.tube([hang + V((-0.010, -0.006, a)), hang.lerp(knuckle, 0.5) + V((-0.010, 0, (a + b) / 2 - 0.006)), knuckle + V((-0.006, 0, b))], [0.0075, 0.0065, 0.0085], "satin", n=10, smooth=4, oval=1.25)
-f.lathe(UP + V((-0.068, 0.006, -0.004)), [(-0.014, 0.016), (-0.012, 0.0195), (0.010, 0.0195), (0.012, 0.016)], "satin", n=20)
-f.tube([hang + V((-0.004, -0.02, -0.02)), REAR + V((-0.083, 0.005, -0.055)), REAR + V((-0.080, 0.02, 0.0)), REAR + V((-0.074, -0.018, 0.075)), BB + V((-0.045, -0.006, -0.11)), BB + V((-0.02, -0.018, -0.02))], 0.0024, "black", n=6, smooth=6)
+f.lathe(UP + V((-0.068 - DX, 0.006, -0.004)), [(-0.014, 0.016), (-0.012, 0.0195), (0.010, 0.0195), (0.012, 0.016)], "satin", n=20)
+f.tube([hang + V((-0.004, -0.02, -0.02)), REAR + V((-0.083 - DX, 0.005, -0.055)), REAR + V((-0.080 - DX, 0.02, 0.0)), REAR + V((-0.074 - DX, -0.018, 0.075)), BB + V((-0.045, -0.006, -0.11)), BB + V((-0.02, -0.018, -0.02))], 0.0024, "black", n=6, smooth=6)
 f.done()
 if PACK:
     fb.done()
@@ -408,12 +418,12 @@ if TRAIL:
 else:
     # A rigid fork: shoulders over the tyre, and blades that sweep down and forward to the axle.
     kind = "black" if PACK else "paint"
-    wide = 0.058 if PACK else 0.047
+    wide = 0.058 if PACK else 0.081 if FAT else 0.047
     low = HEAD_FOOT - AXIS * 0.030
     g.tube([HEAD_FOOT - AXIS * 0.006, HEAD_FOOT - AXIS * 0.026], [RH, RH - 0.002], kind, n=26)
     for s in (-1, 1):
         x = V((s, 0, 0))
-        end = FRONT + x * 0.0615
+        end = FRONT + x * (0.0615 + FX)
         knee = low + x * wide - AXIS * 0.040 + AHEAD * 0.004
         g.tube([HEAD_FOOT - AXIS * 0.017, low + x * wide * 0.62 + AXIS * 0.006, knee, knee.lerp(end, 0.35) - AHEAD * 0.004, knee.lerp(end, 0.75) - AHEAD * 0.005, end + AXIS * 0.012],
                [0.0215, 0.0190, 0.0170, 0.0150, 0.0118, 0.0100] if PACK else [0.0230, 0.0200, 0.0180, 0.0155, 0.0115, 0.0095], kind, n=18, smooth=6, oval=1.25)
@@ -479,14 +489,14 @@ if not GRAVEL:
         # Hoses: both ends of every one turn with the bars (they go in at the headset's top; the front brake's goes down its leg).
         inn = HEAD_TOP + AXIS * 0.010 + AHEAD * 0.024 + V((s * 0.006, 0, 0))
         hose = [body - o * 0.030, body - o * 0.085 + V((0, 0.0, 0.030)), CL + V((s * 0.060, -0.030, 0.055)), CL + V((s * 0.024, -0.075, 0.035)), inn]
-        if s > 0 and PACK:
-            g.tube(hose[:3] + [HEAD_TOP + AHEAD * 0.050 + V((0.030, -0.03, 0)), HEAD_FOOT + AHEAD * 0.040 + V((0.040, -0.02, 0)), low + V((0.078, -0.09, -0.018)), FRONT + V((0.082, 0.16, -0.045)), FRONT + V((0.066, 0.092, -0.042))], 0.0026, "black", n=6, smooth=7)
+        if s > 0 and not TRAIL:
+            g.tube(hose[:3] + [HEAD_TOP + AHEAD * 0.050 + V((0.030, -0.03, 0)), HEAD_FOOT + AHEAD * 0.040 + V((0.040, -0.02, 0)), low + V((0.078 + FX * 1.3, -0.09, -0.018)), FRONT + V((0.082 + FX, 0.16, -0.045)), FRONT + V((0.066 + FX, 0.092, -0.042))], 0.0026, "black", n=6, smooth=7)
         elif s > 0:
             g.tube(hose[:3] + [CL + V((0.072, -0.11, 0.06)), crown + AHEAD * (LEG + 0.030) + V((0.066, -0.03, 0)), arch + AHEAD * 0.022 + V((0.088, -0.03, 0)), FRONT + V((0.094, 0.16, -0.045)), FRONT + V((0.072, 0.092, -0.048))], 0.0026, "black", n=6, smooth=7)
         else:
             g.tube(hose, 0.0026, "black", n=6, smooth=7)
         g.tube([pod - o * 0.016, pod - o * 0.06 + V((0, -0.01, 0.045)), CL + V((s * 0.040, -0.055, 0.050)), CL + V((s * 0.012, -0.085, 0.022)), inn - V((s * 0.010, 0.003, 0))], 0.0022, "black", n=6, smooth=7)
-    g.box(FRONT + V((0.050 if TRAIL else 0.046, 0.078, -0.042)), (0.036, 0.056, 0.028), "satin", y=AXIS, taper=0.85)        # front caliper
+    g.box(FRONT + V((0.050 if TRAIL else 0.046 + FX, 0.078, -0.042)), (0.036, 0.056, 0.028), "satin", y=AXIS, taper=0.85)        # front caliper
     if PACK:                                             # a roll strapped under the bars
         c = CL + V((0, -0.070, 0.088))
         gb.lathe(c, [(-0.262, 0.020), (-0.258, 0.030), (-0.236, 0.034), (-0.226, 0.052), (-0.208, 0.064), (-0.18, 0.068), (0.0, 0.069), (0.18, 0.068), (0.208, 0.064), (0.226, 0.052), (0.236, 0.034), (0.258, 0.030), (0.262, 0.020)], "bag", n=34)
@@ -543,18 +553,19 @@ if PACK:
 def wheel(name, c, rotor, cogs):
     w = Part(name, c)
     c = V(c)
-    half = 0.0735 if cogs else 0.055
+    half = 0.0735 + DX if cogs else 0.055 + FX
     # Tyre: its carcass, then the knobs: two rows down the middle, one between, one on each shoulder.
     sec = SPEC["sec"]
     mid_r = R - sec * 0.965 - (0.0036 if not GRAVEL else 0.0021)
     prof = []
     for k in range(17):
         a = radians(-128 + 256 * k / 16)
-        prof.append((sin(a) * sec * 1.0, mid_r + cos(a) * sec * 0.965 if TRAIL or cos(a) > 0 else max(mid_r + cos(a) * sec * 0.965, 0.3165)))
+        prof.append((sin(a) * sec * 1.0, mid_r + cos(a) * sec * 0.965 if TRAIL or cos(a) > 0 else max(mid_r + cos(a) * sec * 0.965, 0.3165 if not FAT else 0.2835)))
     w.lathe(c, prof, "rubber", n=72, closed=True)
     rows = 76 if not GRAVEL else 104
+    knobs = FAT and [(s_ * th, off, sx, sz, h) for th, off, sx, sz, h in ((8.5, 0.0, 0.0125, 0.0145, 0.0046), (25, 0.5, 0.0120, 0.0130, 0.0042), (41, 0.0, 0.0115, 0.0130, 0.0042), (59, 0.5, 0.0120, 0.0160, 0.0048)) for s_ in (-1, 1)]
     for k in range(rows):
-        for th, off, sx, sz, h in ((-9, 0.0, 0.0078, 0.0125, 0.0042), (9, 0.0, 0.0078, 0.0125, 0.0042), (-31, 0.5, 0.0088, 0.0115, 0.0038), (31, 0.5, 0.0088, 0.0115, 0.0038),
+        for th, off, sx, sz, h in knobs or ((-9, 0.0, 0.0078, 0.0125, 0.0042), (9, 0.0, 0.0078, 0.0125, 0.0042), (-31, 0.5, 0.0088, 0.0115, 0.0038), (31, 0.5, 0.0088, 0.0115, 0.0038),
                                    (-57, 0.0, 0.0095, 0.0150, 0.0044), (57, 0.0, 0.0095, 0.0150, 0.0044)) if not GRAVEL else (
                                    (0, 0.0, 0.0085, 0.0150, 0.0026), (-24, 0.5, 0.0052, 0.0080, 0.0024), (24, 0.5, 0.0052, 0.0080, 0.0024), (-44, 0.0, 0.0054, 0.0085, 0.0028), (44, 0.0, 0.0054, 0.0085, 0.0028), (-62, 0.5, 0.0056, 0.0100, 0.0030), (62, 0.5, 0.0056, 0.0100, 0.0030)):
             a = 2 * pi * (k + off) / rows
@@ -563,9 +574,17 @@ def wheel(name, c, rotor, cogs):
             n = V((1, 0, 0)) * sin(t) + rad * cos(t)
             p = c + V((sin(t) * sec, 0, 0)) + rad * (mid_r + cos(t) * sec * 0.965)
             w.box(p + n * (h * 0.5 - 0.0012), (sx, h, sz), "rubber", x=V((1, 0, 0)) * cos(t) - rad * sin(t), y=n, taper=0.8)
-    w.lathe(c, [(-0.0165, 0.3225), (-0.0165, 0.309), (-0.0145, 0.301), (-0.008, 0.2935), (0.0, 0.2915), (0.008, 0.2935), (0.0145, 0.301), (0.0165, 0.309), (0.0165, 0.3225), (0.0, 0.3145)], "black", n=72, closed=True)
+    if FAT:                                          # a rim 8 cm wide, and its strip showing through the holes between the spokes
+        w.lathe(c, [(-0.040, 0.2880), (-0.040, 0.2770), (-0.036, 0.2735), (-0.012, 0.2705), (0.012, 0.2705), (0.036, 0.2735), (0.040, 0.2770), (0.040, 0.2880), (0.0, 0.2780)], "black", n=72, closed=True)
+        for k in range(32):
+            a = 2 * pi * (k + 0.5) / 32
+            rad = V((0, sin(a), cos(a)))
+            w.box(c + rad * 0.2702, (0.030, 0.0016, 0.026), "satin", y=rad)
+    else:
+        w.lathe(c, [(-0.0165, 0.3225), (-0.0165, 0.309), (-0.0145, 0.301), (-0.008, 0.2935), (0.0, 0.2915), (0.008, 0.2935), (0.0145, 0.301), (0.0165, 0.309), (0.0165, 0.3225), (0.0, 0.3145)], "black", n=72, closed=True)
     # Hub, with a flange for the spokes each side.
-    fl = (-0.020, 0.034) if cogs else (-0.033, 0.026)
+    fl = ((-0.034, 0.054) if cogs else (-0.050, 0.044)) if FAT else (-0.020, 0.034) if cogs else (-0.033, 0.026)
+    at_rim, apart = (0.2710, 0.018) if FAT else (0.2925, 0.003)
     w.lathe(c, [(-half + 0.003, 0.0095), (-half + 0.003, 0.0125), (fl[0] - 0.006, 0.0165), (fl[0] - 0.0025, 0.0290), (fl[0] + 0.0015, 0.0290), (fl[0] + 0.006, 0.0190), (0.0, 0.0165), (fl[1] - 0.006, 0.0190), (fl[1] - 0.0015, 0.0290), (fl[1] + 0.0025, 0.0290), (fl[1] + 0.006, 0.0165), (half - 0.003, 0.0125), (half - 0.003, 0.0095)], "satin", n=28)
     n = 32
     for k in range(n):
@@ -574,10 +593,10 @@ def wheel(name, c, rotor, cogs):
         a = 2 * pi * k / n
         b = a + lead * radians(62)
         p0 = c + V((fl[side] + lead * 0.001, sin(b) * 0.0262, cos(b) * 0.0262))
-        p1 = c + V(((-0.003, 0.003)[side], sin(a) * 0.2925, cos(a) * 0.2925))
+        p1 = c + V(((-apart, apart)[side], sin(a) * at_rim, cos(a) * at_rim))
         w.tube([p0, p1], 0.00115, "black", n=5)
         w.tube([p1, p1 + (p0 - p1).normalized() * 0.013], 0.0021, "satin", n=6)
-    w.tube([c + V((0.0, 0.0, 0.2925)), c + V((0.0, 0.0, 0.252))], 0.003, "black", n=8)             # valve
+    w.tube([c + V((0.0, 0.0, at_rim)), c + V((0.0, 0.0, at_rim - 0.0405))], 0.003, "black", n=8)             # valve
     # Brake disc: two thin rings joined by slanted bars, and its arms.
     x = half - (0.0165 if cogs else 0.0115)
     ro = rotor
@@ -596,7 +615,7 @@ def wheel(name, c, rotor, cogs):
     if cogs:
         teeth = SPEC["teeth"]
         for i, t in enumerate(teeth):
-            x = -0.0290 - i * 0.0034
+            x = -0.0290 - DX - i * 0.0034
             r = t * PITCH / (2 * pi)
             w.ring_gear(c, t, r, x - 0.0009, x + 0.0009, max(r - 0.016, 0.014), "chain" if i < 2 else "steel")
             if t > 23:
@@ -604,7 +623,7 @@ def wheel(name, c, rotor, cogs):
                     a = 2 * pi * k / 6 + i * 0.12
                     rad = V((0, sin(a), cos(a)))
                     w.box(c + V((x, 0, 0)) + rad * (r * 0.5), (0.0018, r - 0.016, 0.006), "chain" if i < 2 else "steel", y=rad)
-        w.lathe(c, [(-0.069, 0.0155), (-0.028, 0.0165)], "satin", n=20)
+        w.lathe(c, [(-0.069 - DX, 0.0155), (-0.028 - DX, 0.0165)], "satin", n=20)
     return w.done()
 
 
@@ -618,11 +637,11 @@ for i in range(4):
     a = 2 * pi * i / 4 + pi / 4
     rad = V((0, sin(a), cos(a)))
     k.box(BB + V((RING_X - 0.001, 0, 0)) + rad * ((ring_r + 0.007) / 2), (0.0042, ring_r - 0.0187 if not GRAVEL else ring_r - 0.025, 0.013), "satin", y=rad, taper=0.7)
-k.lathe(BB, [(-0.066, 0.0125), (0.066, 0.0125)], "satin", n=20)
+k.lathe(BB, [(-0.066 - CX, 0.0125), (0.066 + CX, 0.0125)], "satin", n=20)
 CR = 0.17
 for s in (-1, 1):
     d = V((0, s, 0))                                # -X arm down
-    p0, p1 = BB + V((s * 0.064, 0, 0)), BB + V((s * 0.086, 0, 0)) + d * CR
+    p0, p1 = BB + V((s * (0.064 + CX), 0, 0)), BB + V((s * (0.086 + CX), 0, 0)) + d * CR
     k.lathe(p0, [(-0.010, 0.0185), (-0.008, 0.0200), (0.008, 0.0195), (0.010, 0.0170)], "satin", n=24)
     k.lathe(p0 + V((s * 0.0105, 0, 0)), [(-0.001, 0.0115), (0.0012, 0.0115), (0.0012, 0.0055), (0.0, 0.005)] if s > 0 else [(-0.0012, 0.0055), (-0.0012, 0.0115), (0.001, 0.0115)], "black", n=18)
     steps = 9

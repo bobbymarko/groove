@@ -5,8 +5,6 @@ extends Node3D
 ## turns. Forward is +Z in local space.
 
 const WHEEL_R := 0.36
-const SPOKES := 8                       # each spoke crosses the hub, so 16 visible
-const SPOKE := Color("2c2c36")
 const CRANK_R := 0.17
 const BB := Vector3(0.0, 0.34, 0.0)          # bottom bracket
 const HIP := Vector3(0.0, 1.06, -0.18)
@@ -17,7 +15,7 @@ const SHIN := 0.46
 
 var crank_angle := 0.0
 var lean := 0.0              # radians, positive tips toward +X (the rider's left); rotation.z is its negative
-## The fat bike (built from primitives) in place of the city bike, as in Winter. Set before
+## The fat bike in place of the city bike, as in Winter. Set before
 ## _ready. Mod loaders read it to pick where a mod's bike shows.
 var fat_bike := false
 const CITY_BIKE := "res://assets/bike/city_bike.glb"
@@ -32,7 +30,7 @@ const BMX := "res://assets/bike/bmx.glb"
 ## The game's own bikes, modelled by tools/build_bikes.py to real ones' measurements. Each has its model,
 ## where its chain runs (<id>_chain.json), its tyre's width on the ground (m) and how its bars are held:
 ## hoods: a drop bar, by its brakes; lean: the rider's torso further forward than on the others (rad).
-const MADE := {"hardtail": {"tyre": 0.056}, "packer": {"tyre": 0.061, "bags": true}, "gravel": {"tyre": 0.042, "hoods": true, "lean": 0.1}}
+const MADE := {"hardtail": {"tyre": 0.056}, "packer": {"tyre": 0.061, "bags": true}, "gravel": {"tyre": 0.042, "hoods": true, "lean": 0.1}, "fat": {"tyre": 0.1}}
 const HOOD_WRIST := {"male": Vector3(0.030, 0.045, -0.066), "female": Vector3(0.028, 0.039, -0.058)}   # from a hood to the wrist: outward, up, forward
 const MADE_DIR := "res://assets/bike/"
 const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
@@ -106,16 +104,18 @@ func _ready() -> void:
 	_body = Node3D.new()
 	add_child(_body)
 	var bike_id := str(_whole_look().bike) if CharacterLook.available() else CharacterLook.DEFAULT_BIKE
-	if bike_id == "fat":
-		fat_bike = true        # picked in the Character screen; the city bike follows the scene (fat in the snow)
 	var drop := _saddle_drop()
 	var make := CharacterLook.bike_to_build({"bike": bike_id})
+	if make == "city" and fat_bike:
+		make = "fat"           # the city bike follows the scene
+	fat_bike = make == "fat"
 	var bmx := make == "bmx" and _build_bmx(drop)
 	var made := MADE.has(make) and _build_made(make, drop)
-	var city := bmx or made or (not fat_bike and _build_city_bike(drop))
+	if not (bmx or made):
+		_build_city_bike(drop)
 	# Bar light: a spot from the stem, forward and a little down. Off by day.
 	_headlight = SpotLight3D.new()
-	_headlight.position = CITY_LIGHT if city else Vector3(0.0, 1.03, 0.56)
+	_headlight.position = CITY_LIGHT
 	_headlight.rotation_degrees = Vector3(-9.0, 0.0, 0.0)   # -Z is forward for a light; aim slightly down
 	_headlight.rotate_y(PI)                                  # the bike faces +Z
 	_headlight.spot_range = 28.0
@@ -126,8 +126,6 @@ func _ready() -> void:
 	_headlight.visible = false        # until set_headlight: only ours is ever lit, and a dark light still costs
 	_headlight.shadow_enabled = false
 	add_child(_headlight)
-	if not city:
-		_build_fat_bike(drop)
 	# Cranks and pedals are the game's on either bike, so they turn with the legs.
 	_crank_l = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
 	_crank_r = _box(_bb, Vector3(0.03, CRANK_R, 0.05), Palette.HELMET)
@@ -207,71 +205,10 @@ func _free_kit() -> void:
 		_kit = null
 
 
-## The fat bike: round tubes on two fat tyres, with a bar and saddle to the same
-## measure as the other bikes', so the same riders fit it.
-func _build_fat_bike(drop: float) -> void:
-	var rear := Vector3(0.0, WHEEL_R, -0.55)
-	var front := Vector3(0.0, WHEEL_R, 0.62)
-	_rear_wheel = _wheel(rear)
-	_front_wheel = _wheel(front)
-	var seat := Vector3(0.0, SADDLE_TOP - drop - 0.06, -0.12)
-	var kit: Node = _bmx_kit() if ResourceLoader.exists(BMX) else null
-	if kit:
-		# The BMX's saddle, where riders sit on that.
-		var bb := _turned((kit.find_child("frame__bb", true, false) as Node3D).position)
-		var tube := (_turned((kit.find_child("frame__seat", true, false) as Node3D).position) - bb).normalized()
-		seat = bb + tube * ((seat.y - bb.y) / tube.y)
-		_bmx_part(kit, "saddle", self).position = seat + Vector3(0.0, 0.0, 0.03)
-		_free_kit()
-	else:
-		_box(seat, Vector3(0.14, 0.05, 0.26), Palette.HELMET)
-	var head := Vector3(0.0, 0.9, 0.46)            # top of the head tube
-	var neck := Vector3(0.0, 0.78, 0.5)            # and its foot, over the front tyre
-	_make_steer(neck, head, self)
-	_steers(_front_wheel)
-	var collar := BB.lerp(seat, 0.72)              # where the seat post goes in
-	_tube(BB, collar, 0.022, Palette.BIKE)                       # seat tube
-	_tube(collar, seat + Vector3(0.0, 0.02, 0.0), 0.014, Palette.HELMET)   # seat post
-	_tube(collar, head, 0.024, Palette.BIKE)                     # top tube
-	_tube(BB, neck, 0.028, Palette.BIKE)                         # down tube
-	_tube(neck, head + (head - neck) * 0.15, 0.028, Palette.BIKE)          # head tube
-	_tube(BB + Vector3(-0.05, 0.0, 0.0), BB + Vector3(0.05, 0.0, 0.0), 0.03, Palette.HELMET)
-	for side: float in [-1.0, 1.0]:
-		var out := Vector3(side * 0.085, 0.0, 0.0)  # clear of the tyre
-		_tube(BB + Vector3(side * 0.04, 0.0, 0.0), BB.lerp(rear, 0.35) + out, 0.013, Palette.BIKE)   # chainstay
-		_tube(BB.lerp(rear, 0.35) + out, rear + out, 0.013, Palette.BIKE)
-		_tube(collar, collar.lerp(rear, 0.25) + out, 0.012, Palette.BIKE)                             # seatstay
-		_tube(collar.lerp(rear, 0.25) + out, rear + out, 0.012, Palette.BIKE)
-		_steers(_tube(neck, neck + out, 0.02, Palette.BIKE))                                                   # fork
-		_steers(_tube(neck + out, front + out, 0.017, Palette.BIKE))
-		_steers(_tube(BAR + Vector3(side * 0.2, 0.0, 0.0), BAR + Vector3(side * 0.335, 0.0, 0.0), 0.0155, SPOKE))    # grip
-	_tube(rear - Vector3(0.1, 0.0, 0.0), rear + Vector3(0.1, 0.0, 0.0), 0.012, Palette.HELMET)
-	_steers(_tube(front - Vector3(0.1, 0.0, 0.0), front + Vector3(0.1, 0.0, 0.0), 0.012, Palette.HELMET))
-	_steers(_tube(head + (head - neck) * 0.15, BAR, 0.017, Palette.HELMET))                                     # stem
-	_steers(_tube(BAR - Vector3(0.21, 0.0, 0.0), BAR + Vector3(0.21, 0.0, 0.0), 0.012, Palette.HELMET))          # handlebar
-
-
-## A round tube from a to b.
-func _tube(a: Vector3, b: Vector3, radius: float, col: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = a.distance_to(b)
-	cyl.radial_segments = 12
-	cyl.rings = 1
-	mi.mesh = cyl
-	mi.material_override = _paint(col)
-	mi.position = (a + b) * 0.5
-	mi.basis = Basis(Quaternion(Vector3.UP, (b - a).normalized()))
-	add_child(mi)
-	return mi
-
-
 ## The city bike: "Bicycle m." by Milionna (CC BY 4.0), slimmed by
 ## tools/slim_bike.py into a frame and two wheels whose origins are their hubs.
 ## Drawn with the cel shader and its own colour textures, like the imported props.
-## False if the model is missing (the fat bike is built instead).
+## False if the model is missing.
 func _build_city_bike(drop: float) -> bool:
 	if not ResourceLoader.exists(CITY_BIKE):
 		return false
@@ -909,46 +846,6 @@ func _place(seg: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 		right = Vector3.RIGHT
 	var fwd := right.cross(up).normalized()
 	seg.basis = Basis(right, up, fwd) * Basis().scaled(Vector3(1.0, len, 1.0))
-
-
-static var _fat_tyre: TorusMesh      # the fat bike's wheel parts: the same for every wheel
-static var _fat_hub: CylinderMesh
-static var _fat_spoke: BoxMesh
-
-func _wheel(pos: Vector3) -> MeshInstance3D:
-	# Fat-bike tyre: a torus about 12 cm wide (4.7 in) on a 26-inch rim.
-	var mi := MeshInstance3D.new()
-	if _fat_tyre == null:
-		_fat_tyre = TorusMesh.new()
-		_fat_tyre.inner_radius = WHEEL_R - 0.115
-		_fat_tyre.outer_radius = WHEEL_R
-		_fat_tyre.rings = 20
-		_fat_tyre.ring_segments = 10
-		_fat_hub = CylinderMesh.new()
-		_fat_hub.top_radius = 0.045
-		_fat_hub.bottom_radius = 0.045
-		_fat_hub.height = 0.1
-		_fat_hub.radial_segments = 8
-		_fat_spoke = BoxMesh.new()
-		_fat_spoke.size = Vector3((WHEEL_R - 0.09) * 2.0, 0.012, 0.012)
-	mi.mesh = _fat_tyre
-	mi.material_override = _paint(Palette.TIRE)
-	mi.position = pos
-	mi.rotation = Vector3(0.0, 0.0, PI * 0.5)   # torus axis (Y) becomes the axle (X)
-	# Hub and spokes so rotation reads. Always dark, whatever the scene palette.
-	var dark := _paint(SPOKE)
-	var hub := MeshInstance3D.new()
-	hub.mesh = _fat_hub
-	hub.material_override = dark
-	mi.add_child(hub)
-	for i in SPOKES:
-		var s := MeshInstance3D.new()
-		s.mesh = _fat_spoke
-		s.material_override = dark
-		s.rotation = Vector3(0.0, PI * float(i) / SPOKES, 0.0)   # spokes lie in the wheel plane (local XZ)
-		mi.add_child(s)
-	add_child(mi)
-	return mi
 
 
 func _segment(a: Vector3, b: Vector3, thickness: float, col: Color, parent: Node3D) -> MeshInstance3D:
