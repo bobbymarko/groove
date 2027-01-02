@@ -1,33 +1,19 @@
 class_name RideScene
 extends Control
-## The procedurally generated trail scene, rendered at low resolution into a
-## SubViewport and drawn to the screen through the pixel-art post-process.
+## The procedurally generated trail scene, drawn in a SubViewport (RealLook).
 ## Sits behind the ride HUD. Fed by the ride screen with power, cadence, and
 ## the upcoming workout profile.
 
-const INTERNAL_HEIGHT := 240
-## Pixel stability (R35): the low-res frame is drawn at a whole number of screen
-## pixels per texel, the camera's rotation is snapped to the texel grid before
-## rendering, and the frame is then shifted on screen by the sub-texel remainder,
-## so the world turns smoothly without texels crawling. See _snap_camera().
-const PIXEL_MARGIN := 2      ## spare texels each side, room for that shift
-var _internal_height := INTERNAL_HEIGHT
-var pixel_filter := true
-var pixel_stable := true     ## camera snapping and compensated presentation
-var _factor := 4             ## screen pixels per texel
-var _shift := Vector2.ZERO   ## texels the frame is displaced by, from the snapped camera to the ideal one
-var look_mode := "16bit"         ## "16bit" (pixel look), "off" (native) or "real" (realistic, first person); "8bit" maps to 16bit
 var quality_override := ""       ## tooling: force a realistic-look quality tier (low | medium | high)
-var look_override := ""          ## tooling: force a look regardless of settings (must be set before _ready)
-var real: RealLook               ## the realistic look's sky and lighting, only in look "real"
-var fpv := false                 ## first-person camera (the realistic look, unless another view is picked)
-var view := "first"              ## the realistic look's camera (App.RIDE_VIEWS); set with set_view
+var real: RealLook               ## its sky and lighting
+var fpv := true                  ## first-person camera (unless another view is picked)
+var view := "first"              ## the camera (App.RIDE_VIEWS); set with set_view
 const LAMP_AT := Vector3(0.0, -0.45, -0.3)     ## the bars, below and ahead of the eyes
 const SEE_THROUGH := {"drone": 6.0}      ## metres of leaves opened up in front of the camera (in_the_way); 1.6 in the others
 const LOOK_BACK_CHUNKS := 12     ## ground kept behind the rider while the camera looks that way
 var _lamp: SpotLight3D           ## first person: the bar light, carried by the camera
 var camera_yaw := 0.0            ## tooling: turn the first-person head (radians, + = left)
-var far_range: FarRange          ## the realistic look's horizon mountains
+var far_range: FarRange          ## the horizon mountains
 var sea: RealSea                 ## the coast's open sea
 
 var trail: Trail
@@ -40,23 +26,25 @@ var marks: TreadMarks
 var dust: WheelDust
 var horde: Horde                 ## only in presets with "zombies": true
 var others: OtherRiders          ## the riders of a group ride (R52); null alone
-var wildlife: Wildlife           ## the realistic look's animals (R44); none among the zombies
+var wildlife: Wildlife           ## the animals (R44); none among the zombies
+var debug_animal_lat := Vector2.ZERO    ## how far off the trail those stand (zero: as Wildlife has it)
 var debug_animals: Array[String] = []   ## tooling: these species placed ahead at once
 var effort := 0.5                ## current target as a fraction of FTP (drives the horde)
 var rain: Rain
 var hill_shade: HillShade          ## a canyon ride: the shadow of its own walls
-var real_rain: RealRain          ## the realistic look's rain (the pixel streaks stay off)
+var real_rain: RealRain          ## the rain (the pixel streaks stay off)
 var rain_override := -1.0        ## tooling: fixed rain intensity
 var _rain := 0.0                 ## current rain intensity 0..1, eased toward the schedule
 var _rain_goal := 0.0            ## what the schedule says, looked up once a second
 var _rain_clock := 1.0
 var time_mode := "live"          ## Daylight.MODES key; "live" follows the clock at 4x
 var hour_override := -1.0        ## tooling: fixed world hour
+var shared_hour := Callable()    ## a group ride: the hour everyone rides at, over our own setting
 var _tuning: Dictionary = {}
 var _sky_mat: ProceduralSkyMaterial
 var _daylight_clock := 1.0
 var _mist_clock := 0.0
-var _mist_floor := -INF          ## the realistic look's valley mist height (world y)
+var _mist_floor := -INF          ## the valley mist height (world y)
 var preset_id := "winter"        ## ScenePreset in use (from App unless overridden)
 var preset_override := ""        ## tooling: force a preset regardless of settings
 var ambient := false             ## a backdrop behind the menus: no route, whatever is chosen
@@ -98,29 +86,46 @@ var debug_hands := false
 ## Debug material for terrain and props: "" normal, "nocull" cel without culling, "plain" unshaded vertex colours.
 var debug_material := ""
 
+## Built a piece a frame instead of all at once, so the screen it is on never freezes
+## (the previews in ScenePicker). A ride is built whole: its screen is in use at once.
+var gentle := false
+var built := false               ## everything is there and moving
 var _viewport: SubViewport
 var _sun: DirectionalLight3D
 var _env: Environment
 var _world: Node3D
 var _screen: TextureRect
 var _present_scale := -1.0
-var _post: ShaderMaterial
 var _resting := false            ## rest_when_hidden, and hidden now
 var _rest_process := Node.PROCESS_MODE_INHERIT     ## what the 3D world's process mode was before it rested
 var _rest_drawn: Array = []      ## [SubViewport, its update mode] of every picture that was being drawn when it rested
 const SKIPPED := 30.0            ## metres: `distance` moved this much more than was ridden is a jump (Skip), not riding
 var _distance_was := INF         ## where the last frame left `distance`
 var _heading_here := Vector3.BACK      ## the trail's heading at `distance`, worked out once a frame (_place_rider)
-var _blur_was := -1.0            ## the edge streaking last sent to the picture
-## The pixel looks' own sun shadow map and edge filter. Both are engine-wide and the
-## realistic look sets them by its quality tier (RealLook): without these a Pixel or
-## Smooth ride had whatever the last realistic scene (Home's backdrop) left behind.
-const PIXEL_SHADOW_MAP := 4096
-const PIXEL_SHADOW_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
+
+
+## Gone at the end of this frame, without the screen waiting for the ground's workers.
+func let_go() -> void:
+	if terrain:
+		terrain.park()
+	set_process(false)
+	queue_free()
+
+
+## In a gentle build, a frame for the screen.
+func _breathe() -> void:
+	if gentle:
+		# (Out of the tree, its screen being left: it waits there to be freed. Asked of the
+		# node, the frame would come at once, and a loop that breathes would never end.)
+		var tree := Engine.get_main_loop() as SceneTree
+		await tree.process_frame
+		while not is_inside_tree():
+			await tree.process_frame
 
 
 func _ready() -> void:
-	# The look: a preset recolours the palette before anything reads it.
+	set_process(false)          # until all of it is there
+	# A preset recolours the palette before anything reads it.
 	if preset_override != "":
 		preset_id = preset_override
 	else:
@@ -129,28 +134,22 @@ func _ready() -> void:
 			preset_id = str(app0.scene_preset)
 			time_mode = str(app0.time_of_day)
 			physics.mass = float(app0.weight_kg) + float(app0.BIKE_KG)
-			look_mode = str(app0.look_mode)
-	if look_override != "":
-		look_mode = look_override
 	var app_q := get_node_or_null("/root/App")
 	RealQuality.set_tier(quality_override if quality_override != "" else (str(app_q.real_quality) if app_q else "high"))
-	fpv = look_mode == "real"
-	# A route ride (R41) takes its scenery from the route: the realistic look
-	# starts in the biome where the route starts; the others use its main one.
+	# A route ride (R41) takes its scenery from the route, from the biome where it starts.
 	var app_r := get_node_or_null("/root/App")
 	if app_r and app_r.route != null and route == null and not ambient:
 		route = app_r.route
 	if route != null:
 		preset_id = route.main_biome()
-		if look_mode == "real" and not route.biomes.is_empty():
+		if not route.biomes.is_empty():
 			preset_id = str(route.biomes[0].id)
-	# (After the route has had its say: a route by the sea in the Pixel look is no exception.)
-	if bool(ScenePreset.get_preset(preset_id).get("real_only", false)) and look_mode != "real":
-		preset_id = "summer"          # the coast's sea is the realistic look's alone
+	if gentle:
+		await RealFlora.prepare(preset_id)
 	Palette.apply(preset_id)
 	_preset = ScenePreset.get_preset(preset_id)
 	_viewport = SubViewport.new()
-	_viewport.size = Vector2i(426, INTERNAL_HEIGHT)
+	_viewport.size = Vector2i(426, 240)        # until _fit_viewport
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	# Geometry edges are averaged inside each texel: thin branches stop flickering as they move.
 	_viewport.msaa_3d = Viewport.MSAA_4X
@@ -176,13 +175,10 @@ func _ready() -> void:
 	sun.shadow_normal_bias = 4.0
 	sun.directional_shadow_max_distance = 120.0
 	_world.add_child(sun)
-	if look_mode == "real":
-		real = RealLook.new()
-		_world.add_child(real)
-		real.setup(_env, sun, _viewport, preset_id)
-	else:
-		RenderingServer.directional_shadow_atlas_set_size(PIXEL_SHADOW_MAP, true)
-		RenderingServer.directional_soft_shadow_filter_set_quality(PIXEL_SHADOW_FILTER)
+	real = RealLook.new()
+	_world.add_child(real)
+	real.setup(_env, sun, _viewport, preset_id)
+	await _breathe()
 
 	trail = Trail.new()
 	trail.grade_provider = _grade_at
@@ -209,7 +205,16 @@ func _ready() -> void:
 		map_mode = true
 	elif real and route != null and route.source != "" and RouteElevation.has_dem(route.source):
 		var geo := Geo.for_route(route)
-		dem = RouteDem.load_for(route.source, geo)
+		if gentle:
+			var read: Array = [null]
+			var from := route.source          # (not self's: this scene may be gone before it is read)
+			var job := WorkerThreadPool.add_task(func() -> void: read[0] = RouteDem.load_for(from, geo))
+			while not WorkerThreadPool.is_task_completed(job):
+				await _breathe()
+			WorkerThreadPool.wait_for_task_completion(job)
+			dem = read[0]
+		else:
+			dem = RouteDem.load_for(route.source, geo)
 		if dem.has_data():
 			# Woods, fields and water square by square, where the lookup kept them (stage 2).
 			cover = CoverGrid.load_from(RouteLandCover.grid_path(route.source))
@@ -219,11 +224,13 @@ func _ready() -> void:
 			rtr.start = route_start
 			trail = rtr
 			map_mode = true
+	await _breathe()
 	terrain = MapTerrain.new(trail, dem, cover) if map_mode else TerrainStreamer.new(trail)
 	if real:
 		if route != null:
 			terrain.biome_map = BiomeMap.for_route(route, route_start)
 		terrain.use_real_ground(real.ground_type(), real.flora)
+		await _breathe()
 	_world.add_child(terrain)
 	if real and dem != null and not dem.sheets.is_empty():
 		var high := str(real.flora.biome_id) == "alpine"
@@ -235,22 +242,23 @@ func _ready() -> void:
 			var marks_on := Landmarks.new()
 			marks_on.build(stands, (terrain as MapTerrain).rt.geo, terrain as MapTerrain)
 			_world.add_child(marks_on)
+			await _breathe()
 		if not dem.streams.is_empty():
 			var creeks := Creeks.new()
 			creeks.build(dem)
 			_world.add_child(creeks)
+			await _breathe()
 		_world.add_child(hill_shade)
 	backdrop = Backdrop.new()
 	_world.add_child(backdrop)
-	marks = TreadMarks.new(look_mode == "real")
+	marks = TreadMarks.new(true)
 	_world.add_child(marks)
 	rider = Rider.new()
 	var app_c := get_node_or_null("/root/App")
 	if app_c:
 		rider.look = app_c.character     # made in the Character screen
-	# The fat bike belongs to the snow: in Winter it stands in for the city bike.
-	rider.fat_bike = snowy()
 	rider.bare = ambient and fpv     # behind the menus nobody sees the rider: no person is built (Rider.bare)
+	await _breathe()
 	_world.add_child(rider)
 	if fpv:
 		rider.visible = false     # first person: the rider is the camera
@@ -265,13 +273,14 @@ func _ready() -> void:
 		sea = RealSea.new()
 		sea.setup(terrain, real.flora.biome)
 		_world.add_child(sea)
+	await _breathe()
 	dust = WheelDust.new()
 	dust.position = Vector3(0.0, 0.04, -0.62)   # just behind the rear contact patch
 	dust.set_real(real != null)
 	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)), biome_here())
 	rider.add_child(dust)
 	marks.lift = track_lift()
-	marks.set_tyre(tyre_width(rider))
+	marks.set_tyre(rider.tyre_width)
 	if bool(_preset.get("zombies", false)):
 		horde = Horde.new()
 		horde.rider = rider
@@ -296,9 +305,12 @@ func _ready() -> void:
 		wildlife.terrain = terrain
 		wildlife.trail = trail
 		wildlife.force = debug_animals
+		if debug_animal_lat != Vector2.ZERO:
+			wildlife.force_lat = debug_animal_lat
 		if not debug_animals.is_empty():
 			wildlife.reseed(7)       # tooling: the same animals in the same places every run
 		_world.add_child(wildlife)
+	await _breathe()
 	camera = HandheldCamera.new()
 	camera.ground_height = func(x: float, z: float) -> float: return terrain.surface(x, z)
 	_world.add_child(camera)
@@ -333,19 +345,16 @@ func _ready() -> void:
 		real_rain = RealRain.new()
 		_world.add_child(real_rain)
 
-	clip_contents = true   # the presentation overhangs by PIXEL_MARGIN texels on every side
+	await _breathe()
 	_screen = TextureRect.new()
 	_screen.texture = _viewport.get_texture()
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_screen.stretch_mode = TextureRect.STRETCH_SCALE
 	_screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE   # the render target must not dictate our minimum size
-	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_post = ShaderMaterial.new()
-	_post.shader = load("res://scene/post/pixel_post.gdshader")
-	var pal := Palette.list()
-	_post.set_shader_parameter("palette", pal)
-	_post.set_shader_parameter("palette_size", pal.size())
-	_screen.material = _post
+	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var present := ShaderMaterial.new()
+	present.shader = load("res://scene/post/real_present.gdshader")
+	_screen.material = present
 	add_child(_screen)
 	resized.connect(_fit_viewport)
 	# A window that changes size and keeps its shape leaves this control the same size in
@@ -355,16 +364,23 @@ func _ready() -> void:
 	var app := get_node_or_null("/root/App")
 	if app:
 		apply_tuning(app.scene_tuning)
-	set_look_mode(look_mode)
+	RenderingServer.global_shader_parameter_set("cel_colorize_steps", 8.0)
+	RenderingServer.global_shader_parameter_set("cel_texture_mix", 0.4)
+	RenderingServer.global_shader_parameter_set("cel_smooth_terrain", 1.0)
 	_place_rider()
 	# Set before the first ground is laid: set only in _process, the first three
 	# chunks were built with the short reach and their river met the next chunk's at a step.
 	# The ride screen hands over its workout plan just after this (it is not here yet); it
-	# picks neither scenery nor look for us, and everyone who does (backdrops, previews,
+	# picks no scenery for us, and everyone who does (backdrops, previews,
 	# group rides, tooling) brings no plan.
-	terrain.far_water_reach = not target_fraction_ahead.is_valid() and (ambient or rest_when_hidden or preset_override != "" or look_override != "")
+	terrain.far_water_reach = not target_fraction_ahead.is_valid() and (ambient or rest_when_hidden or preset_override != "")
+	await _breathe()
+	while gentle and not terrain.lay_first(distance):
+		await _breathe()
 	terrain.update_around(distance)
 	_distance_was = distance
+	built = true
+	set_process(not _resting)
 	if debug_material != "":
 		_apply_debug_material()
 
@@ -391,39 +407,6 @@ func _apply_debug_material() -> void:
 				child.material_override = m
 
 
-
-
-## "16bit": low-res render, colours posterized to 5 bits per channel, 6 shading bands.
-## "off": native resolution, no post-process. ("real" is chosen when the scene is built.)
-func set_look_mode(mode: String) -> void:
-	if mode == "8bit":
-		mode = "16bit"
-	if real != null:
-		mode = "real"      # the realistic look is chosen when the scene is built
-	elif mode == "real":
-		mode = "off"
-	look_mode = mode
-	pixel_filter = mode != "off" and mode != "real"
-	_screen.material = _post if pixel_filter else null
-	if real != null:
-		var present := ShaderMaterial.new()
-		present.shader = load("res://scene/post/real_present.gdshader")
-		_screen.material = present
-		_present_scale = -1.0
-	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if pixel_filter else CanvasItem.TEXTURE_FILTER_LINEAR
-	_post.set_shader_parameter("mode", 1 if mode == "16bit" else 0)
-	if real == null:
-		# The light under the skin is engine-wide, and two more full-screen passes whenever skin is
-		# in view. The Pixel look's rider is a few dozen blocks tall and cannot show it; the Smooth
-		# look gets the quality tier's choice, as the menu's campsite does (it shows on a close rider's skin).
-		var soft := mode != "16bit" and bool(RealQuality.get_value("sss"))
-		RenderingServer.sub_surface_scattering_set_quality(RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_MEDIUM if soft
-				else RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED)
-	RenderingServer.global_shader_parameter_set("cel_bands", float(_tuning.get("shade_bands", 6.0)))
-	RenderingServer.global_shader_parameter_set("cel_colorize_steps", 8.0)
-	RenderingServer.global_shader_parameter_set("cel_texture_mix", 0.4)
-	RenderingServer.global_shader_parameter_set("cel_smooth_terrain", 1.0)
-	_fit_viewport()
 
 
 ## Showers come and go on a schedule: eight-minute windows, each raining with
@@ -486,12 +469,9 @@ func is_group_ride() -> bool:
 	return others != null and others.get_script() == OtherRiders
 
 
-## The realistic look's camera: "first" (the rider's eyes), "second" (in front, looking
-## back at the rider), "third" (behind them), "side" or "drone" (high behind). The other
-## looks have one view.
+## The camera: "first" (the rider's eyes), "second" (in front, looking
+## back at the rider), "third" (behind them), "side" or "drone" (high behind).
 func set_view(id: String) -> void:
-	if real == null:
-		return
 	view = id
 	fpv = id == "first"
 	rider.visible = not fpv
@@ -509,17 +489,23 @@ func set_time_mode(mode: String) -> void:
 	_apply_daylight()
 
 
+func _hour() -> float:
+	if hour_override >= 0.0:
+		return hour_override
+	return float(shared_hour.call()) if shared_hour.is_valid() else Daylight.hour_for_mode(time_mode)
+
+
 ## Sun or moon, sky, fog and ambient for the current world hour, on top of the
 ## user's tuning (noon sun height and direction, brightness, shadow strength).
 func _apply_daylight() -> void:
 	if _sun == null or _env == null or _tuning.is_empty():
 		return
 	_follow_biome()
-	var hour := hour_override if hour_override >= 0.0 else Daylight.hour_for_mode(time_mode)
+	var hour := _hour()
 	var noon := float(_tuning.get("sun_elevation", 25.0)) + float(_preset.get("sun_lift", 0.0))
 	var arc := 1.0
 	if real:
-		# A real sun climbs higher than the pixel look's low key light; its arc is
+		# A real sun climbs higher than the tuned low key light; its arc is
 		# flattened so most of the day still throws long shadows (R43).
 		noon = float(real.flora.biome.get("noon", 42.0)) * RealLook.NOON_SCALE
 		arc = RealLook.SUN_ARC_SHAPE
@@ -550,9 +536,6 @@ func _apply_daylight() -> void:
 	_env.ambient_light_energy = float(_tuning.get("ambient_energy", 0.4)) * float(st.ambient_mult)
 	_env.ambient_light_color = st.ambient_color
 	_env.fog_light_color = st.fog
-	if real == null:
-		# Here, not only when a slider moves: the air thickens as the rain comes in, and clears after.
-		_env.fog_density = float(_tuning.get("fog_density", 0.0028)) * (1.0 + 1.5 * _rain)
 	if _sky_mat:
 		# Only what has changed: this runs four times a second, and a sky colour written again with
 		# the same value (a fixed hour, steady weather) still has the sky's reflection map redrawn.
@@ -576,41 +559,20 @@ func _apply_daylight() -> void:
 			far_range.set_light(_sun.light_color * _sun.light_energy, float(st.daylight), _rain, real.mist)
 
 
-## Kept for callers that only know the on/off toggle.
-func set_pixel_filter(on: bool) -> void:
-	set_look_mode(("16bit" if look_mode == "off" else look_mode) if on else "off")
-
-
 ## Apply the user's scene tuning (see App.TUNING_SPEC). Safe to call every change.
 func apply_tuning(t: Dictionary) -> void:
 	RenderingServer.global_shader_parameter_set("cel_shade_band", float(t.get("shade_band", 0.66)))
 	RenderingServer.global_shader_parameter_set("cel_dark_band", float(t.get("shade_band", 0.66)) * 0.76)
 	_tuning = t
 	_apply_daylight()
-	if real == null:
-		_env.fog_density = float(t.get("fog_density", 0.0028)) * (1.0 + 1.5 * _rain)
-	_post.set_shader_parameter("dither_strength", float(t.get("dither", 0.0)))
-	_post.set_shader_parameter("sharpen", float(t.get("sharpen", 0.4)))
-	# Banding: fewer colour steps and fewer light bands read more retro; more read smoother.
-	_post.set_shader_parameter("levels", float(t.get("color_levels", 32.0)))
 	RenderingServer.global_shader_parameter_set("cel_bands", float(t.get("shade_bands", 6.0)))
 	RenderingServer.global_shader_parameter_set("cel_speckle", float(t.get("speckle", 0.12)))
 	RenderingServer.global_shader_parameter_set("cel_highlight", float(t.get("highlight", 0.15)))
 	# 0 -> threshold 1.05 (bare), 1 -> 0.5 (buried).
 	RenderingServer.global_shader_parameter_set("cel_prop_snow", (1.05 - 0.55 * float(t.get("tree_snow", 0.5))) if bool(_preset.get("prop_snow", true)) else 2.0)
-	_post.set_shader_parameter("outline_darken", float(t.get("outline", 0.0)))
 	camera.follow_distance = float(t.get("camera_distance", 7.8))
 	camera.follow_height = float(t.get("camera_height", 2.7))
-	var density := float(t.get("tree_density", 1.0))
-	if not is_equal_approx(density, terrain.density_scale):
-		terrain.density_scale = density
-		if real == null:        # (the realistic look's plants do not go by it: nothing to build again)
-			terrain.rebuild()
-			terrain.update_around(distance)
-	var h := int(t.get("internal_height", 240.0))
-	if h != _internal_height:
-		_internal_height = h
-		_fit_viewport()
+	terrain.density_scale = float(t.get("tree_density", 1.0))
 
 
 ## Screen pixels per canvas unit: the window stretch times the display's scale.
@@ -623,53 +585,9 @@ func _canvas_scale() -> float:
 
 func _fit_viewport() -> void:
 	var cs := _canvas_scale()
-	if not pixel_filter:
-		var native := Vector2i(maxi(int(size.x * cs), 64), maxi(int(size.y * cs), 64))
-		if _viewport.size != native:
-			_viewport.size = native
-		_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		return
-	# Whole screen pixels per texel, chosen to land near the requested row count;
-	# the frame then covers the control exactly, plus the margin.
-	var phys := Vector2(size) * cs
-	_factor = maxi(1, int(round(phys.y / maxf(_internal_height * 1.4, 1.0))))
-	var rows := int(ceil(phys.y / _factor)) + 2 * PIXEL_MARGIN
-	var cols := int(ceil(phys.x / _factor)) + 2 * PIXEL_MARGIN
-	var want := Vector2i(maxi(cols, 64), maxi(rows, 64))
-	if _viewport.size != want:
-		_viewport.size = want
-	_post.set_shader_parameter("texel", Vector2(1.0 / want.x, 1.0 / want.y))
-	_screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_layout_screen()
-
-
-## Place the low-res frame: margin off the top-left, displaced by the sub-texel shift.
-func _layout_screen() -> void:
-	if not pixel_filter:
-		return
-	var t := float(_factor) / _canvas_scale()   # canvas units per texel
-	_screen.position = (Vector2(-PIXEL_MARGIN, -PIXEL_MARGIN) + _shift) * t
-	_screen.size = Vector2(_viewport.size) * t
-
-
-## Snap the camera's yaw and pitch to the texel grid and return, in texels, the
-## shift that puts the frame's centre back where the unsnapped camera had it.
-## Only rotation is snapped: a rotation moves every depth by the same amount on
-## screen, so one 2D shift undoes it. A position snap cannot be undone that way
-## in perspective (the near ground would jump many texels for each step at the
-## rider's depth), so the camera's position stays smooth and unsnapped.
-func _snap_camera() -> Vector2:
-	var rows := float(_viewport.size.y)
-	var ideal := camera.global_transform
-	var ref := ideal.origin - ideal.basis.z * 20.0   # a point straight down the ideal lens
-	var p_ideal := camera.unproject_position(ref)    # the frame's centre
-	var q := deg_to_rad(camera.fov) / rows            # one texel of rotation at the centre
-	var e := camera.rotation
-	e.x = roundf(e.x / q) * q
-	e.y = roundf(e.y / q) * q
-	e.z = 0.0
-	camera.rotation = e
-	return p_ideal - camera.unproject_position(ref)
+	var native := Vector2i(maxi(int(size.x * cs), 64), maxi(int(size.y * cs), 64))
+	if _viewport.size != native:
+		_viewport.size = native
 
 
 ## Route rides: riding from one biome into the next changes the sky's cloud
@@ -685,7 +603,9 @@ func _follow_biome() -> void:
 	real.set_biome(id)
 	_preset = ScenePreset.get_preset(id)
 	snow.emitting = bool(_preset.get("snow", true))
-	dust.set_ground(bool(_preset.get("snow", true)), bool(_preset.get("dust_dark", false)), id)
+	dust.set_ground(bool(_preset.get("snow", true)), dusty_dark(), id)
+	if others:
+		others.set_ground(bool(_preset.get("snow", true)), dusty_dark(), id)
 
 
 ## The size, in pixels, of the picture the camera draws (what unproject_position speaks in).
@@ -693,10 +613,10 @@ func view_size() -> Vector2i:
 	return _viewport.size
 
 
-## Whether a ride in this look is on the route's real shape and ground (R42), whose hills
+## Whether a ride is on the route's real shape and ground (R42), whose hills
 ## go on past its end; without that they are made up there, and ride as level.
-static func on_true_map(r: Route, look: String) -> bool:
-	return look == "real" and (r.land != null or (r.source != "" and RouteElevation.has_dem(r.source)))
+static func on_true_map(r: Route) -> bool:
+	return r.land != null or (r.source != "" and RouteElevation.has_dem(r.source))
 
 
 func current_grade() -> float:
@@ -707,7 +627,7 @@ func _process(raw_delta: float) -> void:
 	var delta := raw_delta * time_scale
 	var grade := trail.grade_at(distance)
 	if route != null and not map_mode and distance - route_start > route.length:
-		grade = 0.0              # past its end in the pixel looks the hills are made up: scenery only
+		grade = 0.0              # past its end, without its real ground, the hills are made up: scenery only
 	var speed := physics.roll_out(delta) if paused else physics.step(power, grade, delta, riding)
 	if trail is RouteTrail and trail.fine:      # a real mountain trail: brake for its hairpins
 		var most: float = trail.brake_speed(distance)
@@ -732,10 +652,10 @@ func _process(raw_delta: float) -> void:
 	var anim_cadence := 0.0 if paused else cadence
 	if riding and not paused and cadence < 1.0 and power > 15.0:
 		anim_cadence = clampf(60.0 + power * 0.12, 60.0, 95.0)
-	# Legs cannot spin faster than the wheels allow in the lowest gear, so the
-	# rider winds up with the bike instead of pedalling at 90 rpm while barely moving.
-	const LOW_GEAR_METRES_PER_REV := 2.26 * 0.85   # wheel roll-out x smallest ratio
-	anim_cadence = minf(anim_cadence, speed / LOW_GEAR_METRES_PER_REV * 60.0)
+		# A guess winds up with the wheels, in the lowest gear. A measured cadence is
+		# shown as it is, also crawling up a hill (Bob, 2027-01-01).
+		const LOW_GEAR_METRES_PER_REV := 2.26 * 0.85   # wheel roll-out x smallest ratio
+		anim_cadence = minf(anim_cadence, speed / LOW_GEAR_METRES_PER_REV * 60.0)
 	rider.animate(anim_cadence if riding else 0.0, speed if riding else 0.0, raw_delta)
 	_place_rider()
 	if others:
@@ -757,7 +677,7 @@ func _process(raw_delta: float) -> void:
 	terrain.far_water_reach = not target_fraction_ahead.is_valid()   # hills from a workout's plan are fixed as late as can be
 	terrain.update_around(distance)
 	if wildlife:
-		wildlife.hour = hour_override if hour_override >= 0.0 else Daylight.hour_for_mode(time_mode)
+		wildlife.hour = _hour()
 		wildlife.rain = _rain
 		wildlife.update(delta, rider.global_position, distance, speed if riding else 0.0, _heading_here)
 	if debug_eye != Vector3.INF:
@@ -770,19 +690,17 @@ func _process(raw_delta: float) -> void:
 		camera.look_at(rider.global_position, Vector3.FORWARD)
 	elif debug_closeup:
 		_screen.material = null
-		_internal_height = 720
-		_fit_viewport()
 		if debug_hands:
 			camera.global_position = rider.to_global(Vector3(0.9, 1.5, 1.4))
 			camera.look_at(rider.to_global(Vector3(0.0, 1.05, 0.5)), Vector3.UP)
 		else:
 			camera.global_position = rider.global_position + Vector3(2.4, 1.3, -2.6)
 			camera.look_at(rider.global_position + Vector3(0.0, 0.9, 0.0), Vector3.UP)
-	elif real and not fpv:
+	elif not fpv:
 		camera.update_view(view, rider.global_position, _heading_here, raw_delta)
 		var seen := rider.global_position + Vector3.UP
 		RenderingServer.global_shader_parameter_set("see_rider", Vector4(seen.x, seen.y, seen.z, SEE_THROUGH.get(view, 1.6)))
-	elif fpv:
+	else:
 		var flat := Vector3(_heading_here.x, 0.0, _heading_here.z).normalized()
 		var eye := rider.global_position + Vector3.UP * 1.48 + flat * 0.3
 		# Look where the bike is going, as a rider's eyes lead into a bend by
@@ -794,16 +712,6 @@ func _process(raw_delta: float) -> void:
 		look.y = climb * 0.5 - 0.03
 		camera.fpv_yaw = camera_yaw
 		camera.update_fpv(eye, look.normalized(), raw_delta)
-	else:
-		# (ground_y is only what the camera falls back on without its ground_height, which it has)
-		var anchor := trail.position_at(maxf(distance - camera.follow_distance, 0.0))
-		camera.update_follow(rider.global_position, _heading_here, anchor, anchor.y, speed, delta)
-		if pixel_filter and pixel_stable:
-			_shift = _snap_camera()
-			_layout_screen()
-		elif _shift != Vector2.ZERO:
-			_shift = Vector2.ZERO
-			_layout_screen()
 	if others:
 		others.place_tags()       # (now that the camera is where this frame is seen from)
 	snow.follow(camera.global_position)
@@ -832,12 +740,6 @@ func _process(raw_delta: float) -> void:
 		_rain_clock = 0.0
 		_rain_goal = _rain_target()
 	_rain = move_toward(_rain, _rain_goal, raw_delta / 25.0)   # showers arrive and pass over ~25 s
-	# Edge streaking grows with speed; nothing when stopped.
-	if pixel_filter:
-		var blur := float(_tuning.get("motion_blur", 0.6)) * clampf(speed / 5.0, 0.0, 1.0)
-		if blur != _blur_was:
-			_blur_was = blur
-			_post.set_shader_parameter("motion_blur", blur)
 	_daylight_clock += raw_delta
 	if _daylight_clock >= 0.25:
 		_daylight_clock = 0.0
@@ -866,19 +768,8 @@ func _find_mist_floor() -> void:
 
 
 func _place_rider() -> void:
-	var pos := trail.position_at(distance)
-	var heading := trail.heading_at(distance)
-	_heading_here = heading
-	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
-	if others:
-		pos += Vector3(flat.z, 0.0, -flat.x) * others.aside
-	pos.y = terrain.surface(pos.x, pos.z)
-	rider.global_position = pos
-	rider.rotation.y = atan2(flat.x, flat.z)
-	rider.rotation.x = -asin(clampf(heading.y, -0.5, 0.5))
-	# Lean into curves: proportional to curvature and speed squared.
-	var k := trail.curvature_at(distance)
-	rider.lean = clampf(atan(k * physics.speed * physics.speed / 9.81) * 0.8, -0.35, 0.35)
+	_heading_here = trail.heading_at(distance)
+	rider.ride_along(trail, terrain, distance, others.aside if others else 0.0, physics.speed)
 
 
 func _grade_at(z: float) -> float:
@@ -937,15 +828,16 @@ func snow_at(p: Vector3) -> float:
 	return 0.0
 
 
+## Ash and soot, not earth, off the wheels here.
+func dusty_dark() -> bool:
+	return bool(_preset.get("dust_dark", false))
+
+
 ## A map route's trail is drawn a few centimetres over the ground: a track lies on that.
 func track_lift() -> float:
 	return TreadMarks.LIFT + ((terrain as MapTerrain).trail_lift() if terrain is MapTerrain else 0.0)
 
 
-static func tyre_width(r: Rider) -> float:
-	return 0.1 if r.fat_bike else 0.045
-
-
-## City bikes ride on fat tyres here.
+## Snow lies here.
 func snowy() -> bool:
 	return bool(_preset.get("snow", true))

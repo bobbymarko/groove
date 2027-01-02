@@ -122,7 +122,10 @@ func _draw() -> void:
 				draw_polygon(quad, PackedColorArray([low, top, top, low]))
 		else:
 			draw_colored_polygon(quad, Color(col, 0.16 * alpha))
-		var stroke := Color(col, alpha)
+		# Dimmed toward the dark, not see-through: where two see-through pieces of the
+		# line meet they overlap, and every corner showed as a brighter spot.
+		var stroke := HudStyle.SCRIM.lerp(col, alpha)
+		stroke.a = 1.0
 		if done:
 			stroke = col.lightened(0.15)
 		# Vertical riser from the previous block to this one, in this block's colour.

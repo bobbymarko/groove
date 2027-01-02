@@ -16,10 +16,10 @@ func test_catalog_files_are_there() -> void:
 		assert_true(ResourceLoader.exists(CharacterLook.DIR + str(e.tex)), str(e.tex))
 	for p: Dictionary in CharacterLook.catalog().parts:
 		assert_true(str(p.kind) in CharacterLook.SLOTS, str(p.id))
-		assert_eq(str(p.license), "CC0", str(p.id))
+		assert_true(str(p.license) in ["CC0", "Groove"], str(p.id))
 		for body: String in p.bodies:
 			assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].file)), str(p.bodies[body].file))
-			if str(p.bodies[body].tex) != "":       # beards are drawn, not pictures
+			if str(p.bodies[body].get("tex", "")) != "":       # beards and clipped hair are drawn, not pictures
 				assert_true(ResourceLoader.exists(CharacterLook.DIR + str(p.bodies[body].tex)), str(p.bodies[body].tex))
 
 
@@ -33,6 +33,54 @@ func test_cover_bits_are_unique() -> void:
 				assert_true(bit >= 0 and bit < 15, str(p.id))
 				assert_false(seen.has(bit), "bit %d used twice" % bit)
 				seen[bit] = true
+
+
+## Our own riding clothes (tools/build_kit.py) have no cover bit: each names the older
+## part whose skin it also hides, and that part has to be there on the same body.
+func test_riding_clothes_fit_both_bodies() -> void:
+	for id: String in ["top_xc", "top_trail", "bottom_bib", "bottom_trail", "shoes_xc", "helmet_trail", "glasses_shield"]:
+		var p := CharacterLook.part(id)
+		for body: String in CharacterLook.bodies():
+			assert_true(p.bodies.has(body), id + " " + body)
+			assert_true(ResourceLoader.exists(CharacterLook.DIR + "thumbs/%s/%s.png" % [body, id]), id + " picture")
+			if p.has("hides"):
+				assert_true(CharacterLook.catalog().parts.any(func(o: Dictionary) -> bool:
+					return o.has("bit") and int(o.bit) == int(p.hides) and o.kind == p.kind and o.bodies.has(body)), id + " hides skin on " + body)
+
+
+func test_an_older_look_has_no_helmet() -> void:
+	var old := CharacterLook.default_look()
+	old.parts.erase("helmet")
+	assert_eq(str(CharacterLook.sanitize(old).parts.helmet.id), "")
+
+
+## All hair, on both bodies, lies inside the helmet above its rim.
+func test_hair_goes_under_the_helmet() -> void:
+	for body: String in CharacterLook.bodies():
+		var crown: Dictionary = CharacterLook.part("helmet_trail").bodies[body].crown
+		var c := Vector3(crown.c[0], crown.c[1], crown.c[2])
+		var r := Vector3(crown.r[0], crown.r[1], crown.r[2])
+		var top := -INF                   # the highest the rim gets: above it all is helmet
+		for k: Array in crown.rim:
+			top = maxf(top, float(k[1]))
+		var who := MhCharacter.new()
+		who.look = CharacterLook.default_look(body)
+		for h: Dictionary in CharacterLook.parts_of("hair", body):
+			var file := str(h.bodies[body].file)
+			var scene: Node = (load(CharacterLook.DIR + file) as PackedScene).instantiate()
+			var n := 0
+			for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+				var mesh := who._under_helmet(mi.mesh, file, "helmet_trail")
+				for s in mesh.get_surface_count():
+					for p: Vector3 in mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+						if p.y > top:
+							n += 1
+							if ((p - c) / r).length() > 1.001:
+								assert_true(false, "%s sticks out on %s" % [h.id, body])
+								break
+			assert_true(n > 0, "%s on %s has hair up there" % [h.id, body])
+			scene.free()
+		who.free()
 
 
 func test_default_look_is_whole() -> void:
@@ -51,6 +99,19 @@ func test_junk_becomes_the_default() -> void:
 	assert_eq(odd.eyes, CharacterLook.default_look().eyes)
 	assert_eq(odd.parts.top.id, CharacterLook.default_look().parts.top.id, "an unknown top is the default top")
 	assert_eq(odd.parts.hair.id, CharacterLook.default_look().parts.hair.id, "a top is not hair")
+
+
+func test_old_hair_colours_become_natural() -> void:
+	var look := CharacterLook.default_look()
+	look.parts.hair.color = "#D8B06A"
+	look.parts.beard = {"id": "beard_full", "color": "#8a5a2a"}
+	look.parts.top.color = "#8a5a2a"
+	var s := CharacterLook.sanitize(look)
+	assert_eq(s.parts.hair.color, "#c9a67d")
+	assert_eq(s.parts.beard.color, "#6d5542")
+	assert_eq(s.parts.top.color, "#8a5a2a", "only hair")
+	for old: String in CharacterLook.NATURAL_HAIR:
+		assert_false(CharacterLook.NATURAL_HAIR.has(CharacterLook.NATURAL_HAIR[old]), "settles in one go")
 
 
 func test_choices_and_colours_survive() -> void:
@@ -127,6 +188,11 @@ func test_random_looks_only_use_the_bodys_parts() -> void:
 			assert_eq(str(p.parts[slot].id), str(CharacterEditor.PRESETS[i].parts[slot][0]), "preset " + str(CharacterEditor.PRESETS[i].name))
 
 
+func test_new_riders_start_on_the_hardtail() -> void:
+	assert_eq(CharacterLook.default_look().bike, "hardtail")
+	assert_eq(CharacterLook.sanitize({"bike": "city"}).bike, "city", "a saved bike stays")
+
+
 func test_the_bmx_and_its_paint() -> void:
 	var look := CharacterLook.default_look()
 	look.bike = "bmx"
@@ -179,9 +245,49 @@ func test_mod_people_bones_are_found_by_name() -> void:
 
 ## Releases leave out camp/, tools/, tests/, design/ and build/ (export_presets.cfg): from there the BMX came out as the city bike.
 func test_nothing_a_rider_loads_is_left_out_of_releases() -> void:
-	assert_true(ResourceLoader.exists(Rider.BMX), "the BMX is there")
+	assert_true(ResourceLoader.exists("res://assets/bike/bmx.glb"), "the BMX is there")
 	for f in DirAccess.get_files_at("res://scene/rider"):
 		if f.get_extension() == "gd":
 			var code := FileAccess.get_file_as_string("res://scene/rider/" + f)
 			for dir: String in ["camp", "tools", "tests", "design", "build"]:
 				assert_true(not ('"res://%s/' % dir) in code, "%s loads from %s/" % [f, dir])
+
+
+## The men's grown hair (tools/build_hair.py) is all there, grows on the head, and stays out of his eyes.
+func test_hair_keeps_out_of_their_eyes() -> void:
+	_out_of_the_eyes("male", 0.80, 10)
+	_out_of_the_eyes("female", 0.76, 7)
+
+
+## Hair may lie on the chest: only from the brow to the chin counts.
+func _out_of_the_eyes(body: String, brow: float, styles: int) -> void:
+	var grown := 0
+	for h: Dictionary in CharacterLook.parts_of("hair", body):
+		var entry: Dictionary = h.bodies[body]
+		for file: String in [entry.file, entry.get("fuzz", ""), entry.get("ride", "")]:
+			if file == "":
+				continue
+			var root := (load(CharacterLook.DIR + file) as PackedScene).instantiate()
+			var near := 0
+			var count := 0
+			for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+				for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+					count += 1
+					near += int(v.z > 0.125 and v.y < brow and v.y > brow - 0.14 and absf(v.x) < 0.055)
+			assert_true(count > 300, "%s has hair in %s" % [h.id, file])
+			assert_eq(near, 0, "%s is in the eyes (%s)" % [h.id, body])
+			root.free()
+		grown += 1
+	assert_eq(grown, styles)
+
+
+func test_bags_take_a_colour_or_come_off() -> void:
+	var look := CharacterLook.default_look()
+	look.erase("bags")
+	assert_eq(CharacterLook.sanitize(look).bags, CharacterLook.DEFAULT_BAGS, "looks from before there was a choice keep their bags")
+	look.bags = "muddy"
+	assert_eq(CharacterLook.sanitize(look).bags, CharacterLook.DEFAULT_BAGS)
+	look.bike = "packer"
+	for bags: String in ["#2b3c55", ""]:
+		look.bags = bags
+		assert_eq(CharacterLook.sanitize(look).bags, bags)

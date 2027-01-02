@@ -1,6 +1,6 @@
 extends SceneTree
-## Dev helper (Windows check): median frame time for any look while riding.
-##   godot --path . --disable-vsync -s tools/profile_look.gd -- look=16bit|off|real [preset=winter] [quality=low|medium|high] [frames=600] [rain=0] no-radio
+## Dev helper (Windows check): median frame time while riding.
+##   godot --path . --disable-vsync -s tools/profile_look.gd -- [preset=winter] [quality=low|medium|high] [frames=600] [rain=0] no-radio
 ## "no-radio" keeps the Bluetooth search from starting during the measurement.
 var rs: RideScene
 
@@ -29,7 +29,6 @@ func _run() -> void:
 	rs.riding = true
 	rs.power = 210.0
 	rs.cadence = 88.0
-	rs.look_override = _arg("look", "16bit")
 	rs.quality_override = _arg("quality", "")
 	rs.preset_override = _arg("preset", "winter")
 	rs.distance = float(_arg("at", "200"))
@@ -46,7 +45,7 @@ func _run() -> void:
 		await process_frame
 	var vp: SubViewport = rs._viewport
 	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
-	print("[prof] window %s, 3D viewport %s scale %.2f, look %s, preset %s, quality %s" % [root.size, vp.size, vp.scaling_3d_scale, rs.look_mode, rs.preset_override, RealQuality.tier])
+	print("[prof] window %s, 3D viewport %s scale %.2f, preset %s, quality %s" % [root.size, vp.size, vp.scaling_3d_scale, rs.preset_override, RealQuality.tier])
 	await _measure("moving", int(_arg("frames", "600")))
 	if rs.real:
 		print("[prof] governor settled at render scale %.2f (its smoothed cost %.1f ms)" % [vp.scaling_3d_scale, rs.real._avg_ms])

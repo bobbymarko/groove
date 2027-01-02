@@ -16,16 +16,20 @@ const DIR := "res://assets/character/mh/"
 const VERSION := 1
 ## Part slots in the order the Character screen shows them. A slot may be
 ## empty ("") except top, bottom and shoes.
-const SLOTS := ["hair", "beard", "top", "bottom", "shoes", "gloves", "glasses"]
+const SLOTS := ["hair", "beard", "top", "bottom", "shoes", "gloves", "glasses", "helmet"]
 const REQUIRED := ["top", "bottom", "shoes"]
 ## The game's own bikes. More come from mods (register_mod_bike).
 const BIKES := [
+	{"id": "hardtail", "name": "Hardtail", "paint": true},     # "paint": its frame takes look.bike_color
+	{"id": "packer", "name": "Bikepacker", "paint": true, "bags": true},     # "bags": carries bags in look.bags
+	{"id": "gravel", "name": "Gravel bike", "paint": true},
 	{"id": "city", "name": "City bike"},
-	{"id": "fat", "name": "Fat bike"},
-	{"id": "bmx", "name": "BMX", "paint": true},     # "paint": its frame takes look.bike_color
+	{"id": "fat", "name": "Fat bike", "paint": true},
+	{"id": "bmx", "name": "BMX", "paint": true},
 ]
-const DEFAULT_BIKE := "city"
+const DEFAULT_BIKE := "hardtail"
 const DEFAULT_PAINT := "#ef6a01"
+const DEFAULT_BAGS := "#404536"     ## look.bags: a colour, or "" for none
 ## What each body wears until you choose. Hair is the one that differs.
 const DEFAULT_HAIR := {"male": "hair_short_a", "female": "hair_ponytail"}
 
@@ -153,13 +157,26 @@ static func bike_to_build(look: Dictionary) -> String:
 
 
 static func default_look(body := "male") -> Dictionary:
-	var look := {"v": VERSION, "body": body, "person": "", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "parts": {}}
+	var look := {"v": VERSION, "body": body, "person": "", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "bags": DEFAULT_BAGS, "parts": {}}
 	var defaults := {"hair": str(DEFAULT_HAIR.get(body, "hair_short_a")), "beard": "", "top": "top_tshirt", "bottom": "bottom_shorts",
-		"shoes": "shoes_trainers", "gloves": "", "glasses": ""}
+		"shoes": "shoes_trainers", "gloves": "", "glasses": "", "helmet": ""}
 	for slot: String in SLOTS:
 		var id: String = defaults[slot]
 		look.parts[slot] = {"id": id, "color": str(part(id).get("color", "#808080")) if id != "" else ""}
 	return look
+
+
+## Hair was too orange and too yellow before 2027: looks saved (or sent by an older
+## Groove) in those colours get the natural ones.
+const NATURAL_HAIR := {
+	"#3a2a1e": "#33271f", "#5e3c22": "#4d3a2d", "#8a5a2a": "#6d5542", "#b07a3e": "#8f775b", "#d8b06a": "#c9a67d", "#a2482a": "#6e4334",
+	"#2a1e16": "#2a211b", "#3a2618": "#33271f", "#4a3424": "#4d3a2d", "#4a3020": "#4d3a2d", "#5a3a22": "#4d3a2d", "#5a3e28": "#4d3a2d",
+	"#6a4628": "#6d5542", "#6a4a2c": "#6d5542", "#7a5230": "#6d5542",
+}
+
+
+static func _natural(slot: String, color: String) -> String:
+	return str(NATURAL_HAIR.get(color.to_lower(), color)) if slot in ["hair", "beard"] else color
 
 
 ## A look anyone can build: known ids only, colours that parse, parts the body
@@ -187,6 +204,8 @@ static func sanitize(raw: Variant) -> Dictionary:
 	d.person = person if is_mod_bike_id(person) else ""     # kept without its mod, as a bike is
 	var paint := str(r.get("bike_color", d.bike_color))
 	d.bike_color = paint if _is_color(paint) else DEFAULT_PAINT
+	var bags := str(r.get("bags", d.bags))
+	d.bags = bags if bags == "" or _is_color(bags) else DEFAULT_BAGS
 	var rp: Variant = r.get("parts", {})
 	for slot: String in SLOTS:
 		var want: Variant = rp.get(slot, null) if rp is Dictionary else null
@@ -198,9 +217,9 @@ static func sanitize(raw: Variant) -> Dictionary:
 			d.parts[slot] = {"id": "", "color": ""}
 		elif not p.is_empty() and p.kind == slot and p.bodies.has(body):
 			var col := str(want.get("color", p.color))
-			d.parts[slot] = {"id": id, "color": col if _is_color(col) else str(p.color)}
+			d.parts[slot] = {"id": id, "color": _natural(slot, col) if _is_color(col) else str(p.color)}
 		elif slot == "hair" and _is_color(str(want.get("color", ""))):
-			d.parts.hair.color = str(want.color)     # the other body's hair: this one's own, in the same colour
+			d.parts.hair.color = _natural(slot, str(want.color))     # the other body's hair: this one's own, in the same colour
 	return d
 
 

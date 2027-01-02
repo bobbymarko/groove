@@ -174,7 +174,7 @@ func _rebuild_real(n: int) -> void:
 			var t := q * 6
 			_idx[t] = v; _idx[t + 1] = v + 1; _idx[t + 2] = v + 2
 			_idx[t + 3] = v + 1; _idx[t + 4] = v + 3; _idx[t + 5] = v + 2
-	var from := (_gone + _first) % 4096      # (metres along stay small: a long ride's would lose the knobs)
+	var from := (_gone + _first) % 500       # (metres along stay small, or a long ride would lose the knobs; 150 m is a whole number of them, so no seam)
 	for i in n:
 		var p := _pts[_first + i]
 		var r := _rights[_first + i]

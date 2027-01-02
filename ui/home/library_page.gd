@@ -129,8 +129,6 @@ func _route(g: GridContainer, path: String) -> void:
 		note.tree_exiting.connect(func() -> void: App.lookup_progress.disconnect(cb))
 	c.pressed.connect(func() -> void: home.open_route(path))
 	if Showcase.is_showcase(path):
-		if Showcase.info(path).get("virtual", false):
-			c.note("Virtual only")
 		return                      # comes with Groove: not the rider's to delete
 	c.menu(func(m: GlassMenu) -> void:
 		m.add_item("Delete", 1)

@@ -56,9 +56,10 @@ func _ready() -> void:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_left.add_child(bar)
 	_ride = HomeUI.pill(bar, "Ride", _on_ride, 26, true)
-	_place = HomeUI.pill(bar, "", _on_place)
-	_who = HomeUI.pill(bar, "", _on_who)
-	HomeUI.pill(bar, "Details", func() -> void: home.open_workout(workout))
+	_ride.size_flags_vertical = Control.SIZE_SHRINK_END
+	_place = HomeUI.pill(_labelled(bar, "Trail"), "", _on_place)
+	_who = HomeUI.pill(_labelled(bar, "Riders"), "", _on_who)
+	HomeUI.pill(_labelled(bar, "Workout"), "Details", func() -> void: home.open_workout(workout))
 	_problem = HomeUI.text(_left, "", 17, 520, Color(1, 0.6, 0.6))
 	_next = VBoxContainer.new()
 	_next.add_theme_constant_override("separation", 22)
@@ -71,6 +72,21 @@ func _ready() -> void:
 	add_child(_next)
 	resized.connect(_fit_name)
 	refresh()
+
+
+## What a button chooses, in small words over it.
+static func _labelled(bar: Control, words: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	v.size_flags_vertical = Control.SIZE_SHRINK_END
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(v)
+	var in_line := MarginContainer.new()      # with the words in the button
+	in_line.add_theme_constant_override("margin_left", 21)
+	in_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(in_line)
+	HomeUI.text(in_line, words, 15, 520, HudStyle.TEXT_DIM)
+	return v
 
 
 ## Everything from what is planned now.
@@ -182,7 +198,7 @@ func refresh_ride() -> void:
 		_ride.text = "Waiting for trainer…"
 	else:
 		_ride.text = "Connect trainer"
-	_place.visible = not Group.joined()
+	_place.disabled = Group.joined()      # the server's: everyone is on the same one
 	_place.text = RidePlace.title()
 	_place.clip_text = false
 	_place.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING

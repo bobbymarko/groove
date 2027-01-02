@@ -93,8 +93,7 @@ func test_past_the_end_the_estimate_carries_on() -> void:
 func test_past_the_end_is_level_off_the_true_map() -> void:
 	var r := RouteLibrary.load_route("res://assets/routes/angels-landing/route.gpx")
 	var w := WorkoutLoader.load_file("res://workouts/endurance_60.zwo", 300)
-	assert_true(RideScene.on_true_map(r, "real"))
-	assert_false(RideScene.on_true_map(r, "16bit"), "the pixel look has no true map")
+	assert_true(RideScene.on_true_map(r))
 	var t := w.total_duration()
 	var hills := Course.distance_at(r, w, t, 300.0, 94.0, true, true)
 	var level := Course.distance_at(r, w, t, 300.0, 94.0, true, true, true)

@@ -180,6 +180,9 @@ func _on_check_completed(result: int, code: int, _headers: PackedStringArray, bo
 			_ask()
 		return
 	_checking = false
+	if _installing:                  # `latest` is the one being downloaded, and its checksum: leave it be
+		checked.emit(update_available(), _status_text())
+		return
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		last_error = "GitHub answered %d (%d)" % [code, result]
 		checked.emit(update_available(), "Could not check for updates")

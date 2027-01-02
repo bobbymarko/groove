@@ -42,11 +42,15 @@ const MOVES := {
 }
 
 ## Head carriage: [neck pitch above level, head pitch] in radians.
-const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.55, -0.6]}
+const POSES := {"graze": [-1.0, -0.9], "stand": [0.0, -0.2], "alert": [0.35, 0.05], "run": [-0.25, -0.15], "sniff": [-0.85, -0.75]}
+## How far a fitted hunter lets its shoulders down to get its nose to the ground: a tilt (rad) and a drop (of its leg).
+const BOW := {"fox": Vector2(0.38, 0.17), "raccoon": Vector2(0.34, 0.12)}
 
+const SPINE_BEND := [0.36, 0.53, 0.7, 0.91, 1.0]    ## how much of the neck's pitch each part of its spine takes
+const SPINE_TURN := [0.17, 0.33, 0.5, 0.67, 0.83]   ## and of a turn of the head
 const STRAIGHT := 0.985            ## a leg at full reach still has a little bend in it
 
-static var _skins: Dictionary = {}       ## species (+ "_graze") -> Skin: the binds are the same for every one of a kind
+static var _skins: Dictionary = {}       ## species -> Skin: the binds are the same for every one of a kind
 
 var species := ""
 var state := State.IDLE
@@ -63,7 +67,6 @@ var _sh: Dictionary
 var _mv: Dictionary
 var _skel: Skeleton3D
 var _mesh: MeshInstance3D
-var _graze_mesh: MeshInstance3D          ## a fitted model's grazing self, shown while its head is down
 var _rng := RandomNumberGenerator.new()
 var _want_yaw := 0.0
 var _want_speed := 0.0
@@ -94,7 +97,6 @@ var _last_d := INF
 var _k := 1.0                            ## its size (a fawn or kit is smaller)
 var _foot_m: Array[Vector3] = []         ## the feet in its own space (kept: _pose runs every frame)
 var _wide := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   ## how far each leg is held out to pass the belly
-var _down := -1.0                ## how far its grazing self has taken over
 var _since := 0.0                ## the last step's time
 var _g: Dictionary = {}          ## the gait it moves by now, easing over to the one asked for
 var _go := -1.0                  ## 1 on the move, 0 standing, eased between
@@ -124,23 +126,14 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 	add_child(_skel)
 	_mesh = MeshInstance3D.new()
 	_mesh.mesh = AnimalGen.mesh(sp_id, variant, biome)
-	_mesh.skin = _skin(sp_id, "")
+	_mesh.skin = _skin(sp_id)
 	_skel.add_child(_mesh)
 	_mesh.skeleton = NodePath("..")
-	var gm := AnimalGen.grazing(sp_id)
-	if gm != null:
-		_graze_mesh = MeshInstance3D.new()
-		_graze_mesh.mesh = gm
-		_graze_mesh.skin = _skin(sp_id, "_graze")
-		_skel.add_child(_graze_mesh)
-		_graze_mesh.skeleton = NodePath("..")
 	var reach := float(_sh.len) + float(_sh.tail[0]) + float(_sh.neck[0]) + float(_sh.head[0])
 	var tone := _rng.randf_range(0.88, 1.1)
 	var tint := Vector3(tone, tone * _rng.randf_range(0.97, 1.03), tone * _rng.randf_range(0.95, 1.04))
-	for mi in [_mesh, _graze_mesh]:
-		if mi != null:
-			(mi as MeshInstance3D).custom_aabb = AABB(Vector3(-reach, -0.2, -reach), Vector3(reach * 2.0, float(_sh.hip) + 1.2, reach * 2.0))
-			(mi as MeshInstance3D).set_instance_shader_parameter("tint", tint)
+	_mesh.custom_aabb = AABB(Vector3(-reach, -0.2, -reach), Vector3(reach * 2.0, float(_sh.hip) + 1.2, reach * 2.0))
+	_mesh.set_instance_shader_parameter("tint", tint)
 	_place(pos)
 	for i in AnimalGen.LEGS:
 		var f := _rest_foot(i, position, yaw)
@@ -158,15 +151,14 @@ func setup(sp_id: String, variant: String, biome: String, t: TerrainStreamer, po
 
 
 ## One skin a kind (and one for its grazing self), shared by every animal of it.
-static func _skin(sp_id: String, of: String) -> Skin:
-	var key := sp_id + of
-	if not _skins.has(key):
+static func _skin(sp_id: String) -> Skin:
+	if not _skins.has(sp_id):
 		var skin := Skin.new()
-		var binds := AnimalGen.binds(sp_id, of)    # identity: a code-built part's vertices are in its bone's own space
+		var binds := AnimalGen.binds(sp_id)    # identity: a code-built part's vertices are in its bone's own space
 		for i in AnimalGen.BONES:
-			skin.add_bind(i, binds[i] if i < binds.size() else Transform3D.IDENTITY)   # (the deer was fitted before TAIL2)
-		_skins[key] = skin
-	return _skins[key]
+			skin.add_bind(i, binds[i])
+		_skins[sp_id] = skin
+	return _skins[sp_id]
 
 
 ## A deer bursting across the trail: from where it stands to `to` on the far side.
@@ -551,11 +543,12 @@ func _pose() -> void:
 		body_y -= float(_sh.squat) * sit
 	elif species == "rabbit" and not _sh.has("feet"):
 		pitch += 0.22 * smoothstep(0.7, 0.1, speed)       # sitting up at the front
-	if _sh.has("sway"):
+	if _sh.has("sway") or BOW.has(species):
 		# A short-necked hunter puts its nose to the ground by letting its shoulders down.
 		var low := smoothstep(0.15, 0.9, float(_sh.neck_up) - _neck.x)
-		pitch -= 0.26 * low
-		body_y -= 0.06 * _leg * low
+		var bow: Vector2 = BOW.get(species, Vector2(0.26, 0.06))
+		pitch -= bow.x * low
+		body_y -= bow.y * _leg * low
 	var tb := Transform3D(Basis(Vector3.RIGHT, -pitch), Vector3(0.0, body_y, 0.0))
 	_bone(AnimalGen.BODY, tb)
 	# Legs: two-bone IK from hip to ankle; the foot bone from ankle to toe.
@@ -632,7 +625,10 @@ func _pose() -> void:
 	var turn := Basis(Vector3.UP, _neck.y)
 	var side := turn * Vector3.RIGHT
 	var hb: Vector3
-	if _sh.has("feet"):
+	if _sh.has("spine"):
+		hb = _pose_spine(tb)
+		nb = hb
+	elif _sh.has("feet"):
 		# A fitted model's neck in two, bending along its length.
 		var bend := neck_bend(_neck.x, float(_sh.neck_up))
 		var half := float(_sh.neck[0]) * 0.5
@@ -650,6 +646,8 @@ func _pose() -> void:
 	var hp := _neck.x * 0.35 + _head
 	var hdir := turn * Vector3(0.0, sin(hp), cos(hp))
 	var th := _seg_dir(hb, hdir, side)
+	if _sh.has("spine"):
+		th.origin = hb - th.basis * (_sh.skull_at as Vector3)      # (it turns about where the spine ends)
 	_bone(AnimalGen.HEAD, th)
 	for e in 2:
 		var at: Vector3 = (_sh.ear_at as Array)[e]
@@ -667,18 +665,44 @@ func _pose() -> void:
 	_ground_sent = position.y
 	if _mesh != null and moved:
 		_mesh.set_instance_shader_parameter(&"ground_y", position.y)
-	if _graze_mesh != null:
-		# Head down past halfway to grazing: show it as drawn grazing.
-		var down := _neck.x < (float(_sh.neck_up) + float(_sh.graze_neck)) * 0.5
-		var was := _down
-		_down = (1.0 if down else 0.0) if _down < 0.0 else move_toward(_down, 1.0 if down else 0.0, _since * 7.0)
-		_graze_mesh.visible = _down > 0.0
-		_mesh.visible = _down < 1.0
-		if _down != was:                 # one gives way to the other, pixel by pixel
-			_mesh.set_instance_shader_parameter(&"shown", 1.0 - _down)
-			_graze_mesh.set_instance_shader_parameter(&"shown", -_down if _down < 1.0 else 1.0)
-		if moved:
-			_graze_mesh.set_instance_shader_parameter(&"ground_y", position.y)
+
+
+## A neck's spine, curved from the shoulders to the skull (Bob, 2027-01-01: a neck in
+## two parts folded like a hose by the time a deer's nose was in the grass). Where it ends.
+## A deer's has a second line, measured for grazing ("spine_low"): going down, each part
+## turns and moves its share of the way there, so its crest opens out and no part of
+## it is drawn long.
+func _pose_spine(tb: Transform3D) -> Vector3:
+	var line: Array = _sh.spine
+	var off := _neck.x - float(_sh.neck_up)
+	var low: Array = _sh.get("spine_low", line)
+	var down := clampf(off / (float(_sh.graze_low) - float(_sh.neck_up)), 0.0, 1.0) if _sh.has("spine_low") else 0.0
+	var at := tb * (line[0] as Vector3).lerp(low[0], down)
+	for i in AnimalGen.SPINE:
+		var part := (line[i + 1] as Vector3) - (line[i] as Vector3)
+		var drawn := atan2(part.y, part.z)
+		var bend := off * float(SPINE_BEND[i])       # how far this part is turned from how it was drawn
+		var on := drawn                              # the way to the next joint, were it not turned,
+		var length := part.length()                  # and how far
+		if down > 0.0:
+			var lying := (low[i + 1] as Vector3) - (low[i] as Vector3)
+			var most := float(_sh.spine_bend[i])
+			bend = most * down
+			on = lerp_angle(drawn, atan2(lying.y, lying.z) - most, down)
+			length = lerpf(length, lying.length(), down * down)     # (it reaches last: held out level it is still short)
+		var turn := Basis(Vector3.UP, _neck.y * float(SPINE_TURN[i]))
+		var joint := _seg_dir(at, turn * Vector3(0.0, sin(drawn + bend), cos(drawn + bend)), turn * Vector3.RIGHT)
+		if down > 0.0 and _sh.has("rail_turn"):
+			# The skin's own joints, along the front and the crest: each leaves the spine's for its line.
+			for k: int in [i, i + AnimalGen.SPINE]:
+				var about: Vector3 = _sh.rail_at[k]          # (it turns about its own place on the line)
+				var out := Basis(Vector3.RIGHT, -float(_sh.rail_turn[k]) * down)
+				_bone(AnimalGen.SPINE0 + k, joint * Transform3D(out, about + (_sh.rail_move[k] as Vector3) * down - out * about))
+		else:
+			_bone(AnimalGen.SPINE0 + i, joint)
+			_bone(AnimalGen.CREST0 + i, joint)
+		at += turn * Vector3(0.0, sin(on + bend), cos(on + bend)) * length
+	return at
 
 
 ## A two-part neck's pitches (lower, upper) for an overall pitch: away from
@@ -700,7 +724,7 @@ func _head_for(pose: String, neck: float) -> float:
 		"graze":
 			level = grazing
 		"sniff":
-			level = lerpf(drawn, grazing, 0.6)
+			level = lerpf(drawn, grazing, 0.7)
 		"alert":
 			level = drawn + 0.1
 		"run":

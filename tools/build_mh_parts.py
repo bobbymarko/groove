@@ -44,22 +44,11 @@ FROM_SUIT = ("bottom_shorts", "bottom_cycling", "bottom_jeans", "bottom_tights")
 ## Trousers cut into shorts: how far above the knee, and how loose at the hem, in metres.
 CUT = {"bottom_shorts": (0.045, 0.016), "bottom_cycling": (0.13, 0.0)}
 ## Parts only one body wears; everything else is for both.
-MEN = ("hair_short_a", "hair_short_b", "hair_short_c", "hair_crop", "hair_messy", "top_polo")
-WOMEN = ("hair_bob", "hair_ponytail", "hair_long", "hair_braid", "hair_bun", "hair_wavy", "top_tank", "bottom_tights")
+MEN = ("top_polo",)
+WOMEN = ("top_tank", "bottom_tights")
 # id, kind, display name, source (str, or {body: str}), folder, default colour
 PARTS = [
-    ("hair_short_a", "hair", "Short", "short02", "hair", "#3a2a1e"),
-    ("hair_short_b", "hair", "Short spiky", "short04", "hair", "#2a2420"),
-    ("hair_short_c", "hair", "Short side part", "short01", "hair", "#4a3424"),
-    ("hair_crop", "hair", "Crop", "short03", "hair", "#1c1a18"),
-    ("hair_messy", "hair", "Messy", "cortu_short_messy_hair", "hair", "#6a4a2c"),
-    ("hair_afro", "hair", "Afro", "afro01", "hair", "#1a1614"),
-    ("hair_bob", "hair", "Bob", "toigo_blunt_bob", "hair", "#5a3a22"),
-    ("hair_ponytail", "hair", "Ponytail", "ponytail01", "hair", "#7a5230"),
-    ("hair_long", "hair", "Long", "long01", "hair", "#3a2618"),
-    ("hair_braid", "hair", "Braid", "braid01", "hair", "#2a1e16"),
-    ("hair_bun", "hair", "Bun", "rehmanpolanski_hair_bun_brown", "hair", "#4a3020"),
-    ("hair_wavy", "hair", "Wavy", "culturalibre_hair_05", "hair", "#6a4628"),
+    # Hair is our own, grown by tools/build_hair.py: run that after this.
     ("top_tshirt", "top", "T-shirt", {"male": "elvs_crude_t-shirt_male", "female": "joepal_crude_t-shirt_female"}, "clothes", "#d23c3c"),
     ("top_tucked", "top", "Fitted tee", "toigo_basic_tucked_t-shirt", "clothes", "#2f6fd0"),
     ("top_polo", "top", "Polo", "namuhekam_male_polo_shirt", "clothes", "#f2f2f2"),
@@ -686,7 +675,7 @@ def main():
             bpy.data.objects.remove(part, do_unlink=True)
         for pid, pname, length, hang, zones in (BEARDS if body_id == "male" else []):
             part = grow_beard(pid, length, hang, zones, body, skin, co, nrm, rig)
-            part_meta[pid] = {"id": pid, "kind": "beard", "name": pname, "color": "#3a2a1e", "license": "CC0", "author": "Groove",
+            part_meta[pid] = {"id": pid, "kind": "beard", "name": pname, "color": "#33271f", "license": "CC0", "author": "Groove",
                               "bodies": {body_id: {"file": "%s/%s.glb" % (body_id, pid), "tex": ""}}}
             p(body_id, pid, "bytes", export([rig, part], os.path.join(OUT, body_id, pid + ".glb")))
             bpy.data.objects.remove(part, do_unlink=True)

@@ -71,6 +71,8 @@ var _thread_index := 0             ## the chunk the worker is on (while _thread 
 var _thread_generation := 0        ## and the generation it was started in
 var _generation := 0               ## goes up at every rebuild(): a chunk begun before one is dropped when it lands
 const NOT_SCANNED := Vector3i(0x7fffffff, 0, 0)
+var _parked := false          ## see park()
+var _wait := true             ## the ground under the rider is built at once if it is missing (not in lay_first)
 var _scanned := NOT_SCANNED        ## (the rider's chunk, behind_chunks, ahead_chunks) the wanted chunks were last listed for
 var _props_loaded := false
 var density_scale := 1.0                 # tree density multiplier (new chunks only)
@@ -798,6 +800,16 @@ func _wanted(i: int) -> bool:
 	return i >= _center - behind_chunks and i <= _center + ahead_chunks
 
 
+## In a gentle build (RideScene.gentle): the ground under the rider is asked of the worker
+## too, a piece at a time, instead of waited for. Call until it says the ground is there.
+func lay_first(z: float) -> bool:
+	_wait = false
+	update_around(z)
+	_wait = true
+	var center := int(floor(z / CHUNK_LEN))
+	return _chunks.has(center) and _chunks.has(center + 1)
+
+
 func update_around(z: float) -> void:
 	var center := int(floor(z / CHUNK_LEN))
 	_center = center
@@ -813,7 +825,7 @@ func update_around(z: float) -> void:
 	# Ground under and just ahead of the rider must exist this frame, even if
 	# the worker is behind (fast-forward, first frame): build those in place.
 	for i in [center, center + 1]:
-		if not _chunks.has(i):
+		if _wait and not _chunks.has(i):
 			_pending.erase(i)
 			if _thread != null and _thread_index == i and _thread_generation == _generation:
 				# The worker is part-way through this very chunk: wait for it rather
@@ -878,7 +890,34 @@ func _process(_delta: float) -> void:
 		_pump()
 
 
+## Out of its world before that is freed, if its workers are still at something: they are
+## not waited for (that could stop the game for most of a second), and it goes when they are done.
+func park() -> void:
+	var tree := get_tree()
+	if tree == null or not _busy():
+		return
+	_parked = true
+	hide()
+	process_mode = Node.PROCESS_MODE_DISABLED
+	get_parent().remove_child(self)
+	tree.root.add_child(self)          # (in the tree: should the game be quit now, they are waited for)
+	_parked = false
+	while _busy():
+		await tree.process_frame
+	queue_free()
+
+
+func _busy() -> bool:
+	return _thread != null and _thread.is_alive()
+
+
 func _exit_tree() -> void:
+	if not _parked:
+		_join()
+
+
+## Wait for the workers.
+func _join() -> void:
 	if _thread != null:
 		_thread.wait_to_finish()
 		_thread = null

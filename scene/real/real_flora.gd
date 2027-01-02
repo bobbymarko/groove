@@ -215,6 +215,47 @@ static var _scenes: Dictionary = {}     # biome id -> RealFlora, as for_scene ma
 static var _args_read := false
 
 
+var _gentle := false                    ## a frame for the screen between one kind of plant and the next (prepare)
+static var _preparing := false
+
+
+## Make a biome's plants a few at a time, so that for_biome (or for_scene) has them
+## at once: awaited by screens that must not freeze while a world loads. (Not off the
+## main thread: waiting for plants made there stopped the whole game.)
+static func prepare(id: String, small_scene := false) -> void:
+	if not BIOMES.has(id):
+		id = "summer"
+	var tree := Engine.get_main_loop() as SceneTree
+	var kept := _scenes if small_scene else _cache
+	while _preparing:                      # one at a time
+		await tree.process_frame
+	if kept.has(id):
+		return
+	_preparing = true
+	PlantBake.ensure_leaf_atlas()
+	await tree.process_frame
+	SurfaceTex.rock_detail()
+	await tree.process_frame
+	var f := RealFlora.new()
+	f.biome_id = id
+	f._pictures = not small_scene
+	f._gentle = true
+	await f._build(id)
+	f._gentle = false
+	_preparing = false
+	if kept.has(id):                       # (asked for meanwhile, and made at once)
+		return
+	if small_scene:
+		f._scene_ranges()
+	f._ranged = _stamp()
+	kept[id] = f
+
+
+func _breathe() -> void:
+	if _gentle:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+
+
 static func for_biome(id: String) -> RealFlora:
 	if not BIOMES.has(id):
 		id = "summer"
@@ -343,6 +384,7 @@ func _build(id: String) -> void:
 	if float(biome.trees) > 0.0:
 		if float(biome.spruce) > 0.0:
 			for i in 4:
+				await _breathe()
 				var sd := 100 + i
 				_add(PlantGen.spruce(sd, _role(pine_mat, "near"), _role(needle_mat, "near"), biome.needle, 0, snow > 0.0), "spruce",
 						PlantGen.spruce(sd, null, _role(needle_mat, "mid"), biome.needle, 1, snow > 0.0),
@@ -354,6 +396,7 @@ func _build(id: String) -> void:
 			var limb := Color(0.7, 0.68, 0.64) if birch else bark_col
 			var bloom_mat: ShaderMaterial        # the leaf material with petals: one for every tree in flower
 			for i in 4:
+				await _breathe()
 				var sd := 200 + i
 				var lc: Color = cols[i % cols.size()]
 				var bloom := lc.r > 0.6 and lc.b > 0.5        # a pale pink or white "leaf" is a tree in flower
@@ -369,6 +412,7 @@ func _build(id: String) -> void:
 		if float(biome.get("palm", 0.0)) > 0.0:
 			var pc: Color = biome.palm_col
 			for i in 5:
+				await _breathe()
 				var sd := 350 + i
 				_add(PlantGen.palm(sd, _role(bark_mat, "near"), _role(leaf_mat, "near"), pc, bark_col), "palm",
 						PlantGen.palm(sd, null, _role(leaf_mat, "mid"), pc, bark_col, 1),
@@ -376,6 +420,7 @@ func _build(id: String) -> void:
 		if float(biome.bare) > 0.0:
 			var dark := bark_col.darkened(0.2)
 			for i in 2:
+				await _breathe()
 				var sd := 300 + i
 				_add(PlantGen.broadleaf(sd, _role(bark_mat, "near"), _role(twig_mat, "near"), Color.WHITE, dark, false, true), "bare",
 						PlantGen.broadleaf(sd, null, _role(twig_mat, "mid"), Color.WHITE, dark, false, true, 1),
@@ -390,8 +435,11 @@ func _build(id: String) -> void:
 		for i in 2:
 			_add_small("scrub", "bush", PlantGen.bush(590 + i, _role(leaf_mat, "near_small"), hc),
 					PlantGen.bush(590 + i, _role(leaf_mat, "far_small"), hc, [PlantGen.LEAF_A, PlantGen.LEAF_B, PlantGen.LEAF_C], 0.85, 0, 1))
+	await _breathe()
 	_build_under(leaf_mat, needle_mat, twig_mat, birch_mat if birch else (pine_mat if float(biome.spruce) > 0.6 else bark_mat), snow)
+	await _breathe()
 	_build_rocks(rock_mat, 4)
+	await _breathe()
 	if id in ["summer", "spring", "autumn"]:
 		var wings := id != "autumn"
 		var air := ShaderMaterial.new()

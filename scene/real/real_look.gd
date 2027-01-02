@@ -1,6 +1,6 @@
 class_name RealLook
 extends Node
-## The realistic look (look_mode "real"): Cloudscape's sky and clouds, a
+## The realistic look: Cloudscape's sky and clouds, a
 ## physically lit environment (soft sun shadows, ambient light from the sky,
 ## ambient occlusion, bloom, volumetric light shafts, filmic tone mapping) and
 ## the daylight cycle mapped onto it. RideScene owns the nodes; this sets them up

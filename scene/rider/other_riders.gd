@@ -25,9 +25,9 @@ const SHADOW_REACH := 12.0       ## a rider behind the camera but this near may 
 const CEL := preload("res://scene/post/cel.gdshader")
 const LISTED := 5
 const KITS: Array[Color] = [Color("c8452f"), Color("2f6fb0"), Color("d9a02b"), Color("3f8f5a"), Color("8a4f9e"), Color("d8d9dc"), Color("d06a9a"), Color("2f9a9a")]
-const MEN_HAIR: Array[String] = ["hair_short_a", "hair_messy", "hair_crop"]
-const WOMEN_HAIR: Array[String] = ["hair_ponytail", "hair_bob", "hair_braid"]
-const HAIR: Array[String] = ["#3a2a1e", "#16130f", "#8a5a2a"]
+const MEN_HAIR: Array[String] = ["hair_short_a", "hair_messy", "hair_crop", "hair_fade", "hair_short_c"]
+const WOMEN_HAIR: Array[String] = ["hair_ponytail", "hair_bob", "hair_braid", "hair_wavy", "hair_long"]
+const HAIR: Array[String] = ["#33271f", "#16130f", "#6d5542"]
 const BOTTOMS: Array[String] = ["bottom_shorts", "bottom_cycling"]
 
 var list: GridContainer          ## name, gap; the ride screen places it
@@ -167,12 +167,21 @@ func place_tags() -> void:
 	_spread_tags()
 
 
+## The ride came into another biome: everyone's wheels throw up its ground.
+func set_ground(snow: bool, dark: bool, biome: String) -> void:
+	for id in _shown:
+		(_shown[id].dust as WheelDust).set_ground(snow, dark, biome)
+
+
 ## What a rider leaves behind, as we do: dust off the rear wheel and a tyre track.
 func _trail_behind(s: Dictionary, r: Rider, track: RiderTrack, away: float) -> void:
 	var rolling := away < TRACKS and track.riding
 	var snow: float = _scene.snow_at(r.global_position) if rolling and _scene.real else 0.0
-	(s.dust as WheelDust).update(track.speed if rolling and away < DUSTY else 0.0, _scene._rain, snow)
-	if rolling and track.speed > 0.05:
+	# (A mod with a trail of its own hides ours: everyone's, not just our own rider's.)
+	(s.dust as WheelDust).visible = _scene.dust.visible
+	(s.marks as TreadMarks).visible = _scene.marks.visible
+	(s.dust as WheelDust).update(track.speed if rolling and away < DUSTY and _scene.dust.visible else 0.0, _scene._rain, snow)
+	if rolling and _scene.marks.visible and track.speed > 0.05:
 		var marks: TreadMarks = s.marks
 		marks.snow = snow
 		marks.add(r.to_global(Vector3(0.0, 0.0, -0.55)), r.global_transform.basis.x, _scene.terrain.surface)
@@ -207,7 +216,6 @@ func _awaited() -> PackedStringArray:
 
 func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	var r := Rider.new()
-	r.fat_bike = _scene.snowy()      # a city bike's own choice in snow; ours may be fat by choice
 	r.look = _look_for(id, look)
 	_scene.rider.get_parent().add_child(r)
 	light_bike(r)
@@ -219,12 +227,12 @@ func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	var dust := WheelDust.new()
 	dust.position = Vector3(0.0, 0.04, -0.62)
 	dust.set_real(_scene.real != null, PUFFS)
-	dust.set_ground(_scene.snowy(), bool(ScenePreset.get_preset(Palette.preset_id).get("dust_dark", false)), _scene.biome_here())
+	dust.set_ground(_scene.snowy(), _scene.dusty_dark(), _scene.biome_here())
 	r.add_child(dust)
 	var marks := TreadMarks.new(_scene.real != null)       # (its own place in the world; it goes when its rider does)
 	marks.keep = TRACK_KEEP_REAL if _scene.real else TRACK_KEEP
 	marks.lift = _scene.track_lift()
-	marks.set_tyre(RideScene.tyre_width(r))
+	marks.set_tyre(r.tyre_width)
 	r.add_child(marks)
 	return {"rider": r, "tag": tag, "look": look, "away": 0.0, "owed": 0.0, "near": false, "gap": 0.0, "dust": dust, "marks": marks}
 
@@ -233,6 +241,9 @@ func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 ## realistic one (a black tyre went pale): plain lit materials in the same colours.
 ## (Also for anything else painted that way: a weapon in the Apocalypse.)
 static func light_bike(r: Node) -> void:
+	for chain: MultiMeshInstance3D in r.find_children("*", "MultiMeshInstance3D", true, false):
+		if _is_cel(chain.material_override):
+			chain.material_override = _lit(chain.material_override)
 	for mi: MeshInstance3D in r.find_children("*", "MeshInstance3D", true, false):
 		if _is_cel(mi.material_override):
 			mi.material_override = _lit(mi.material_override)
@@ -255,8 +266,6 @@ static func _lit(cel: ShaderMaterial) -> StandardMaterial3D:
 		m.albedo_color = Color(c.x, c.y, c.z)
 	elif c is Color:
 		m.albedo_color = c
-	if cel.has_meta("linear"):            # the BMX's colours are already made linear, and this material does that itself
-		m.albedo_color = m.albedo_color.linear_to_srgb()
 	m.vertex_color_use_as_albedo = cel.get_shader_parameter("use_vertex_color") != false
 	if cel.get_shader_parameter("use_texture") == true:
 		m.albedo_texture = cel.get_shader_parameter("albedo_tex")
@@ -279,22 +288,14 @@ static func stand_in(id: int) -> Dictionary:
 	var n := id / 2
 	var look := CharacterLook.default_look("female" if woman else "male")
 	look.skin = ["tan", "dark"][n % 2] if woman else ["fair", "brown"][n % 2]
-	look.parts.hair = {"id": (WOMEN_HAIR if woman else MEN_HAIR)[n % 3], "color": HAIR[(n + id) % HAIR.size()]}
+	look.parts.hair = {"id": (WOMEN_HAIR[n % WOMEN_HAIR.size()] if woman else MEN_HAIR[n % MEN_HAIR.size()]), "color": HAIR[(n + id) % HAIR.size()]}
 	look.parts.top.color = "#" + KITS[id % KITS.size()].to_html(false)
 	look.parts.bottom = {"id": BOTTOMS[n % BOTTOMS.size()], "color": "#22252c"}
 	return CharacterLook.sanitize(look)
 
 
 func _place(r: Rider, track: RiderTrack, along: float, lane: float) -> void:
-	var trail := _scene.trail
-	var heading := trail.heading_at(along)
-	var flat := Vector3(heading.x, 0.0, heading.z).normalized()
-	var pos := trail.position_at(along) + Vector3(flat.z, 0.0, -flat.x) * lane
-	pos.y = _scene.terrain.surface(pos.x, pos.z)
-	r.global_position = pos
-	r.rotation.y = atan2(flat.x, flat.z)
-	r.rotation.x = -asin(clampf(heading.y, -0.5, 0.5))
-	r.lean = clampf(atan(trail.curvature_at(along) * track.speed * track.speed / 9.81) * 0.8, -0.35, 0.35)
+	r.ride_along(_scene.trail, _scene.terrain, along, lane, track.speed)
 
 
 func _place_tag(s: Dictionary, r: Rider, gap: float) -> void:

@@ -126,7 +126,7 @@ func _swap() -> void:
 		# opened meanwhile (hold) still has something to show behind it.
 		if _clock >= 0.0:
 			_keep_still()
-		scene.queue_free()
+		scene.let_go()
 		scene = null
 	# As in ScenePicker: the old world's shared settings are free a frame after it goes.
 	await get_tree().process_frame
@@ -178,7 +178,7 @@ func _build_world() -> void:
 	_card = CARDS[force_card] if force_card >= 0 else (card_for(place) if place != "" else CARDS[randi() % CARDS.size()])
 	scene = RideScene.new()
 	scene.ambient = true
-	scene.look_override = "real"
+	scene.gentle = true                    # the menus over it stay alive meanwhile
 	scene.preset_override = str(_card.preset)
 	if _card.has("route"):
 		scene.route = RouteLibrary.load_route(str(_card.route))
@@ -187,16 +187,15 @@ func _build_world() -> void:
 	scene.distance = force_at if force_at >= 0.0 else float(_card.at)   # (the animals are placed the same way every time: Wildlife.reseed)
 	if _card.animal != "":
 		scene.debug_animals.append(str(_card.animal))
+		scene.debug_animal_lat = NEAR          # at the verge, where the grass is short: in plain view
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(scene)
 	move_child(scene, 1)                   # over the dark ground, under the wash and the cover
-	if scene.wildlife:
-		scene.wildlife.force_lat = NEAR          # at the verge, where the grass is short: in plain view
 
 
 func _process(delta: float) -> void:
-	if scene == null or not scene.is_node_ready():
+	if scene == null or not scene.built:
 		return
 	if _clock < 0.0:
 		_waited += delta
@@ -253,7 +252,7 @@ func hold(by: Node = null) -> void:
 	if scene:
 		if _clock >= 0.0:          # (before that it has not drawn a frame worth keeping)
 			_keep_still()
-		scene.queue_free()
+		scene.let_go()
 		scene = null
 	_cover.modulate.a = 0.0 if _still else 1.0
 	_ink.modulate.a = 1.0

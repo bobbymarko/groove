@@ -14,7 +14,6 @@ var rider_name := ""          # what others see in group rides
 var auto_pause := true         # the workout pauses on zero watts and resumes when pedalling (R33)
 const BIKE_KG := 14.0          # fat bike, added to the rider for the speed model
 var real_quality := ""        # "low" | "medium" | "high": how much the realistic look draws (RealQuality); chosen from the GPU on first run
-var look_mode := "real"     # "real" (realistic, first person; the default) | "16bit" (pixel look) | "off" (smooth). Pixel and Smooth are on their way out (Bob, 2026-12-05). The 8-bit palette mode was removed 2026-09-03.
 var show_fps := true
 const RIDE_VIEWS := ["first", "second", "third", "side", "drone"]
 var ride_view := "first"       # the realistic look's camera: "first" (the rider's eyes; the default) | "second" (from in front, looking back at the rider) | "third" (from behind) | "side" | "drone" (from above). V on a ride.
@@ -65,18 +64,12 @@ const TUNING_SPEC := [
 	["ambient_energy", "Ambient light", 0.0, 1.2, 0.01, 0.09],
 	["shade_band", "Shaded-side brightness", 0.3, 1.0, 0.01, 0.74],
 	["fog_density", "Fog", 0.0, 0.012, 0.0001, 0.002],
-	["dither", "Dither", 0.0, 0.15, 0.005, 0.03],
-	["outline", "Outline", 0.0, 0.6, 0.01, 0.0],
 	["camera_distance", "Camera distance (m)", 3.0, 14.0, 0.1, 12.6],
 	["camera_height", "Camera height (m)", 1.0, 5.0, 0.1, 1.4],
 	["tree_density", "Tree density", 0.2, 3.0, 0.05, 3.0],
-	["internal_height", "Render height (px)", 144.0, 400.0, 8.0, 264.0],
 	["speckle", "Snow speckle", 0.0, 0.4, 0.01, 0.1],
 	["highlight", "Sun highlight", 0.0, 0.5, 0.01, 0.1],
-	["sharpen", "Sharpen", 0.0, 1.5, 0.05, 0.4],
 	["tree_snow", "Snow on trees", 0.0, 1.0, 0.02, 0.48],
-	["motion_blur", "Speed blur at edges", 0.0, 1.0, 0.02, 0.0],
-	["color_levels", "Colour steps (banding)", 6.0, 64.0, 1.0, 64.0],
 	["shade_bands", "Shading bands (light steps)", 2.0, 12.0, 1.0, 12.0],
 ]
 var scene_tuning: Dictionary = {}
@@ -112,13 +105,6 @@ func _ready() -> void:
 		guide_seen = bool(_cfg.get_value("app", "guide_seen", guide_seen))
 		character = CharacterLook.sanitize(JSON.parse_string(str(_cfg.get_value("rider", "character", "{}"))))
 		route_difficulty = float(_cfg.get_value("rider", "route_difficulty", route_difficulty))
-		look_mode = str(_cfg.get_value("scene", "look_mode", look_mode))
-		if look_mode == "8bit":
-			look_mode = "16bit"
-		# Realistic became the default (2026-12-05): everyone moves to it once;
-		# Pixel or Smooth can still be picked again in Settings.
-		if not bool(_cfg.get_value("scene", "real_default", false)):
-			look_mode = "real"
 		real_quality = str(_cfg.get_value("scene", "real_quality", ""))
 		show_fps = bool(_cfg.get_value("scene", "show_fps", show_fps))
 		ride_view = str(_cfg.get_value("scene", "ride_view", ride_view))
@@ -361,8 +347,6 @@ func save_settings() -> void:
 	_cfg.set_value("group", "stay", group_stay)
 	_cfg.set_value("rider", "character", JSON.stringify(character))
 	_cfg.set_value("rider", "route_difficulty", route_difficulty)
-	_cfg.set_value("scene", "look_mode", look_mode)
-	_cfg.set_value("scene", "real_default", true)
 	_cfg.set_value("scene", "real_quality", real_quality)
 	_cfg.set_value("scene", "show_fps", show_fps)
 	_cfg.set_value("scene", "ride_view", ride_view)

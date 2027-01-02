@@ -347,6 +347,38 @@ func test_options() -> void:
 		assert_true(ScenePreset.PRESETS.has(id), id)
 
 
+## The server keeps the time of day, whatever each rider's own setting or clock.
+func test_one_time_of_day() -> void:
+	assert_eq(GroupProtocol.TIMES, Daylight.MODES, "the same choices as riding alone")
+	assert_true(GroupHost.options(["time=teatime"], _dir()).has("problem"))
+	assert_eq(GroupHost.options(["time=sunset"], _dir()).time, "sunset")
+	assert_near(GroupProtocol.live_hour(3600.0), 4.0, 0.001)
+	for t: String in ["sunset", "live"]:
+		var s := GroupServer.new()
+		s.time = t
+		assert_true(s.listen(0, "127.0.0.1") == OK)
+		var a: Node = Client.new()
+		var b: Node = Client.new()
+		a.join("ws://127.0.0.1:%d" % s.port(), "Bob")
+		b.join("ws://127.0.0.1:%d" % s.port(), "Sam")
+		assert_true(_until([s, a, b], func() -> bool: return a.joined() and b.joined()))
+		assert_near(a.hour(), b.hour(), 0.01, t)
+		if t == "sunset":
+			assert_near(a.hour(), 17.6, 0.001)
+		s.stop()
+		for n in [s, a, b]:
+			n.free()
+	var c: Node = Client.new()
+	var ours := GroupProtocol.live_hour(Time.get_unix_time_from_system())
+	c._take_time({"time": "live", "hour": fposmod(ours + 23.0, 24.0)})
+	assert_near(angle_difference(c.hour() * TAU / 24.0, (ours - 1.0) * TAU / 24.0), 0.0, 0.01, "a wrong clock here follows the server's")
+	c._take_time({})
+	assert_near(angle_difference(c.hour() * TAU / 24.0, ours * TAU / 24.0), 0.0, 0.01, "an older server: live")
+	c._take_time({"time": 7, "hour": "x"})
+	assert_eq(c.time, "live", "nonsense is live")
+	c.free()
+
+
 func test_peek_without_joining() -> void:
 	var s := GroupServer.new()
 	s.scene = "coast"

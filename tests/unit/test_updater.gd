@@ -32,6 +32,19 @@ func test_an_offered_update_is_asked_about_again() -> void:
 	u.free()
 
 
+## An answer that comes in once Install was pressed must not swap the release
+## (and its checksum) under the download.
+func test_a_late_answer_leaves_the_download_alone() -> void:
+	var u: Node = Updater.new()
+	u.current_version = "0.0.21"
+	u.latest = {"version": "0.0.22", "sha256": "aa"}
+	u._installing = true
+	u._on_check_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+		JSON.stringify({"tag_name": "v0.0.23", "assets": []}).to_utf8_buffer())
+	assert_eq(u.latest, {"version": "0.0.22", "sha256": "aa"})
+	u.free()
+
+
 func test_beta_channel_takes_the_newest_of_all() -> void:
 	var rel := func(tag: String, mac := true, draft := false) -> Dictionary:
 		return {"tag_name": tag, "draft": draft, "prerelease": tag.contains("-"),

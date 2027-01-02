@@ -4,7 +4,7 @@ extends RefCounted
 ## Text messages (JSON) are rare: hello, welcome, join, leave, stop, refuse, look
 ## (what a rider looks like, a CharacterLook), and peek: who is there, asked
 ## without joining (ServerPeek). A server that passes looks along says so in its
-## welcome ("looks"); older ones and older riders carry on without them.
+## welcome ("looks"), and what hour it is there ("time", "hour"); older ones and older riders carry on without them.
 ## Binary ones carry where riders are, UPDATE_HZ times a second.
 ## Only a name, look, position, speed and cadence are ever sent: no heart rate, power,
 ## weight or places.
@@ -26,6 +26,15 @@ const ASIDE_GRID := 256.0        ## steps in a metre
 const ASIDE_FINE := 4194304.0    ## finer steps in each: 14 bits of mark, 8 of place
 const ASIDE_MARK := 0x2B5D
 const MAX_ASIDE := 1.2           ## metres to either side
+
+
+## The times of day a server can keep, as hours (Daylight.MODES, which a server does not have).
+const TIMES := {"live": -1.0, "morning": 7.5, "noon": 12.0, "sunset": 17.6, "night": 0.5}
+
+
+## The hour of a group's world day: four times as fast as the real one, and the same in every time zone.
+static func live_hour(unix: float) -> float:
+	return fposmod(unix * 4.0 / 3600.0, 24.0)
 
 
 ## time_ms is the sender's own clock; it lets the receiver undo network jitter.

@@ -66,7 +66,6 @@ func _run() -> void:
 	# round the bend the faster it goes.
 	rs.power = 210.0 if capture.is_empty() else 0.0
 	rs.cadence = 88.0 if capture.is_empty() else 0.0
-	rs.look_override = "real"
 	rs.quality_override = _arg("quality", "")
 	rs.preset_override = _arg("preset", "summer")
 	rs.distance = float(_arg("at", "2000"))

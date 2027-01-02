@@ -24,13 +24,15 @@ const HERO_PITCH := -0.1         ## the whole of you is seen from a little below
 const LOWEST := 0.16             ## m: the camera stays this far off the ground
 const THUMBS := "res://assets/character/mh/thumbs/"
 const THUMB := 92.0              ## px: one picture in a grid
-const HAIR_COLORS := ["#16130f", "#3a2a1e", "#5e3c22", "#8a5a2a", "#b07a3e", "#d8b06a", "#a2482a", "#8e8e8e", "#e8e4dc", "#2f6fd0", "#d23c8a"]
+const HAIR_COLORS := ["#16130f", "#33271f", "#4d3a2d", "#6d5542", "#8f775b", "#c9a67d", "#6e4334", "#8e8e8e", "#e8e4dc", "#2f6fd0", "#d23c8a"]
+const BAG_COLORS := ["#404536", "#1e1f21", "#5b5f63", "#8a7556", "#6e4a30", "#2b3c55", "#a8442f", "#d08a2c"]
 const BIKE_COLORS := ["#ef6a01", "#dc352d", "#feb801", "#3e8f4b", "#01b5cc", "#2f6fd0", "#7a3ab0", "#e04a8a", "#f4f5f5", "#1b1b1d"]
 const CLOTH_COLORS := ["#f2f2f2", "#1a1a1e", "#6a6e76", "#d23c3c", "#f07a2a", "#f0c83a", "#3a9a4a", "#1aa6a0", "#2f6fd0", "#1e2a5a", "#7a3ab0", "#e04a8a"]
 ## The sidebar's categories, in order: title, the slots it holds, where the camera goes.
 const CATEGORIES := [
 	{"id": "body", "title": "Body", "focus": "full"},
 	{"id": "hair", "title": "Hair", "slots": ["hair"], "focus": "face"},
+	{"id": "helmet", "title": "Helmet", "slots": ["helmet"], "focus": "face"},
 	{"id": "face", "title": "Face", "slots": ["beard", "glasses"], "focus": "face"},
 	{"id": "top", "title": "Top", "slots": ["top"], "focus": "chest"},
 	{"id": "bottom", "title": "Bottoms", "slots": ["bottom"], "focus": "legs"},
@@ -53,22 +55,22 @@ const FOCUS := {
 ## Starting looks. Each keeps the bike you have.
 const PRESETS := [
 	{"name": "Commuter", "body": "male", "skin": "fair", "eyes": "blue", "parts": {
-		"hair": ["hair_short_c", "#3a2a1e"], "top": ["top_polo", "#1e2a5a"], "bottom": ["bottom_jeans", "#3a5a8a"],
+		"hair": ["hair_short_c", "#33271f"], "top": ["top_polo", "#1e2a5a"], "bottom": ["bottom_jeans", "#3a5a8a"],
 		"shoes": ["shoes_sneakers", "#6a6e76"], "glasses": ["glasses_round", "#1a1a1e"]}},
 	{"name": "Racer", "body": "female", "skin": "tan", "eyes": "brown", "parts": {
-		"hair": ["hair_ponytail", "#16130f"], "top": ["top_tucked", "#d23c3c"], "bottom": ["bottom_tights", "#1a1a1e"],
-		"shoes": ["shoes_runners", "#f2f2f2"], "gloves": ["gloves_short", "#1a1a1e"], "glasses": ["glasses_shades", "#1a1a1e"]}},
+		"hair": ["hair_ponytail", "#16130f"], "top": ["top_xc", "#c8412b"], "bottom": ["bottom_bib", "#1a1a1e"],
+		"shoes": ["shoes_xc", "#e8e8e4"], "gloves": ["gloves_short", "#1a1a1e"], "glasses": ["glasses_shield", "#1a1a1e"], "helmet": ["helmet_trail", "#e8e8e4"]}},
 	{"name": "Weekend", "body": "male", "skin": "brown", "eyes": "brown", "parts": {
 		"hair": ["hair_afro", "#16130f"], "beard": ["beard_short", "#16130f"], "top": ["top_tshirt", "#f0c83a"],
 		"bottom": ["bottom_shorts", "#1e2a5a"], "shoes": ["shoes_trainers", "#f2f2f2"]}},
 	{"name": "Explorer", "body": "female", "skin": "dark", "eyes": "brown", "parts": {
-		"hair": ["hair_braid", "#16130f"], "top": ["top_sweater", "#3a9a4a"], "bottom": ["bottom_cargo", "#6a6e76"],
-		"shoes": ["shoes_boots", "#3a2a1e"]}},
+		"hair": ["hair_braid", "#16130f"], "top": ["top_trail", "#4f7d6e"], "bottom": ["bottom_trail", "#5b5346"],
+		"shoes": ["shoes_xc", "#3a3a40"], "helmet": ["helmet_trail", "#4f7d6e"]}},
 	{"name": "Grandad", "body": "male", "skin": "older", "eyes": "grey", "parts": {
 		"hair": ["hair_short_a", "#e8e4dc"], "beard": ["beard_full", "#e8e4dc"], "top": ["top_sweater", "#1e2a5a"],
 		"bottom": ["bottom_cargo", "#6a6e76"], "shoes": ["shoes_smart", "#5e3c22"], "glasses": ["glasses_frames", "#1a1a1e"]}},
 	{"name": "Summer", "body": "female", "skin": "light", "eyes": "green", "parts": {
-		"hair": ["hair_long", "#d8b06a"], "top": ["top_tank", "#1aa6a0"], "bottom": ["bottom_shorts", "#f2f2f2"],
+		"hair": ["hair_long", "#c9a67d"], "top": ["top_tank", "#1aa6a0"], "bottom": ["bottom_shorts", "#f2f2f2"],
 		"shoes": ["shoes_trainers", "#f2f2f2"]}},
 ]
 
@@ -205,12 +207,28 @@ func _build_stage() -> void:
 	_lens.dof_blur_amount = 0.028
 	_cam.attributes = _lens
 	world.add_child(_cam)
-	_show_view(_view)
 	var cover := ColorRect.new()              # it comes up out of the dark
 	cover.color = HudStyle.SCRIM
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(cover)
+	_arrive(cover)
+
+
+## You and then the camp, a piece at a time: the sidebar works meanwhile.
+func _arrive(cover: ColorRect) -> void:
+	await _breathe()
+	await _breathe()
+	if _view == "stand" and CharacterLook.person_to_build(look).is_empty():
+		MhCharacter.warm(look)
+		while MhCharacter.is_warming(look):
+			await _breathe()
+	_show_view(_view)
+	_snap_cam = true
+	await _breathe()
+	while not _camp.built:
+		await _breathe()
+	await _breathe()
 	var up := cover.create_tween()
 	up.tween_property(cover, "modulate:a", 0.0, 0.5).set_delay(0.1)
 	up.tween_callback(cover.queue_free)
@@ -645,11 +663,14 @@ func _category_body(c: Dictionary, box: VBoxContainer) -> void:
 				_swatch(skins, Color.from_string(str(s.get("swatch", "#c89070")), Color.TAN), look.skin == s.id, str(s.name),
 					func() -> void: _edit(func() -> void: look.skin = s.id))
 		"face":
+			HudStyle.section_label(box, "Eye color", 13)
 			var eyes := _swatch_row(box)
 			for e: Dictionary in CharacterLook.eyes():
 				_swatch(eyes, Color.from_string(str(e.get("swatch", "#5a3a22")), Color.BROWN), look.eyes == e.id, str(e.name),
 					func() -> void: _edit(func() -> void: look.eyes = e.id))
 			for slot: String in c.slots:
+				if not CharacterLook.parts_of(slot, look.body).is_empty():
+					HudStyle.section_label(box, slot.capitalize(), 13)
 				_slot_choices(slot, box)
 		"bike":
 			var row := HFlowContainer.new()
@@ -666,6 +687,14 @@ func _category_body(c: Dictionary, box: VBoxContainer) -> void:
 					for hex: String in BIKE_COLORS:
 						_swatch(paints, Color(hex), look.bike_color == hex, "",
 							func() -> void: _edit(func() -> void: look.bike_color = hex))
+				if b.id == look.bike and b.get("bags", false):
+					HudStyle.section_label(box, "Bags", 13)
+					var bags := _swatch_row(box)
+					HudStyle.button(bags, "None", 13, func() -> void: _edit(func() -> void: look.bags = ""),
+						"primary" if look.bags == "" else "ghost")
+					for hex: String in BAG_COLORS:
+						_swatch(bags, Color(hex), look.bags == hex, "",
+							func() -> void: _edit(func() -> void: look.bags = hex))
 		_:
 			for slot: String in c.slots:
 				_slot_choices(slot, box)
@@ -761,6 +790,7 @@ func _swatch_row(parent: Control) -> HFlowContainer:
 func _swatch(parent: Control, color: Color, picked: bool, tip: String, on_pressed: Callable) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(30, 30)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER     # round beside a taller button too
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = tip
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -769,7 +799,7 @@ func _swatch(parent: Control, color: Color, picked: bool, tip: String, on_presse
 		sb.bg_color = color
 		sb.set_corner_radius_all(15)
 		sb.set_border_width_all(3 if picked else (2 if st == "hover" else 1))
-		sb.border_color = HudStyle.CYAN if picked or st == "hover" else Color(1, 1, 1, 0.35)
+		sb.border_color = HudStyle.CYAN if picked or st == "hover" else color.lerp(Color.WHITE, 0.3)     # (solid: a see-through rim leaves a dotted seam)
 		b.add_theme_stylebox_override(st, sb)
 	b.pressed.connect(on_pressed)
 	parent.add_child(b)
@@ -835,8 +865,7 @@ func reset() -> void:
 
 
 func _is_preset(i: int) -> bool:
-	var want := preset_look(i, look.bike)
-	return want == look
+	return _preset_here(i) == look
 
 
 ## Preset `i` as a whole look, on `bike`.
@@ -853,9 +882,17 @@ static func preset_look(i: int, bike: String) -> Dictionary:
 	return CharacterLook.sanitize(l)
 
 
+## The same on your own bike, in its colours.
+func _preset_here(i: int) -> Dictionary:
+	var l := preset_look(i, look.bike)
+	l.bike_color = look.bike_color
+	l.bags = look.bags
+	return l
+
+
 func apply_preset(i: int) -> void:
 	var before := look.duplicate(true)
-	look = preset_look(i, look.bike)
+	look = _preset_here(i)
 	_commit(before)
 
 
@@ -883,7 +920,7 @@ static func random_look(from: Dictionary, only := "", rng: RandomNumberGenerator
 		var eyes := CharacterLook.eyes()
 		l.eyes = eyes[rng.randi() % eyes.size()].id
 	# How often an optional slot is worn at all, when it is rolled.
-	var wear := {"beard": 0.35 if l.body == "male" else 0.0, "glasses": 0.3, "gloves": 0.3}
+	var wear := {"beard": 0.35 if l.body == "male" else 0.0, "glasses": 0.3, "gloves": 0.3, "helmet": 0.5}
 	for c: Dictionary in CATEGORIES:
 		if not (all or only == c.id):
 			continue
@@ -924,3 +961,12 @@ func close() -> void:
 	# The skins tried on here and not kept: let go once the people wearing them are gone.
 	get_tree().create_timer(0.5).timeout.connect(MhCharacter.forget_unused)
 	queue_free()
+
+
+## The next frame with this still on screen (one that is being left waits here to be freed:
+## asked of a node out of the tree, the frame comes at once and a waiting loop never ends).
+func _breathe() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	while not is_inside_tree():
+		await tree.process_frame

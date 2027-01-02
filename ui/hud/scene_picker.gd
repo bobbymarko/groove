@@ -107,7 +107,7 @@ func _ready() -> void:
 ## The choices, and which is picked: the route ridden last if it was one, else the saved scene.
 func _gather() -> void:
 	_season = App.ride_season if SEASONS.has(App.ride_season) else "live"
-	if App.look_mode == "real" and workout != null:
+	if workout != null:
 		_picks.append({"course": true, "season": _season, "data": Course.make(workout, App.ftp, App.weight_kg + App.BIKE_KG, Course.season_of(_season))})
 	for id: String in ScenePreset.ORDER:
 		if offered(id):
@@ -128,7 +128,7 @@ func _gather() -> void:
 
 ## Coasts are offered only in the realistic look, the one that draws the sea.
 static func offered(id: String) -> bool:
-	return ScenePreset.ORDER.has(id) and (App.look_mode == "real" or not bool(ScenePreset.get_preset(id).get("real_only", false)))
+	return ScenePreset.ORDER.has(id)
 
 
 ## On the right, as Home's sheets are: the choices in a list that scrolls, the
@@ -320,7 +320,7 @@ func _show(i: int) -> void:
 		await t.finished
 		if token != _token:
 			return
-		_scene.queue_free()
+		_scene.let_go()
 		_scene = null
 	# The old world's nodes go at the end of this frame; its shared settings (the
 	# realistic look's sun and shade) are free a frame after that.
@@ -329,7 +329,7 @@ func _show(i: int) -> void:
 	if token != _token or not is_inside_tree():
 		return
 	var s := RideScene.new()
-	s.look_override = App.look_mode
+	s.gentle = true                   # the list beside it stays alive meanwhile
 	s.time_mode = App.time_of_day
 	if p.has("route") or p.has("course"):
 		s.route = p.data
@@ -343,7 +343,7 @@ func _show(i: int) -> void:
 	_stage.add_child(s)
 	_stage.move_child(s, 0)           # under the cover
 	_scene = s
-	_shown_at = 0.0
+	_shown_at = -1.0                  # it comes up once it is built
 
 
 ## Scroll the list so the picked row shows.
@@ -353,6 +353,8 @@ func _reveal_pick() -> void:
 
 
 func _process(delta: float) -> void:
+	if _shown_at < 0.0 and is_instance_valid(_scene) and _scene.built:
+		_shown_at = 0.0
 	if _map.visible and is_instance_valid(_scene) and _scene.route != null:
 		_map.set_at(clampf(_scene.distance - _scene.route_start, 0.0, _scene.route.length))
 	if _shown_at < 0.0:
@@ -436,7 +438,7 @@ func _leave() -> void:
 static func route_fit(w: Workout, r: Route) -> String:
 	var g := Geo.for_route(r)
 	var loop := RouteTrail.loops(r, g)      # (an out-and-back ends where it began too, and turns back)
-	var km := Course.distance_at(r, w, w.total_duration(), App.ftp, App.weight_kg + App.BIKE_KG, true, loop, not RideScene.on_true_map(r, App.look_mode))
+	var km := Course.distance_at(r, w, w.total_duration(), App.ftp, App.weight_kg + App.BIKE_KG, true, loop, not RideScene.on_true_map(r))
 	var text := "~%s %s at your pace" % [App.distance_text(km), App.distance_unit().to_lower()]
 	if km > r.length:
 		text += ", carrying on round" if loop else ", turning back at the end"

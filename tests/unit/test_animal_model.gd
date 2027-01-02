@@ -197,7 +197,7 @@ func test_movements_run_into_each_other() -> void:
 ## No holes in the skin: every edge has skin on both sides (the rabbit's cheeks
 ## and neck were cut open when its whiskers were trimmed).
 func test_no_animal_has_a_hole_in_it() -> void:
-	for sp in ["fox", "deer", "deer_graze", "rabbit", "raccoon"]:
+	for sp in ["fox", "deer", "rabbit", "raccoon"]:
 		var arr := (load(AnimalGen.MODELS + sp + ".res") as ArrayMesh).surface_get_arrays(0)
 		var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
@@ -304,4 +304,83 @@ func test_legs_keep_their_length_stopping_and_pouncing() -> void:
 						worst = maxf(worst, a._skel.get_bone_pose_position(b).distance_to(a._skel.get_bone_pose_position(b + 1)) / float(lens[j]))
 		assert_true(worst < 1.15, "%s: a leg %.2f times its length" % [sp, worst])
 		a.free()
+	ground.free()
+
+
+## Sniffing and foraging, a nose is at the ground, not held over it.
+func test_a_sniffing_nose_reaches_the_ground() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var ground := Flat.new(Trail.new())
+	for what in [["fox", "sniff"], ["raccoon", "forage"], ["rabbit", "graze"], ["deer", "graze"]]:
+		var a := WildAnimal.new()
+		root.add_child(a)
+		a.set_process(false)
+		a.setup(what[0], "", "summer", ground, Vector3.ZERO, 0.0, Vector3.RIGHT, 1.0, 3)
+		a.state = WildAnimal.State.IDLE
+		a._action = what[1]
+		a.speed = 0.0
+		a._want_speed = 0.0
+		for f in 300:
+			a._animate(1.0 / 60.0, Vector3(0, 0, -500), 500.0)
+			a._pose()
+		var nose := a._skel.get_bone_global_pose(AnimalGen.HEAD) * Vector3(0.0, 0.0, float(a._sh.head[0]))
+		assert_true(nose.y < 0.06 and nose.y > -0.02, "%s: %.3f m up" % [what[0], nose.y])
+		a.free()
+	ground.free()
+
+
+## A deer's neck coming down to graze opens like a fan (Bob, 2027-01-01: drawn out evenly
+## it "gets rubbery long"): its crest lengthens, about twice, its front never does, and
+## its forelegs stay as straight as it stands on them, its feet where they were.
+func test_a_grazing_deers_neck_is_not_drawn_out() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var ground := Flat.new(Trail.new())
+	var a := WildAnimal.new()
+	root.add_child(a)
+	a.set_process(false)
+	a.setup("deer", "", "summer", ground, Vector3.ZERO, 0.0, Vector3.RIGHT, 1.0, 3)
+	a.state = WildAnimal.State.IDLE
+	a.speed = 0.0
+	a._want_speed = 0.0
+	var crest := [0.0, 0.0]          # how long each is: standing, then at its longest on the way down
+	var front := [0.0, 0.0]
+	var knees := [INF, INF]          # the least a foreleg is from shoulder to ankle, of its length
+	var feet: Array[Vector3] = []
+	var slid := 0.0
+	for pose in 2:
+		a._action = ["look", "graze"][pose]
+		a._timer = 1000.0
+		for f in 240:
+			a._animate(1.0 / 60.0, Vector3(0, 0, -500), 500.0)
+			a._pose()
+			for i in 2:
+				var b := AnimalGen.LEG0 + i * 3
+				var reach := a._skel.get_bone_pose_position(b).distance_to(a._skel.get_bone_pose_position(b + 2))
+				if pose == 1 or f == 239:
+					knees[pose] = minf(knees[pose], reach / (float(a._sh.fore[0]) + float(a._sh.fore[1])))
+				if pose == 0 and f == 239:
+					feet.append(a._foot_m[i])
+				elif pose == 1:
+					slid = maxf(slid, a._foot_m[i].distance_to(feet[i]))
+			if f % 12 != 11 or (pose == 0 and f < 239):
+				continue
+			# Each line through the places its joints hold (the skin there goes with them).
+			for side in 2:
+				var long := 0.0
+				var last := Vector3.INF
+				for j in AnimalGen.SPINE:
+					var k := j + side * AnimalGen.SPINE
+					var p := a._skel.get_bone_pose(AnimalGen.SPINE0 + k) * (a._sh.rail_at[k] as Vector3)
+					long += p.distance_to(last) if last != Vector3.INF else 0.0
+					last = p
+				if side == 0:
+					front[pose] = maxf(front[pose], long)
+				else:
+					crest[pose] = maxf(crest[pose], long)
+	assert_true(crest[0] > 0.2 and front[0] > 0.2, "%.2f %.2f" % [crest[0], front[0]])
+	assert_true(crest[1] > crest[0] * 1.5 and crest[1] < crest[0] * 2.3, "its crest %.2f times as long" % (crest[1] / crest[0]))
+	assert_true(front[1] < front[0] * 1.03, "its front %.2f times as long" % (front[1] / front[0]))
+	assert_true(knees[1] > knees[0] - 0.01, "a foreleg bent to %.3f of its length (standing %.3f)" % [knees[1], knees[0]])
+	assert_true(slid < 0.002, "a forefoot slid %.3f m" % slid)
+	a.free()
 	ground.free()

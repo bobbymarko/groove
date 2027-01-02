@@ -50,7 +50,7 @@ version for a release goes through a pull request too; release tags are not affe
 
 Open the project in Godot and press Play, or run `tools/run-dev.sh`. Pick a workout,
 set FTP, press "Ride on simulator". Keys on the ride screen: Space pause/resume,
-S skip segment, Up/Down bias ±1%, E toggle ERG, Esc end, T tuning panel, F fast-forward (dev only),
+S skip segment, Up/Down bias ±1%, E toggle ERG, Esc end, T tuning panel, F fast-forward (with the simulator; never with a real trainer),
 Left/Right orbit the camera around the rider in 15° steps, 0 resets it.
 
 ## Rides, FIT files, and uploads
@@ -66,8 +66,8 @@ FIT files.
 
 ## Scene
 
-`scene/ride_scene.gd` renders the 3D world into a 240 px tall SubViewport and draws it
-through `scene/post/pixel_post.gdshader` (dither, palette quantization, outlines). All
+`scene/ride_scene.gd` renders the 3D world into a SubViewport and draws it
+through `scene/post/real_present.gdshader`. All
 mesh geometry is built in code by `scene/world/mesh_lib.gd` with flat normals and vertex
 colours from `scene/palette.gd`; Godot front faces are clockwise, which `MeshLib.tri`
 handles. Preview the scene standalone:

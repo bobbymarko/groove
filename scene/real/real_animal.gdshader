@@ -8,7 +8,6 @@ shader_type spatial;
 
 instance uniform vec3 tint = vec3(1.0);     // each animal a little different
 instance uniform float ground_y = 0.0;      // where its feet are (shade at the foot)
-instance uniform float shown = 1.0;         // under 1, only that share of its pixels; under 0, the share the other leaves (a model giving way to another)
 uniform sampler2D coat_tex : source_color, hint_default_white, filter_linear_mipmap_anisotropic;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
 uniform float normal_depth = 0.0;
@@ -25,10 +24,6 @@ void vertex() {
 }
 
 void fragment() {
-	if (shown < 1.0) {
-		float d = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
-		if (shown >= 0.0 ? d >= shown : d < 1.0 + shown) { discard; }
-	}
 	// Fur: fine streaks that run with the body, a little lighter at the tips.
 	// (a model's coat already has its fur: only a touch of the grain on it)
 	// (by its place on the animal, not in the world: there the grain slid over

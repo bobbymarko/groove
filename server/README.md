@@ -73,4 +73,4 @@ With Docker, put `docker exec groove-server` in front and leave out the `./`. Wi
 
 You can only ban someone who is riding. A ban follows their copy of Groove, not their name, but a determined person can get round it. To be sure who gets in, set a password.
 
-Settings can also come from the environment (`GROOVE_NAME`, `GROOVE_SCENE`, `GROOVE_PASSWORD`, `GROOVE_MAX`, `GROOVE_PORT`, `GROOVE_ADDRESS`) or the command line (`./groove-server scene=autumn`). Restart after a change.
+Settings can also come from the environment (`GROOVE_NAME`, `GROOVE_SCENE`, `GROOVE_TIME`, `GROOVE_PASSWORD`, `GROOVE_MAX`, `GROOVE_PORT`, `GROOVE_ADDRESS`) or the command line (`./groove-server scene=autumn`). Restart after a change.

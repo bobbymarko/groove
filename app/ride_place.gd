@@ -9,7 +9,7 @@ extends RefCounted
 static func kind() -> String:
 	if Group.joined():
 		return "scene"
-	if App.ride_route_path == "course" and App.look_mode == "real":
+	if App.ride_route_path == "course":
 		return "course"
 	if App.ride_route_path not in ["", "course"] and FileAccess.file_exists(App.ride_route_path):
 		return "route"

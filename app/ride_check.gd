@@ -134,7 +134,6 @@ static func _button(under: Node, text: String) -> Button:
 
 func _run() -> void:
 	App.dry_run = true             # nothing recorded, uploaded or saved (App.save_settings)
-	App.look_mode = "real"
 	App.ride_view = "first"
 	App.ride_route_path = "course"
 	get_tree().change_scene_to_file("res://ui/screens/home_screen.tscn")

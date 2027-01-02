@@ -8,6 +8,7 @@ services:
     environment:
       GROOVE_NAME: My Groove server
       GROOVE_SCENE: summer
+      GROOVE_TIME: live
       GROOVE_PASSWORD: ""
       GROOVE_MAX: "50"
     volumes:

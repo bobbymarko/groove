@@ -28,6 +28,11 @@ var _noise: NoiseTexture2D
 var _floor: ShaderMaterial
 
 
+signal finished
+var built := false
+
+
+## Built a piece a frame, its plants too: the screen it is on never freezes.
 func _ready() -> void:
 	name = "Campsite"
 	_noise = NoiseTexture2D.new()
@@ -38,18 +43,36 @@ func _ready() -> void:
 	fn.frequency = 0.022
 	fn.fractal_octaves = 4
 	_noise.noise = fn
+	await RealFlora.prepare("summer", true)
+	await _breathe()
+	await CamperVan.prepare()
 	var van := CamperVan.new()
 	van.position = VAN_AT
 	van.rotation.y = VAN_TURN
 	add_child(van)
+	_layer()
+	await _breathe()
 	_ground(van)
+	_layer()
+	await _breathe()
 	_woods()
+	_layer()
+	await _breathe()
 	for c: Array in CHAIRS:
 		_chair(c[0], c[1])
 	_table()
+	_layer()
+	await _breathe()
 	_fire()
 	_string_lights(van)
 	_woodpile()
+	_layer()
+	await _breathe()
+	built = true
+	finished.emit()
+
+
+func _layer() -> void:
 	for n in find_children("*", "VisualInstance3D", true, false):
 		if not n is Light3D:
 			(n as VisualInstance3D).layers = LAYER
@@ -99,6 +122,8 @@ func share(eye: Vector3, toward_sun: Vector3) -> void:
 
 ## Who stands there, for the dark under them: turned by `yaw`, on a bike or on their feet.
 func ground_rider(yaw: float, bike: bool) -> void:
+	if _floor == null:
+		return                     # (still being built)
 	_floor.set_shader_parameter("rider", Vector4(sin(yaw), cos(yaw), 0.62, 0.17) if bike else Vector4(cos(yaw), -sin(yaw), 0.16, 0.25))
 
 
@@ -505,3 +530,12 @@ func _string_lights(van: Node3D) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_lamp(van.transform * Vector3(0.0, 2.5, 1.7), Color(1.0, 0.68, 0.38), 0.7, 4.0)
+
+
+## The next frame with this still on screen (one that is being left waits here to be freed:
+## asked of a node out of the tree, the frame comes at once and a waiting loop never ends).
+func _breathe() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	while not is_inside_tree():
+		await tree.process_frame

@@ -18,7 +18,10 @@ const TAIL := 5
 const LEG0 := 6          ## legs: fore left, fore right, hind left, hind right; 3 bones each (upper, lower, foot)
 const NECK2 := 18        ## a fitted model's upper neck (its neck bends along its length)
 const TAIL2 := 19        ## and the far half of its tail, which trails and sways
-const BONES := 20
+const SPINE0 := 20       ## a long neck's own spine, from between the shoulders to the skull: it curves
+const SPINE := 5
+const CREST0 := 25       ## a fanning neck's skin has the spine's bones along its front, and as many along its crest
+const BONES := 30
 const HIP_IN := 0.12     ## hip joints this share of the body's radius below its middle
 const LEGS := 4
 
@@ -66,9 +69,7 @@ const MODELS := "res://assets/animals/"
 static func model(species: String) -> ArrayMesh:
 	if not _models.has(species):
 		var path := MODELS + species + ".res"
-		if species.ends_with("_graze") and not ResourceLoader.exists(MODELS + species.trim_suffix("_graze") + ".res"):
-			path = ""
-		var m: ArrayMesh = load(path) if path != "" and ResourceLoader.exists(path) else null
+		var m: ArrayMesh = load(path) if ResourceLoader.exists(path) else null
 		if m != null:
 			var mat := ShaderMaterial.new()
 			mat.shader = load("res://scene/real/real_animal.gdshader")
@@ -81,18 +82,15 @@ static func model(species: String) -> ArrayMesh:
 	return _models[species]
 
 
-## The same animal drawn grazing, fitted to the standing model's rig, if there is one.
-static func grazing(species: String) -> ArrayMesh:
-	return model(species + "_graze") if model(species) != null else null
-
-
 ## Each bone's bind pose (identity for the code-built bodies, whose parts are in
-## their bones' space); `of` names a fitted model's other mesh ("_graze").
-static func binds(species: String, of := "") -> Array[Transform3D]:
+## their bones' space).
+static func binds(species: String) -> Array[Transform3D]:
 	var out: Array[Transform3D] = []
-	var m := model(species + of)
+	var m := model(species)
 	if m != null:
 		out.assign(m.get_meta("binds"))
+		while out.size() < BONES:              # (fitted before there were so many)
+			out.append(Transform3D.IDENTITY)
 	else:
 		out.resize(BONES)
 		out.fill(Transform3D.IDENTITY)
@@ -129,12 +127,8 @@ static func shape_from(species: String, rig: Dictionary) -> Dictionary:
 	out["leg_len"] = maxf(_sum(out.fore), _sum(out.hind))
 	# A model drawn standing tall carries its neck higher than the code-built
 	# bodies: find the neck's pitch that brings its nose down to the grass.
-	var g := model(species + "_graze")
-	if g != null:
-		# Drawn grazing: its neck and head as that model has them.
-		out["graze_up"] = float(g.get_meta("graze_neck")) - float(WildAnimal.POSES.graze[0])
-		out["graze_head"] = float(g.get_meta("graze_head"))
-		out["graze_neck"] = float(g.get_meta("graze_neck"))
+	if out.has("spine"):
+		out["graze_up"] = float(out.graze_low) - float(WildAnimal.POSES.graze[0])     # (measured: tools/import_animal.gd)
 		return out
 	var base_y := float(out.hip) + float(out.r) * HIP_IN + (out.neck_at as Vector3).y
 	var graze: Array = WildAnimal.POSES.graze

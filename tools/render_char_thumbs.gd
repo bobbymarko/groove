@@ -4,7 +4,8 @@ extends SceneTree
 ## bodies and the presets' faces, into assets/character/mh/thumbs/.
 ##   godot --path . -s tools/render_char_thumbs.gd
 ## Needs a window (not --headless): the pictures are rendered. Run it again
-## after tools/build_mh_parts.py adds or changes a part, then let Godot import.
+## after tools/build_mh_parts.py or tools/build_kit.py adds or changes a part, then let
+## Godot import. Name parts (or "presets") after -- to do only those.
 
 const OUT := "res://assets/character/mh/thumbs/"
 const SIZE := 128
@@ -12,7 +13,7 @@ const SIZE := 128
 ## how far round (radians; 0 is face on).
 const SHOT := {
 	"hair": ["hair", 0.55], "beard": ["face", 0.35], "glasses": ["face", 0.3], "top": ["chest", 0.35],
-	"bottom": ["legs", 0.35], "shoes": ["feet", 0.7], "gloves": ["hand", 0.75],
+	"bottom": ["legs", 0.35], "shoes": ["feet", 0.7], "gloves": ["hand", 0.75], "helmet": ["hair", 0.7],
 }
 ## Tighter framings than the editor's, to fill a small square.
 const FRAMES := {
@@ -45,10 +46,14 @@ func _run() -> void:
 	for body: String in CharacterLook.bodies():
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT + body))
 		var base := _plain(body)
-		await _shoot(base, "full", 0.35, OUT + "body_%s.png" % body)
-		count += 1
+		var only := Array(OS.get_cmdline_user_args()).filter(func(a: String) -> bool: return not a.begins_with("no-"))
+		if only.is_empty():
+			await _shoot(base, "full", 0.35, OUT + "body_%s.png" % body)
+			count += 1
 		for slot: String in CharacterLook.SLOTS:
 			for p: Dictionary in CharacterLook.parts_of(slot, body):
+				if not only.is_empty() and not p.id in only:
+					continue
 				var l := base.duplicate(true)
 				l.parts[slot] = {"id": p.id, "color": str(p.color)}
 				if slot in ["beard", "glasses"]:
@@ -58,6 +63,8 @@ func _run() -> void:
 				await _shoot(l, SHOT[slot][0], SHOT[slot][1], OUT + "%s/%s.png" % [body, p.id])
 				count += 1
 	for i in CharacterEditor.PRESETS.size():
+		if OS.get_cmdline_user_args().size() > 0 and not "presets" in OS.get_cmdline_user_args():
+			break
 		await _shoot(CharacterEditor.preset_look(i, CharacterLook.DEFAULT_BIKE), "face", 0.3, OUT + "preset_%d.png" % i)
 		count += 1
 	print("render_char_thumbs: %d pictures in %s" % [count, OUT])
