@@ -24,7 +24,7 @@ const HERO_PITCH := -0.1         ## the whole of you is seen from a little below
 const LOWEST := 0.16             ## m: the camera stays this far off the ground
 const THUMBS := "res://assets/character/mh/thumbs/"
 const THUMB := 92.0              ## px: one picture in a grid
-const HAIR_COLORS := ["#16130f", "#3a2a1e", "#5e3c22", "#8a5a2a", "#b07a3e", "#d8b06a", "#a2482a", "#8e8e8e", "#e8e4dc", "#2f6fd0", "#d23c8a"]
+const HAIR_COLORS := ["#16130f", "#33271f", "#4d3a2d", "#6d5542", "#8f775b", "#c9a67d", "#6e4334", "#8e8e8e", "#e8e4dc", "#2f6fd0", "#d23c8a"]
 const BIKE_COLORS := ["#ef6a01", "#dc352d", "#feb801", "#3e8f4b", "#01b5cc", "#2f6fd0", "#7a3ab0", "#e04a8a", "#f4f5f5", "#1b1b1d"]
 const CLOTH_COLORS := ["#f2f2f2", "#1a1a1e", "#6a6e76", "#d23c3c", "#f07a2a", "#f0c83a", "#3a9a4a", "#1aa6a0", "#2f6fd0", "#1e2a5a", "#7a3ab0", "#e04a8a"]
 ## The sidebar's categories, in order: title, the slots it holds, where the camera goes.
@@ -54,7 +54,7 @@ const FOCUS := {
 ## Starting looks. Each keeps the bike you have.
 const PRESETS := [
 	{"name": "Commuter", "body": "male", "skin": "fair", "eyes": "blue", "parts": {
-		"hair": ["hair_short_c", "#3a2a1e"], "top": ["top_polo", "#1e2a5a"], "bottom": ["bottom_jeans", "#3a5a8a"],
+		"hair": ["hair_short_c", "#33271f"], "top": ["top_polo", "#1e2a5a"], "bottom": ["bottom_jeans", "#3a5a8a"],
 		"shoes": ["shoes_sneakers", "#6a6e76"], "glasses": ["glasses_round", "#1a1a1e"]}},
 	{"name": "Racer", "body": "female", "skin": "tan", "eyes": "brown", "parts": {
 		"hair": ["hair_ponytail", "#16130f"], "top": ["top_xc", "#c8412b"], "bottom": ["bottom_bib", "#1a1a1e"],
@@ -69,7 +69,7 @@ const PRESETS := [
 		"hair": ["hair_short_a", "#e8e4dc"], "beard": ["beard_full", "#e8e4dc"], "top": ["top_sweater", "#1e2a5a"],
 		"bottom": ["bottom_cargo", "#6a6e76"], "shoes": ["shoes_smart", "#5e3c22"], "glasses": ["glasses_frames", "#1a1a1e"]}},
 	{"name": "Summer", "body": "female", "skin": "light", "eyes": "green", "parts": {
-		"hair": ["hair_long", "#d8b06a"], "top": ["top_tank", "#1aa6a0"], "bottom": ["bottom_shorts", "#f2f2f2"],
+		"hair": ["hair_long", "#c9a67d"], "top": ["top_tank", "#1aa6a0"], "bottom": ["bottom_shorts", "#f2f2f2"],
 		"shoes": ["shoes_trainers", "#f2f2f2"]}},
 ]
 

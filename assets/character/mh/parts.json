@@ -360,7 +360,7 @@
    "id": "hair_short_a",
    "kind": "hair",
    "name": "Short",
-   "color": "#3a2a1e",
+   "color": "#33271f",
    "license": "Groove",
    "author": "Groove",
    "bodies": {
@@ -375,7 +375,7 @@
    "id": "hair_fade",
    "kind": "hair",
    "name": "Fade",
-   "color": "#2a1e16",
+   "color": "#2a211b",
    "license": "Groove",
    "author": "Groove",
    "bodies": {
@@ -390,7 +390,7 @@
    "id": "hair_short_c",
    "kind": "hair",
    "name": "Side part",
-   "color": "#4a3424",
+   "color": "#4d3a2d",
    "license": "Groove",
    "author": "Groove",
    "bodies": {
@@ -405,7 +405,7 @@
    "id": "hair_swept",
    "kind": "hair",
    "name": "Swept back",
-   "color": "#5a3e28",
+   "color": "#4d3a2d",
    "license": "Groove",
    "author": "Groove",
    "bodies": {
@@ -420,7 +420,7 @@
    "id": "hair_manbun",
    "kind": "hair",
    "name": "Man bun",
-   "color": "#3a2618",
+   "color": "#33271f",
    "license": "Groove",
    "author": "Groove",
    "bodies": {
@@ -435,7 +435,7 @@
    "id": "hair_messy",
    "kind": "hair",
    "name": "Messy",
-   "color": "#6a4a2c",
+   "color": "#6d5542",
    "license": "Groove",
    "author": "Groove",
    "bodies": {
@@ -480,7 +480,7 @@
    "id": "hair_buzz",
    "kind": "hair",
    "name": "Buzz cut",
-   "color": "#3a2a1e",
+   "color": "#33271f",
    "license": "Groove",
    "author": "Groove",
    "bodies": {
@@ -490,12 +490,102 @@
    }
   },
   {
+   "id": "hair_ponytail",
+   "kind": "hair",
+   "name": "Ponytail",
+   "color": "#4d3a2d",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "female": {
+     "file": "female/hair_ponytail.glb",
+     "fuzz": "female/hair_ponytail_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_long",
+   "kind": "hair",
+   "name": "Long",
+   "color": "#33271f",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "female": {
+     "file": "female/hair_long.glb",
+     "fuzz": "female/hair_long_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_wavy",
+   "kind": "hair",
+   "name": "Wavy",
+   "color": "#6d5542",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "female": {
+     "file": "female/hair_wavy.glb",
+     "fuzz": "female/hair_wavy_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_bob",
+   "kind": "hair",
+   "name": "Bob",
+   "color": "#33271f",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "female": {
+     "file": "female/hair_bob.glb",
+     "fuzz": "female/hair_bob_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_braid",
+   "kind": "hair",
+   "name": "Braid",
+   "color": "#2a211b",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "female": {
+     "file": "female/hair_braid.glb",
+     "fuzz": "female/hair_braid_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
+   "id": "hair_bun",
+   "kind": "hair",
+   "name": "Bun",
+   "color": "#4d3a2d",
+   "license": "Groove",
+   "author": "Groove",
+   "bodies": {
+    "female": {
+     "file": "female/hair_bun.glb",
+     "fuzz": "female/hair_bun_fuzz.glb",
+     "tex": "textures/hair_strands.png"
+    }
+   }
+  },
+  {
    "id": "hair_afro",
    "kind": "hair",
    "name": "Afro",
    "color": "#1a1614",
-   "license": "CC0",
-   "author": "MakeHuman Community",
+   "license": "Groove",
+   "author": "Groove",
    "bodies": {
     "male": {
      "file": "male/hair_afro.glb",
@@ -504,98 +594,8 @@
     },
     "female": {
      "file": "female/hair_afro.glb",
-     "tex": "textures/afro01.png",
-     "normal": "textures/afro01_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "hair_bob",
-   "kind": "hair",
-   "name": "Bob",
-   "color": "#5a3a22",
-   "license": "CC0",
-   "author": "MRT",
-   "bodies": {
-    "female": {
-     "file": "female/hair_bob.glb",
-     "tex": "textures/toigo_blunt_bob.png",
-     "normal": "textures/toigo_blunt_bob_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "hair_ponytail",
-   "kind": "hair",
-   "name": "Ponytail",
-   "color": "#7a5230",
-   "license": "CC0",
-   "author": "MakeHuman Community",
-   "bodies": {
-    "female": {
-     "file": "female/hair_ponytail.glb",
-     "tex": "textures/ponytail01.png",
-     "normal": "textures/ponytail01_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "hair_long",
-   "kind": "hair",
-   "name": "Long",
-   "color": "#3a2618",
-   "license": "CC0",
-   "author": "MakeHuman Community",
-   "bodies": {
-    "female": {
-     "file": "female/hair_long.glb",
-     "tex": "textures/long01.png",
-     "normal": "textures/long01_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "hair_braid",
-   "kind": "hair",
-   "name": "Braid",
-   "color": "#2a1e16",
-   "license": "CC0",
-   "author": "MakeHuman Community",
-   "bodies": {
-    "female": {
-     "file": "female/hair_braid.glb",
-     "tex": "textures/braid01.png",
-     "normal": "textures/braid01_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "hair_bun",
-   "kind": "hair",
-   "name": "Bun",
-   "color": "#4a3020",
-   "license": "CC0",
-   "author": "Rehman Polanski",
-   "bodies": {
-    "female": {
-     "file": "female/hair_bun.glb",
-     "tex": "textures/rehmanpolanski_hair_bun_brown.png",
-     "normal": "textures/rehmanpolanski_hair_bun_brown_n.jpg"
-    }
-   }
-  },
-  {
-   "id": "hair_wavy",
-   "kind": "hair",
-   "name": "Wavy",
-   "color": "#6a4628",
-   "license": "CC0",
-   "author": "culturalibre",
-   "bodies": {
-    "female": {
-     "file": "female/hair_wavy.glb",
-     "tex": "textures/culturalibre_hair_05.png",
-     "normal": "textures/culturalibre_hair_05_n.jpg"
+     "fuzz": "female/hair_afro_fuzz.glb",
+     "tex": "textures/hair_strands.png"
     }
    }
   },
@@ -987,7 +987,7 @@
    "id": "beard_scruffy",
    "kind": "beard",
    "name": "Stubble",
-   "color": "#3a2a1e",
+   "color": "#33271f",
    "license": "CC0",
    "author": "Groove",
    "bodies": {
@@ -1001,7 +1001,7 @@
    "id": "beard_short",
    "kind": "beard",
    "name": "Short beard",
-   "color": "#3a2a1e",
+   "color": "#33271f",
    "license": "CC0",
    "author": "Groove",
    "bodies": {
@@ -1015,7 +1015,7 @@
    "id": "beard_full",
    "kind": "beard",
    "name": "Full beard",
-   "color": "#3a2a1e",
+   "color": "#33271f",
    "license": "CC0",
    "author": "Groove",
    "bodies": {
@@ -1029,7 +1029,7 @@
    "id": "beard_goatee",
    "kind": "beard",
    "name": "Goatee",
-   "color": "#3a2a1e",
+   "color": "#33271f",
    "license": "CC0",
    "author": "Groove",
    "bodies": {
@@ -1043,7 +1043,7 @@
    "id": "beard_moustache",
    "kind": "beard",
    "name": "Moustache",
-   "color": "#3a2a1e",
+   "color": "#33271f",
    "license": "CC0",
    "author": "Groove",
    "bodies": {

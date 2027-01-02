@@ -101,6 +101,19 @@ func test_junk_becomes_the_default() -> void:
 	assert_eq(odd.parts.hair.id, CharacterLook.default_look().parts.hair.id, "a top is not hair")
 
 
+func test_old_hair_colours_become_natural() -> void:
+	var look := CharacterLook.default_look()
+	look.parts.hair.color = "#D8B06A"
+	look.parts.beard = {"id": "beard_full", "color": "#8a5a2a"}
+	look.parts.top.color = "#8a5a2a"
+	var s := CharacterLook.sanitize(look)
+	assert_eq(s.parts.hair.color, "#c9a67d")
+	assert_eq(s.parts.beard.color, "#6d5542")
+	assert_eq(s.parts.top.color, "#8a5a2a", "only hair")
+	for old: String in CharacterLook.NATURAL_HAIR:
+		assert_false(CharacterLook.NATURAL_HAIR.has(CharacterLook.NATURAL_HAIR[old]), "settles in one go")
+
+
 func test_choices_and_colours_survive() -> void:
 	var look := CharacterLook.default_look()
 	look.body = "female"
@@ -236,10 +249,15 @@ func test_nothing_a_rider_loads_is_left_out_of_releases() -> void:
 
 
 ## The men's grown hair (tools/build_hair.py) is all there, grows on the head, and stays out of his eyes.
-func test_mens_hair_keeps_out_of_his_eyes() -> void:
+func test_hair_keeps_out_of_their_eyes() -> void:
+	_out_of_the_eyes("male", 0.80, 10)
+	_out_of_the_eyes("female", 0.76, 7)
+
+
+func _out_of_the_eyes(body: String, brow: float, styles: int) -> void:
 	var grown := 0
-	for h: Dictionary in CharacterLook.parts_of("hair", "male"):
-		var entry: Dictionary = h.bodies.male
+	for h: Dictionary in CharacterLook.parts_of("hair", body):
+		var entry: Dictionary = h.bodies[body]
 		for file: String in [entry.file, entry.get("fuzz", "")]:
 			if file == "":
 				continue
@@ -249,9 +267,9 @@ func test_mens_hair_keeps_out_of_his_eyes() -> void:
 			for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 				for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 					count += 1
-					near += int(v.z > 0.125 and v.y < 0.80 and absf(v.x) < 0.055)
+					near += int(v.z > 0.125 and v.y < brow and absf(v.x) < 0.055)
 			assert_true(count > 300, "%s has hair in %s" % [h.id, file])
-			assert_eq(near, 0, "%s is in his eyes" % h.id)
+			assert_eq(near, 0, "%s is in the eyes (%s)" % [h.id, body])
 			root.free()
 		grown += 1
-	assert_eq(grown, 10)
+	assert_eq(grown, styles)

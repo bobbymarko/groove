@@ -163,6 +163,19 @@ static func default_look(body := "male") -> Dictionary:
 	return look
 
 
+## Hair was too orange and too yellow before 2027: looks saved (or sent by an older
+## Groove) in those colours get the natural ones.
+const NATURAL_HAIR := {
+	"#3a2a1e": "#33271f", "#5e3c22": "#4d3a2d", "#8a5a2a": "#6d5542", "#b07a3e": "#8f775b", "#d8b06a": "#c9a67d", "#a2482a": "#6e4334",
+	"#2a1e16": "#2a211b", "#3a2618": "#33271f", "#4a3424": "#4d3a2d", "#4a3020": "#4d3a2d", "#5a3a22": "#4d3a2d", "#5a3e28": "#4d3a2d",
+	"#6a4628": "#6d5542", "#6a4a2c": "#6d5542", "#7a5230": "#6d5542",
+}
+
+
+static func _natural(slot: String, color: String) -> String:
+	return str(NATURAL_HAIR.get(color.to_lower(), color)) if slot in ["hair", "beard"] else color
+
+
 ## A look anyone can build: known ids only, colours that parse, parts the body
 ## can wear. Unknown things fall back to the default, never to nothing, so a
 ## look from a newer Groove or a missing mod still shows a whole rider.
@@ -199,9 +212,9 @@ static func sanitize(raw: Variant) -> Dictionary:
 			d.parts[slot] = {"id": "", "color": ""}
 		elif not p.is_empty() and p.kind == slot and p.bodies.has(body):
 			var col := str(want.get("color", p.color))
-			d.parts[slot] = {"id": id, "color": col if _is_color(col) else str(p.color)}
+			d.parts[slot] = {"id": id, "color": _natural(slot, col) if _is_color(col) else str(p.color)}
 		elif slot == "hair" and _is_color(str(want.get("color", ""))):
-			d.parts.hair.color = str(want.color)     # the other body's hair: this one's own, in the same colour
+			d.parts.hair.color = _natural(slot, str(want.color))     # the other body's hair: this one's own, in the same colour
 	return d
 
 

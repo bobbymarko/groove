@@ -342,6 +342,10 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		m.set_shader_parameter("tint", color)
 		m.set_shader_parameter("hair", 0.00062)
 		m.set_shader_parameter("gloss", 0.03)
+		m.set_shader_parameter("show", 0.9)
+		for s: Dictionary in CharacterLook.skins(look.body):
+			if s.id == look.skin:
+				m.set_shader_parameter("under", Color(str(s.get("swatch", "#cc9080"))))
 	elif slot == "hair" and p.bodies[look.body].has("fuzz"):
 		m = ShaderMaterial.new()
 		m.shader = LOCKS_SHADER

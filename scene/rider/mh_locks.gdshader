@@ -6,7 +6,7 @@ render_mode cull_disabled, alpha_to_coverage;
 // colour beside it, both broken up hair by hair. UV2: a number of each ribbon's own,
 // and how deep in the hair it lies (0 on the skin, 1 on top), which shades it.
 
-uniform sampler2D hair_tex : filter_linear_mipmap_anisotropic;
+uniform sampler2D hair_tex : filter_linear_mipmap_anisotropic, repeat_disable;      // (or the roots show past the tips)
 uniform vec3 tint : source_color = vec3(0.3, 0.2, 0.12);
 uniform float shine = 1.0;
 
@@ -28,9 +28,9 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.45;       // drawn as solid hairs: a bunch of riders can't afford blended ones
 	ALPHA_ANTIALIASING_EDGE = 0.3;
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(hair_tex, 0));
-	float deep = mix(0.3, 1.0, smoothstep(0.0, 0.75, UV2.y));
-	float root = mix(0.72, 1.0, smoothstep(0.0, 0.35, UV.y));
-	ALBEDO = tint * mix(0.3, 1.4, t.r) * (0.72 + 0.5 * UV2.x) * deep * root + vec3(0.004);
+	float deep = mix(0.5, 1.0, smoothstep(0.0, 0.75, UV2.y));
+	float root = mix(0.88, 1.0, smoothstep(0.0, 0.35, UV.y));
+	ALBEDO = pow(tint, vec3(mix(1.08, 0.98, t.r))) * mix(0.36, 1.35, t.r) * (0.72 + 0.5 * UV2.x) * deep * root + vec3(0.004);
 	NORMAL = normalize(out_of_head);      // (either side of a ribbon is lit as the head is)
 	AO = deep;
 	AO_LIGHT_AFFECT = 0.3;
