@@ -188,6 +188,7 @@ for n, (c, metal, rough) in MATS.items():
 
 # ------------------------------------------------------------------ the frame
 f = Part("Frame")
+fb = Part("FrameBags")                                # bags and what straps them on come off as one: the game leaves these parts out
 RT, RD, RS, RH = SPEC["tubes"]      # top, down, seat and head tube
 f.tube([HEAD_FOOT, HEAD_FOOT + AXIS * 0.003, HEAD_FOOT + AXIS * 0.006, HEAD_TOP - AXIS * 0.006, HEAD_TOP - AXIS * 0.003, HEAD_TOP], [RH + 0.0017, RH + 0.0017, RH, RH, RH + 0.0017, RH + 0.0017], "paint", n=28)
 top_a = HEAD_TOP - AXIS * 0.028
@@ -238,7 +239,7 @@ cal = REAR + V((0.050, 0.048, 0.052))
 f.box(cal, (0.034, 0.05, 0.026), "satin", y=V((0, 1, 0.9)), taper=0.85)
 f.tube([cal + V((0.008, 0.02, 0.022)), REAR + V((0.061, 0.125, 0.115)), BB + SEAT * (STAY - 0.02) + V((0.044, -0.045, -0.058)), BB + SEAT * (STAY - 0.015) + V((0.012, 0, -0.014))], 0.0026, "black", n=6, smooth=6)
 # A bottle in its cage on a tube, `at` on its line, `dn` down it, r its radius.
-def bottle(at, dn, r):
+def bottle(at, dn, r, f=f):
     nor = V((0, dn.z, -dn.y))
     nor = nor if (nor.y if abs(dn.z) > 0.4 else nor.z) > 0 else -nor
     bo = at + nor * (r + 0.041)
@@ -257,6 +258,9 @@ if not PACK:
     bottle(bend.lerp(BB, 0.56 if TRAIL else 0.43), down, RD)
 if GRAVEL:
     bottle(BB + SEAT * 0.285, -SEAT, RS)
+bo_ = Part("Bottles")                                # on the packer in place of its frame bag
+if PACK:
+    bottle(bend.lerp(BB, 0.50), down, RD, bo_)
 if PACK:                                             # a bag that fills the frame, laced to its tubes
     def inside(p, q, r0, side):                      # a tube's line moved into the triangle
         d = (q - p).normalized()
@@ -290,15 +294,15 @@ if PACK:                                             # a bag that fills the fram
         k = len(vs)
         vs += [cen + (p - cen) * 0.5 + V((x, 0, 0)) for p in round_] + [cen + V((x * 1.03, 0, 0))]
         fs += [[a + j, a + (j + 1) % n, k + (j + 1) % n, k + j] for j in range(n)] + [[k + j, k + (j + 1) % n, k + n] for j in range(n)]
-    f.add(vs, fs, "bag")
+    fb.add(vs, fs, "bag")
     for s in (-1, 1):                                # a zip along the top of each side
         a, b = corners[0].lerp(corners[3], 0.20), corners[1].lerp(corners[2], 0.28)
-        f.tube([a.lerp(b, 0.10) + V((s * 0.0305, 0, 0)), a.lerp(b, 0.5) + V((s * 0.0325, 0, 0)), a.lerp(b, 0.90) + V((s * 0.0300, 0, 0))], 0.0022, "black", n=6, smooth=6)
-        f.box(a.lerp(b, 0.12) + V((s * 0.033, -0.010, 0)), (0.0025, 0.022, 0.006), "satin")
+        fb.tube([a.lerp(b, 0.10) + V((s * 0.0305, 0, 0)), a.lerp(b, 0.5) + V((s * 0.0325, 0, 0)), a.lerp(b, 0.90) + V((s * 0.0300, 0, 0))], 0.0022, "black", n=6, smooth=6)
+        fb.box(a.lerp(b, 0.12) + V((s * 0.033, -0.010, 0)), (0.0025, 0.022, 0.006), "satin")
     for p, q, r0, ts in ((top_a, top_b, RT, (0.16, 0.5, 0.84)), (bend, BB, RD, (0.15, 0.6)), (BB, SEAT_TOP, RS, (0.3, 0.72))):      # its straps
         d = (q - p).normalized()
         for t in ts:
-            f.lathe(p.lerp(q, t), [(-0.011, r0 + 0.0006), (-0.010, r0 + 0.0022), (0.010, r0 + 0.0022), (0.011, r0 + 0.0006)], "black", n=20, axis=d)
+            fb.lathe(p.lerp(q, t), [(-0.011, r0 + 0.0006), (-0.010, r0 + 0.0022), (0.010, r0 + 0.0022), (0.011, r0 + 0.0006)], "black", n=20, axis=d)
 
 
 # --------------------------------------------- the chain's path; the mech is on the frame
@@ -370,9 +374,13 @@ for a, b in ((-0.010, -0.004), (0.010, 0.012)):      # the two links its body sw
 f.lathe(UP + V((-0.068, 0.006, -0.004)), [(-0.014, 0.016), (-0.012, 0.0195), (0.010, 0.0195), (0.012, 0.016)], "satin", n=20)
 f.tube([hang + V((-0.004, -0.02, -0.02)), REAR + V((-0.083, 0.005, -0.055)), REAR + V((-0.080, 0.02, 0.0)), REAR + V((-0.074, -0.018, 0.075)), BB + V((-0.045, -0.006, -0.11)), BB + V((-0.02, -0.018, -0.02))], 0.0024, "black", n=6, smooth=6)
 f.done()
+if PACK:
+    fb.done()
+    bo_.done()
 
 # --------------------------------------------------- fork, stem and bars: they turn
 g = Part("Steer", HEAD_FOOT)
+gb = Part("SteerBags", HEAD_FOOT)
 g.lathe(HEAD_FOOT, [(-0.008, RH - 0.001), (-0.006, RH + 0.0025), (0.0, RH + 0.0023)], "satin", n=28, axis=AXIS)
 crown = HEAD_FOOT - AXIS * 0.022
 LEG = 0.030                                          # the legs stand this far ahead of the steerer
@@ -416,11 +424,11 @@ else:
             g.lathe(knee.lerp(end, t) + x * 0.0135 - AHEAD * 0.004, [(-0.002, 0.0042), (0.0022, 0.0038)], "steel", n=8)
         if PACK:                                     # a rolled bag strapped to each leg
             c = knee.lerp(end, 0.53) + x * 0.062 - AHEAD * 0.002
-            g.lathe(c, [(-0.108, 0.018), (-0.104, 0.036), (-0.092, 0.0445), (-0.03, 0.0465), (0.04, 0.0455), (0.084, 0.0425), (0.097, 0.033), (0.104, 0.024), (0.124, 0.021), (0.128, 0.012)], "bag", n=26, axis=out_)
-            g.box(c - x * 0.048, (0.006, 0.175, 0.022), "satin", y=out_)
+            gb.lathe(c, [(-0.108, 0.018), (-0.104, 0.036), (-0.092, 0.0445), (-0.03, 0.0465), (0.04, 0.0455), (0.084, 0.0425), (0.097, 0.033), (0.104, 0.024), (0.124, 0.021), (0.128, 0.012)], "bag", n=26, axis=out_)
+            gb.box(c - x * 0.048, (0.006, 0.175, 0.022), "satin", y=out_)
             for t in (-0.055, 0.045):
-                g.lathe(c + out_ * t, [(-0.0095, 0.0462), (-0.0085, 0.0478), (0.0085, 0.0478), (0.0095, 0.0462)], "black", n=26, axis=out_)
-                g.box(c + out_ * t + x * 0.046 + AHEAD * 0.012, (0.008, 0.026, 0.018), "satin", y=out_)
+                gb.lathe(c + out_ * t, [(-0.0095, 0.0462), (-0.0085, 0.0478), (0.0085, 0.0478), (0.0095, 0.0462)], "black", n=26, axis=out_)
+                gb.box(c + out_ * t + x * 0.046 + AHEAD * 0.012, (0.008, 0.026, 0.018), "satin", y=out_)
 # Spacers, stem, bars.
 for k in range(2):
     g.lathe(HEAD_TOP + AXIS * (0.0135 + k * 0.0102), [(-0.0049, 0.0172), (0.0049, 0.0172)], "satin", n=24, axis=AXIS)
@@ -481,14 +489,14 @@ if not GRAVEL:
     g.box(FRONT + V((0.050 if TRAIL else 0.046, 0.078, -0.042)), (0.036, 0.056, 0.028), "satin", y=AXIS, taper=0.85)        # front caliper
     if PACK:                                             # a roll strapped under the bars
         c = CL + V((0, -0.070, 0.088))
-        g.lathe(c, [(-0.262, 0.020), (-0.258, 0.030), (-0.236, 0.034), (-0.226, 0.052), (-0.208, 0.064), (-0.18, 0.068), (0.0, 0.069), (0.18, 0.068), (0.208, 0.064), (0.226, 0.052), (0.236, 0.034), (0.258, 0.030), (0.262, 0.020)], "bag", n=34)
+        gb.lathe(c, [(-0.262, 0.020), (-0.258, 0.030), (-0.236, 0.034), (-0.226, 0.052), (-0.208, 0.064), (-0.18, 0.068), (0.0, 0.069), (0.18, 0.068), (0.208, 0.064), (0.226, 0.052), (0.236, 0.034), (0.258, 0.030), (0.262, 0.020)], "bag", n=34)
         for x in (-0.095, 0.095):
             e = V((x, 0, 0))
-            g.lathe(c + e, [(-0.0125, 0.0690), (-0.0115, 0.0708), (0.0115, 0.0708), (0.0125, 0.0690)], "black", n=34)
-            g.tube([c + e + V((0, 0.060, -0.034)), CL + e + V((0, 0.016, 0.012)), CL + e + V((0, 0.020, -0.006)), CL + e + V((0, 0.004, -0.018)), c + e + V((0, 0.030, -0.062))], 0.006, "black", n=8, smooth=4, oval=0.5)
-            g.box(c + e + V((0, 0.020, 0.069)), (0.026, 0.030, 0.008), "satin", y=V((0, 1, -0.3)))
+            gb.lathe(c + e, [(-0.0125, 0.0690), (-0.0115, 0.0708), (0.0115, 0.0708), (0.0125, 0.0690)], "black", n=34)
+            gb.tube([c + e + V((0, 0.060, -0.034)), CL + e + V((0, 0.016, 0.012)), CL + e + V((0, 0.020, -0.006)), CL + e + V((0, 0.004, -0.018)), c + e + V((0, 0.030, -0.062))], 0.006, "black", n=8, smooth=4, oval=0.5)
+            gb.box(c + e + V((0, 0.020, 0.069)), (0.026, 0.030, 0.008), "satin", y=V((0, 1, -0.3)))
         for s in (-1, 1):
-            g.tube([c + V((s * 0.256, 0.022, 0)), c + V((s * 0.272, 0.0, 0)), c + V((s * 0.256, -0.022, 0))], 0.0045, "black", n=7, smooth=4, oval=1.6)
+            gb.tube([c + V((s * 0.256, 0.022, 0)), c + V((s * 0.272, 0.0, 0)), c + V((s * 0.256, -0.022, 0))], 0.0045, "black", n=7, smooth=4, oval=1.6)
 else:
     # Drop bars, flared, taped from beside the stem to their ends; brake and gears in one lever.
     bar = [CL + V(q) for q in ((0.0, 0, 0), (0.035, 0, 0), (0.10, 0, 0), (0.165, 0, 0.001), (0.196, -0.001, 0.016), (0.205, -0.004, 0.048), (0.209, -0.020, 0.074), (0.214, -0.050, 0.087),
@@ -527,6 +535,8 @@ else:
     g.tube([low + V((0.050, -0.06, -0.018)), FRONT + V((0.070, 0.20, -0.055)), FRONT + V((0.064, 0.092, -0.040))], 0.0025, "black", n=6, smooth=6)
     g.box(FRONT + V((0.045, 0.074, -0.040)), (0.032, 0.046, 0.024), "satin", y=AXIS, taper=0.85)        # front caliper
 g.done()
+if PACK:
+    gb.done()
 
 
 # ------------------------------------------------------------------------- wheels
@@ -646,6 +656,7 @@ p.done()
 
 # ------------------------------------------------------------ saddle and its post
 q = Part("Saddle")
+qb = Part("SaddleBags")
 vs, fs = [], []
 ROWS, COLS = 26, 17
 for i in range(ROWS):
@@ -695,16 +706,18 @@ if PACK:                                             # a seat pack, strapped to 
             e = lambda v: math.copysign(abs(v) ** 0.72, v)          # squarish
             vs.append(c + V((e(cos(a)) * wd * (k if t < 0.5 else 1 - (1 - k) * 0.35), e(sin(a)) * ht * k, 0)))
     fs = [[i * n + j_, i * n + (j_ + 1) % n, (i + 1) * n + (j_ + 1) % n, (i + 1) * n + j_] for i in range(rows - 1) for j_ in range(n)] + [list(range(n))[::-1], list(range((rows - 1) * n, rows * n))]
-    q.add(vs, fs, "bag")
+    qb.add(vs, fs, "bag")
     for t in (0.30, 0.62, 0.84):
         c, wd, ht = pack(t)
         ring = [c + V((math.copysign(abs(cos(a)) ** 0.72, cos(a)) * (wd + 0.0015), math.copysign(abs(sin(a)) ** 0.72, sin(a)) * (ht + 0.0015), 0)) for a in [2 * pi * (k + 0.5) / 28 for k in range(28)]]
-        q.tube(ring, 0.0035, "black", n=6, closed=True, oval=2.2)
+        qb.tube(ring, 0.0035, "black", n=6, closed=True, oval=2.2)
     for s in (-1, 1):
-        q.tube([V((s * 0.023, -0.050, -0.050)), V((s * 0.046, -0.062, -0.120)), pack(0.30)[0] + V((s * 0.060, 0.030, 0))], 0.0055, "black", n=7, smooth=4, oval=0.5)
-    q.box(pack(0.985)[0] + V((0, 0.0, -0.006)), (0.060, 0.014, 0.010), "satin")
+        qb.tube([V((s * 0.023, -0.050, -0.050)), V((s * 0.046, -0.062, -0.120)), pack(0.30)[0] + V((s * 0.060, 0.030, 0))], 0.0055, "black", n=7, smooth=4, oval=0.5)
+    qb.box(pack(0.985)[0] + V((0, 0.0, -0.006)), (0.060, 0.014, 0.010), "satin")
 
 q.done()
+if PACK:
+    qb.done()
 
 # The post's top is where the saddle's rails are; it goes down into the seat tube.
 o = Part("Post")

@@ -274,3 +274,15 @@ func _out_of_the_eyes(body: String, brow: float, styles: int) -> void:
 			root.free()
 		grown += 1
 	assert_eq(grown, styles)
+
+
+func test_bags_take_a_colour_or_come_off() -> void:
+	var look := CharacterLook.default_look()
+	look.erase("bags")
+	assert_eq(CharacterLook.sanitize(look).bags, CharacterLook.DEFAULT_BAGS, "looks from before there was a choice keep their bags")
+	look.bags = "muddy"
+	assert_eq(CharacterLook.sanitize(look).bags, CharacterLook.DEFAULT_BAGS)
+	look.bike = "packer"
+	for bags: String in ["#2b3c55", ""]:
+		look.bags = bags
+		assert_eq(CharacterLook.sanitize(look).bags, bags)

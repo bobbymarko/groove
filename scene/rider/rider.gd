@@ -32,8 +32,8 @@ const BMX := "res://assets/bike/bmx.glb"
 ## The game's own bikes, modelled by tools/build_bikes.py to real ones' measurements. Each has its model,
 ## where its chain runs (<id>_chain.json), its tyre's width on the ground (m) and how its bars are held:
 ## hoods: a drop bar, by its brakes; lean: the rider's torso further forward than on the others (rad).
-const MADE := {"hardtail": {"tyre": 0.056}, "packer": {"tyre": 0.061}, "gravel": {"tyre": 0.042, "hoods": true, "lean": 0.1}}
-const HOOD_WRIST := {"male": Vector3(0.012, 0.042, -0.078), "female": Vector3(0.012, 0.036, -0.070)}   # from a hood to the wrist: outward, up, forward
+const MADE := {"hardtail": {"tyre": 0.056}, "packer": {"tyre": 0.061, "bags": true}, "gravel": {"tyre": 0.042, "hoods": true, "lean": 0.1}}
+const HOOD_WRIST := {"male": Vector3(0.030, 0.045, -0.066), "female": Vector3(0.028, 0.039, -0.058)}   # from a hood to the wrist: outward, up, forward
 const MADE_DIR := "res://assets/bike/"
 const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
 const SADDLE_FROM := Vector3(0.0, 0.9, 0.05)  ## the saddle is what is above and behind this (measured on the model)
@@ -444,6 +444,8 @@ func _made_paint(src: BaseMaterial3D) -> ShaderMaterial:
 	var col := src.albedo_color
 	if src.resource_name == "paint":
 		col = Color.from_string(str(_whole_look().bike_color), Color(CharacterLook.DEFAULT_PAINT))
+	elif src.resource_name == "bag":
+		col = Color.from_string(str(_whole_look().bags), Color(CharacterLook.DEFAULT_BAGS))
 	var key := [src.resource_name, col, Palette.PINE_SNOW]
 	if not _made_paints.has(key):
 		var cel := MeshLib.cel_material(false, col.srgb_to_linear())
@@ -497,7 +499,15 @@ func _build_made(id: String, drop: float) -> bool:
 	# The saddle on its post, up the line of the seat tube to where riders sit.
 	var tube := ((_kit.find_child("at_seat", true, false) as Node3D).position - _bb).normalized()
 	var top := SADDLE_TOP - drop
-	_made_part(_kit, "Saddle", root).position = _bb + tube * ((top - _bb.y) / tube.y) + Vector3(0.0, 0.0, 0.02)
+	var saddle := _made_part(_kit, "Saddle", root)
+	saddle.position = _bb + tube * ((top - _bb.y) / tube.y) + Vector3(0.0, 0.0, 0.02)
+	if MADE[id].get("bags", false):        # its bags, each on what carries it; a bottle where they are left off
+		if str(_whole_look().bags) == "":
+			_made_part(_kit, "Bottles", root)
+		else:
+			_made_part(_kit, "FrameBags", root)
+			_made_part(_kit, "SteerBags", bars).position = Vector3.ZERO
+			_made_part(_kit, "SaddleBags", saddle).position = Vector3.ZERO
 	var post := _made_part(_kit, "Post", root)
 	post.position = _bb + tube * ((top - 0.05 - _bb.y) / tube.y)
 	post.basis = Basis(Quaternion(Vector3.UP, tube))

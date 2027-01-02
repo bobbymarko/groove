@@ -25,6 +25,7 @@ const LOWEST := 0.16             ## m: the camera stays this far off the ground
 const THUMBS := "res://assets/character/mh/thumbs/"
 const THUMB := 92.0              ## px: one picture in a grid
 const HAIR_COLORS := ["#16130f", "#33271f", "#4d3a2d", "#6d5542", "#8f775b", "#c9a67d", "#6e4334", "#8e8e8e", "#e8e4dc", "#2f6fd0", "#d23c8a"]
+const BAG_COLORS := ["#404536", "#1e1f21", "#5b5f63", "#8a7556", "#6e4a30", "#2b3c55", "#a8442f", "#d08a2c"]
 const BIKE_COLORS := ["#ef6a01", "#dc352d", "#feb801", "#3e8f4b", "#01b5cc", "#2f6fd0", "#7a3ab0", "#e04a8a", "#f4f5f5", "#1b1b1d"]
 const CLOTH_COLORS := ["#f2f2f2", "#1a1a1e", "#6a6e76", "#d23c3c", "#f07a2a", "#f0c83a", "#3a9a4a", "#1aa6a0", "#2f6fd0", "#1e2a5a", "#7a3ab0", "#e04a8a"]
 ## The sidebar's categories, in order: title, the slots it holds, where the camera goes.
@@ -686,6 +687,14 @@ func _category_body(c: Dictionary, box: VBoxContainer) -> void:
 					for hex: String in BIKE_COLORS:
 						_swatch(paints, Color(hex), look.bike_color == hex, "",
 							func() -> void: _edit(func() -> void: look.bike_color = hex))
+				if b.id == look.bike and b.get("bags", false):
+					HudStyle.section_label(box, "Bags", 13)
+					var bags := _swatch_row(box)
+					HudStyle.button(bags, "None", 13, func() -> void: _edit(func() -> void: look.bags = ""),
+						"primary" if look.bags == "" else "ghost")
+					for hex: String in BAG_COLORS:
+						_swatch(bags, Color(hex), look.bags == hex, "",
+							func() -> void: _edit(func() -> void: look.bags = hex))
 		_:
 			for slot: String in c.slots:
 				_slot_choices(slot, box)
@@ -781,6 +790,7 @@ func _swatch_row(parent: Control) -> HFlowContainer:
 func _swatch(parent: Control, color: Color, picked: bool, tip: String, on_pressed: Callable) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(30, 30)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER     # round beside a taller button too
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = tip
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -855,8 +865,7 @@ func reset() -> void:
 
 
 func _is_preset(i: int) -> bool:
-	var want := preset_look(i, look.bike)
-	return want == look
+	return _preset_here(i) == look
 
 
 ## Preset `i` as a whole look, on `bike`.
@@ -873,9 +882,17 @@ static func preset_look(i: int, bike: String) -> Dictionary:
 	return CharacterLook.sanitize(l)
 
 
+## The same on your own bike, in its colours.
+func _preset_here(i: int) -> Dictionary:
+	var l := preset_look(i, look.bike)
+	l.bike_color = look.bike_color
+	l.bags = look.bags
+	return l
+
+
 func apply_preset(i: int) -> void:
 	var before := look.duplicate(true)
-	look = preset_look(i, look.bike)
+	look = _preset_here(i)
 	_commit(before)
 
 

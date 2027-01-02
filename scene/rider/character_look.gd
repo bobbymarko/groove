@@ -21,7 +21,7 @@ const REQUIRED := ["top", "bottom", "shoes"]
 ## The game's own bikes. More come from mods (register_mod_bike).
 const BIKES := [
 	{"id": "hardtail", "name": "Hardtail", "paint": true},     # "paint": its frame takes look.bike_color
-	{"id": "packer", "name": "Bikepacker", "paint": true},
+	{"id": "packer", "name": "Bikepacker", "paint": true, "bags": true},     # "bags": carries bags in look.bags
 	{"id": "gravel", "name": "Gravel bike", "paint": true},
 	{"id": "city", "name": "City bike"},
 	{"id": "fat", "name": "Fat bike"},
@@ -29,6 +29,7 @@ const BIKES := [
 ]
 const DEFAULT_BIKE := "city"
 const DEFAULT_PAINT := "#ef6a01"
+const DEFAULT_BAGS := "#404536"     ## look.bags: a colour, or "" for none
 ## What each body wears until you choose. Hair is the one that differs.
 const DEFAULT_HAIR := {"male": "hair_short_a", "female": "hair_ponytail"}
 
@@ -156,7 +157,7 @@ static func bike_to_build(look: Dictionary) -> String:
 
 
 static func default_look(body := "male") -> Dictionary:
-	var look := {"v": VERSION, "body": body, "person": "", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "parts": {}}
+	var look := {"v": VERSION, "body": body, "person": "", "skin": "fair", "eyes": "brown", "bike": DEFAULT_BIKE, "bike_color": DEFAULT_PAINT, "bags": DEFAULT_BAGS, "parts": {}}
 	var defaults := {"hair": str(DEFAULT_HAIR.get(body, "hair_short_a")), "beard": "", "top": "top_tshirt", "bottom": "bottom_shorts",
 		"shoes": "shoes_trainers", "gloves": "", "glasses": "", "helmet": ""}
 	for slot: String in SLOTS:
@@ -203,6 +204,8 @@ static func sanitize(raw: Variant) -> Dictionary:
 	d.person = person if is_mod_bike_id(person) else ""     # kept without its mod, as a bike is
 	var paint := str(r.get("bike_color", d.bike_color))
 	d.bike_color = paint if _is_color(paint) else DEFAULT_PAINT
+	var bags := str(r.get("bags", d.bags))
+	d.bags = bags if bags == "" or _is_color(bags) else DEFAULT_BAGS
 	var rp: Variant = r.get("parts", {})
 	for slot: String in SLOTS:
 		var want: Variant = rp.get(slot, null) if rp is Dictionary else null

@@ -100,4 +100,24 @@ func test_hands_reach_the_hoods() -> void:
 		var wrist: Vector3 = r.global_transform.affine_inverse() * (skel.global_transform * skel.get_bone_global_pose(r._mixamo._bones["LeftHand"]).origin)
 		var want: Vector3 = r._bar_at + Vector3(r._grip_x, 0.0, 0.0) + Rider.HOOD_WRIST[body]
 		assert_true(wrist.distance_to(want) < 0.01, "%s: the hand is on the hood (%.3f m off)" % [body, wrist.distance_to(want)])
+		# The fingers go down the hood's outside and the thumb its inside, close to it (the hood is 2 cm to each side).
+		var out := func(bone: String) -> float:
+			return (r.global_transform.affine_inverse() * (skel.global_transform * skel.get_bone_global_pose(skel.find_bone(bone)).origin)).x - r._grip_x
+		assert_true(out.call("index_01_l") > 0.0, "%s: the fingers are outside" % body)
+		var thumb: float = out.call("thumb_03_l")
+		assert_true(thumb < -0.02 and thumb > -0.04, "%s: the thumb lies on the inside (%.3f)" % [body, thumb])
+		r.free()
+
+
+func test_bags_come_off_the_bikepacker() -> void:
+	for bags: String in ["#2b3c55", ""]:
+		var r := Rider.new()
+		r.bare = true
+		r.look = CharacterLook.default_look()
+		r.look.bike = "packer"
+		r.look.bags = bags
+		(Engine.get_main_loop() as SceneTree).root.add_child(r)
+		for part: String in ["FrameBags", "SteerBags", "SaddleBags"]:
+			assert_eq(r.find_child(part, true, false) != null, bags != "", part)
+		assert_eq(r.find_child("Bottles", true, false) != null, bags == "", "a bottle in their place")
 		r.free()

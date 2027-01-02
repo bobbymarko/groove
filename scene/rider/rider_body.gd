@@ -44,9 +44,10 @@ var _leg_b := PackedInt32Array([-1, -1])
 var _foot := PackedInt32Array([-1, -1])
 var _arm_b := PackedInt32Array([-1, -1])
 var _fore := PackedInt32Array([-1, -1])
-const HOOD_HAND := Vector2(-0.3, 0.65)     # there: how far the fingers point down, and the palm turns down (0: flat against its side)
-const HOOD_THUMB: Array[float] = [0.45, -0.1, -0.1]   # along the inside of the hood
-const HOOD_CURL := Vector3(0.85, 1.0, 0.6)            # round it, behind the lever
+const HOOD_HAND := Vector2(-0.35, 0.4)     # there: how far the fingers point down, and the palm turns down (0: flat against its side)
+## Which way each joint of the thumb points there (x toward the other hand): over the hood, then down its inside.
+const HOOD_THUMB: Array[Vector3] = [Vector3(0.8, 0.05, 0.6), Vector3(0.3, -0.75, 0.5), Vector3(-0.15, -0.95, 0.3)]
+const HOOD_CURL := Vector3(0.95, 1.15, 0.7)           # down its outside and round under it, behind the lever
 var hoods := false          ## the hands hold a drop bar's brake hoods (set before it is in the tree)
 var _hand := PackedInt32Array([-1, -1])
 var _thigh_m := 0.0
@@ -323,8 +324,33 @@ func _find_curls() -> void:
 	_curl_rots.clear()
 	for i in _fingers.size():
 		_add_curl(_fingers[i], finger_curl[i % 3])   # 0 knuckle, 1 middle, 2 tip
+	if hoods:
+		for k in _grip_sides.size():
+			_lay_thumb(k)
+		return
 	for i in _thumbs.size():
-		_add_curl(_thumbs[i], (HOOD_THUMB if hoods else THUMB_CURL)[i % 3])
+		_add_curl(_thumbs[i], THUMB_CURL[i % 3])
+
+
+## A thumb laid round the hood, each joint pointed along HOOD_THUMB from a hand that lies as _grip_want has it.
+func _lay_thumb(k: int) -> void:
+	var left := _grip_sides[k] == 0
+	var hand := skeleton.get_bone_global_rest(_hand[_grip_sides[k]])
+	var above := Basis.IDENTITY           # the bone before, from the hand
+	var along := Vector3.ZERO
+	for j in 3:
+		var b := skeleton.find_bone("thumb_%02d%s" % [j + 1, "_l" if left else "_r"])
+		if b < 0:
+			return
+		var rest := hand.affine_inverse() * skeleton.get_bone_global_rest(b)
+		var next := skeleton.find_bone("thumb_%02d%s" % [j + 2, "_l" if left else "_r"])
+		if next >= 0:
+			along = ((hand.affine_inverse() * skeleton.get_bone_global_rest(next)).origin - rest.origin).normalized()
+		var to := HOOD_THUMB[j] * Vector3(-1.0 if left else 1.0, 1.0, 1.0)
+		var turned := Basis(Quaternion(along, (_grip_want[k].inverse() * to).normalized())) * rest.basis.orthonormalized()
+		_curl_bones.append(b)
+		_curl_rots.append((above.inverse() * turned).get_rotation_quaternion())
+		above = turned
 
 
 func _add_curl(b: int, angle: float) -> void:
