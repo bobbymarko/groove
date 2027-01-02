@@ -121,16 +121,3 @@ func test_bags_come_off_the_bikepacker() -> void:
 			assert_eq(r.find_child(part, true, false) != null, bags != "", part)
 		assert_eq(r.find_child("Bottles", true, false) != null, bags == "", "a bottle in their place")
 		r.free()
-
-
-## In the snow the fat bike stands in for the city bike, and for no other.
-func test_the_city_bike_goes_fat_in_the_snow() -> void:
-	for want: Array in [["city", true, true], ["city", false, false], ["fat", false, true], ["gravel", true, false]]:
-		var r := Rider.new()
-		r.bare = true
-		r.look = {"bike": want[0]}
-		r.fat_bike = want[1]
-		(Engine.get_main_loop() as SceneTree).root.add_child(r)
-		assert_eq(r.tyre_width > 0.09, want[2], "%s, snow %s" % [want[0], want[1]])
-		assert_eq(r.fat_bike, want[2])
-		r.free()

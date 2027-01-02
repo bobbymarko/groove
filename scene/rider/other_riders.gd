@@ -216,7 +216,6 @@ func _awaited() -> PackedStringArray:
 
 func _make(id: int, rider_name: String, look: Dictionary) -> Dictionary:
 	var r := Rider.new()
-	r.fat_bike = _scene.snowy()      # a city bike's own choice in snow; ours may be fat by choice
 	r.look = _look_for(id, look)
 	_scene.rider.get_parent().add_child(r)
 	light_bike(r)

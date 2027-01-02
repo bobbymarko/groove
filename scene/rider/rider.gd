@@ -15,8 +15,7 @@ const SHIN := 0.46
 
 var crank_angle := 0.0
 var lean := 0.0              # radians, positive tips toward +X (the rider's left); rotation.z is its negative
-## The fat bike in place of the city bike, as in Winter. Set before
-## _ready. Mod loaders read it to pick where a mod's bike shows.
+## This one is the fat bike (set in _ready). Mod loaders read it to pick where a mod's bike shows.
 var fat_bike := false
 const CITY_BIKE := "res://assets/bike/city_bike.glb"
 ## The city bike's own measurements (its wheels are a little smaller, its
@@ -106,8 +105,6 @@ func _ready() -> void:
 	var bike_id := str(_whole_look().bike) if CharacterLook.available() else CharacterLook.DEFAULT_BIKE
 	var drop := _saddle_drop()
 	var make := CharacterLook.bike_to_build({"bike": bike_id})
-	if make == "city" and fat_bike:
-		make = "fat"           # the city bike follows the scene
 	fat_bike = make == "fat"
 	var bmx := make == "bmx" and _build_bmx(drop)
 	var made := MADE.has(make) and _build_made(make, drop)

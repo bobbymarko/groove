@@ -289,8 +289,6 @@ func _ready() -> void:
 	var app_c := get_node_or_null("/root/App")
 	if app_c:
 		rider.look = app_c.character     # made in the Character screen
-	# The fat bike belongs to the snow: in Winter it stands in for the city bike.
-	rider.fat_bike = snowy()
 	rider.bare = ambient and fpv     # behind the menus nobody sees the rider: no person is built (Rider.bare)
 	await _breathe()
 	_world.add_child(rider)
@@ -990,6 +988,6 @@ func track_lift() -> float:
 	return TreadMarks.LIFT + ((terrain as MapTerrain).trail_lift() if terrain is MapTerrain else 0.0)
 
 
-## City bikes ride on fat tyres here.
+## Snow lies here.
 func snowy() -> bool:
 	return bool(_preset.get("snow", true))
