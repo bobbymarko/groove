@@ -29,9 +29,12 @@ const CITY_BAR := Vector3(0.0, 0.964, 0.41)   ## its grips are lower and nearer 
 const CITY_LIGHT := Vector3(0.0, 0.93, 0.47)  ## its stem, where the bar light sits
 ## The BMX: a copy of camp's made-up trail BMX (camp/art/blender/build_bike.py), as releases leave camp/ out. Faces +X.
 const BMX := "res://assets/bike/bmx.glb"
-## The hardtail: modelled by tools/build_hardtail.py to a real trail bike's measurements.
-const HARDTAIL := "res://assets/bike/hardtail.glb"
-const HARDTAIL_CHAIN := "res://assets/bike/hardtail_chain.json"   ## where its chain runs
+## The game's own bikes, modelled by tools/build_bikes.py to real ones' measurements. Each has its model,
+## where its chain runs (<id>_chain.json), its tyre's width on the ground (m) and how its bars are held:
+## hoods: a drop bar, by its brakes; lean: the rider's torso further forward than on the others (rad).
+const MADE := {"hardtail": {"tyre": 0.056}, "packer": {"tyre": 0.061}, "gravel": {"tyre": 0.042, "hoods": true, "lean": 0.1}}
+const HOOD_WRIST := {"male": Vector3(0.012, 0.042, -0.078), "female": Vector3(0.012, 0.036, -0.070)}   # from a hood to the wrist: outward, up, forward
+const MADE_DIR := "res://assets/bike/"
 const SADDLE_TOP := 0.985     ## how high the city bike's saddle is, which riders are fitted to
 const SADDLE_FROM := Vector3(0.0, 0.9, 0.05)  ## the saddle is what is above and behind this (measured on the model)
 var _bb := BB                ## bottom bracket of the bike in use
@@ -49,7 +52,7 @@ const FOLD_MOST := 1.05         ## how far the bike may lag behind the trail's d
 const SWING_ROUND := 1.6        ## and how fast it is swung back to that (rad for each metre ridden)
 var _along_was := 0.0           ## how far along it was the last time (ride_along)
 var _rear_at := Vector3.INF     ## where the back wheel stands (ride_along), on the flat
-var _wheelbase := 1.15       ## m, near enough for every bike but the hardtail
+var _wheelbase := 1.15       ## m, near enough for every bike but those in MADE
 var _back := 0.55            ## and how far its back axle is behind the middle of the bike (the bottom bracket)
 var tyre_width := 0.045      ## m of it on the ground
 
@@ -65,10 +68,12 @@ var _thigh_l: MeshInstance3D
 var _thigh_r: MeshInstance3D
 var _shin_l: MeshInstance3D
 var _shin_r: MeshInstance3D
-var _chain: Dictionary = {}  ## the hardtail's chain: where it runs (HARDTAIL_CHAIN)
+var _chain: Dictionary = {}  ## the chain of a bike in MADE: where it runs
+var _steps: Array = []        ## of _chain_runs, this bike's
 var _links: Array[MultiMeshInstance3D] = []
+var _hoods := false          ## a drop bar: the hands hold its brake hoods, palms in
 var _jockeys: Array[MeshInstance3D] = []
-var _bmx_crank: Node3D       ## the BMX's (or the hardtail's) chainring and both arms, in one piece
+var _bmx_crank: Node3D       ## the BMX's (or a bike in MADE's) chainring and both arms, in one piece
 var _body: Node3D
 var _mixamo: RiderBody
 var _stopped := 0.0          # 0 = feet on the pedals, 1 = one foot down on the ground
@@ -106,8 +111,8 @@ func _ready() -> void:
 	var drop := _saddle_drop()
 	var make := CharacterLook.bike_to_build({"bike": bike_id})
 	var bmx := make == "bmx" and _build_bmx(drop)
-	var hardtail := make == "hardtail" and _build_hardtail(drop)
-	var city := bmx or hardtail or (not fat_bike and _build_city_bike(drop))
+	var made := MADE.has(make) and _build_made(make, drop)
+	var city := bmx or made or (not fat_bike and _build_city_bike(drop))
 	# Bar light: a spot from the stem, forward and a little down. Off by day.
 	_headlight = SpotLight3D.new()
 	_headlight.position = CITY_LIGHT if city else Vector3(0.0, 1.03, 0.56)
@@ -130,9 +135,9 @@ func _ready() -> void:
 	_pedal_r = _box(_bb, Vector3(0.12, 0.03, 0.1), Palette.HELMET)
 	if bmx:
 		_dress_bmx_cranks()
-	if hardtail:
+	if made:
 		_headlight.position = Vector3(0.0, 1.02, 0.53)
-		_dress_hardtail_cranks()
+		_dress_made_cranks(make)
 	_free_kit()
 	if RiderBody.available():
 		if not bare:
@@ -428,21 +433,21 @@ func _build_bmx(drop: float) -> bool:
 	return true           # (the kit is kept for the cranks: _ready frees it)
 
 
-## The hardtail's materials: [metallic, roughness, colour (none: as the model has it)].
-const HARDTAIL_MATS := {"paint": [0.0, 0.28], "black": [0.0, 0.42], "satin": [0.55, 0.4], "rubber": [0.0, 0.9], "steel": [0.95, 0.3],
-		"chain": [0.9, 0.38], "stanchion": [0.9, 0.13], "bottle": [0.0, 0.42]}
-static var _hardtail_paints: Dictionary = {}
+## The materials of the bikes in MADE: [metallic, roughness, colour (none: as the model has it)].
+const MADE_MATS := {"paint": [0.0, 0.28], "black": [0.0, 0.42], "satin": [0.55, 0.4], "rubber": [0.0, 0.9], "steel": [0.95, 0.3],
+		"chain": [0.9, 0.38], "stanchion": [0.9, 0.13], "bottle": [0.0, 0.42], "bag": [0.0, 0.95], "tape": [0.0, 0.8]}
+static var _made_paints: Dictionary = {}
 
-## One of the hardtail's materials, shared by every rider in that colour. What
+## One of those materials, shared by every rider in that colour. What
 ## the realistic look draws (OtherRiders.light_bike) goes along with the cel one.
-func _hardtail_paint(src: BaseMaterial3D) -> ShaderMaterial:
+func _made_paint(src: BaseMaterial3D) -> ShaderMaterial:
 	var col := src.albedo_color
 	if src.resource_name == "paint":
 		col = Color.from_string(str(_whole_look().bike_color), Color(CharacterLook.DEFAULT_PAINT))
 	var key := [src.resource_name, col, Palette.PINE_SNOW]
-	if not _hardtail_paints.has(key):
+	if not _made_paints.has(key):
 		var cel := MeshLib.cel_material(false, col.srgb_to_linear())
-		var how: Array = HARDTAIL_MATS.get(src.resource_name, [0.0, 0.5])
+		var how: Array = MADE_MATS.get(src.resource_name, [0.0, 0.5])
 		var m := StandardMaterial3D.new()
 		m.albedo_color = col
 		m.metallic = how[0]
@@ -452,37 +457,38 @@ func _hardtail_paint(src: BaseMaterial3D) -> ShaderMaterial:
 			m.clearcoat = 0.6
 			m.clearcoat_roughness = 0.12
 		cel.set_meta("lit", m)
-		_hardtail_paints[key] = cel
-	return _hardtail_paints[key]
+		_made_paints[key] = cel
+	return _made_paints[key]
 
 
-## A part of the hardtail, where the model has it.
-func _hardtail_part(kit: Node, part: String, parent: Node3D) -> MeshInstance3D:
+## A part of such a bike, where the model has it.
+func _made_part(kit: Node, part: String, parent: Node3D) -> MeshInstance3D:
 	var src := kit.find_child(part, true, false) as MeshInstance3D
 	var mi := MeshInstance3D.new()
 	mi.name = part
 	mi.mesh = src.mesh
 	mi.position = src.position
 	for i in src.mesh.get_surface_count():
-		mi.set_surface_override_material(i, _hardtail_paint(src.mesh.surface_get_material(i) as BaseMaterial3D))
+		mi.set_surface_override_material(i, _made_paint(src.mesh.surface_get_material(i) as BaseMaterial3D))
 	parent.add_child(mi)
 	return mi
 
 
-## The hardtail mountain bike. False if its file is missing.
-func _build_hardtail(drop: float) -> bool:
-	if not ResourceLoader.exists(HARDTAIL):
+## One of the bikes in MADE. False if its file is missing.
+func _build_made(id: String, drop: float) -> bool:
+	var file := MADE_DIR + id + ".glb"
+	if not ResourceLoader.exists(file):
 		return false
-	_kit = (load(HARDTAIL) as PackedScene).instantiate()
+	_kit = (load(file) as PackedScene).instantiate()
 	var root := Node3D.new()
-	root.name = "Hardtail"
+	root.name = "Made"
 	add_child(root)
-	_hardtail_part(_kit, "Frame", root)
-	var bars := _hardtail_part(_kit, "Steer", root)
+	_made_part(_kit, "Frame", root)
+	var bars := _made_part(_kit, "Steer", root)
 	_make_steer(bars.position, (_kit.find_child("at_head_top", true, false) as Node3D).position, root)
 	_steers(bars)
-	_front_wheel = _hardtail_part(_kit, "WheelFront", root)
-	_rear_wheel = _hardtail_part(_kit, "WheelRear", root)
+	_front_wheel = _made_part(_kit, "WheelFront", root)
+	_rear_wheel = _made_part(_kit, "WheelRear", root)
 	_wheelbase = _front_wheel.position.z - _rear_wheel.position.z
 	_back = -_rear_wheel.position.z
 	_wheel_r = _rear_wheel.position.y
@@ -491,41 +497,48 @@ func _build_hardtail(drop: float) -> bool:
 	# The saddle on its post, up the line of the seat tube to where riders sit.
 	var tube := ((_kit.find_child("at_seat", true, false) as Node3D).position - _bb).normalized()
 	var top := SADDLE_TOP - drop
-	_hardtail_part(_kit, "Saddle", root).position = _bb + tube * ((top - _bb.y) / tube.y) + Vector3(0.0, 0.0, 0.02)
-	var post := _hardtail_part(_kit, "Post", root)
+	_made_part(_kit, "Saddle", root).position = _bb + tube * ((top - _bb.y) / tube.y) + Vector3(0.0, 0.0, 0.02)
+	var post := _made_part(_kit, "Post", root)
 	post.position = _bb + tube * ((top - 0.05 - _bb.y) / tube.y)
 	post.basis = Basis(Quaternion(Vector3.UP, tube))
 	var grip := (_kit.find_child("at_grip_l", true, false) as Node3D).position
 	_bar_at = Vector3(0.0, grip.y, grip.z)
 	_grip_x = grip.x
-	tyre_width = 0.056
+	tyre_width = MADE[id].tyre
+	_hoods = MADE[id].get("hoods", false)
+	lean_amount += float(MADE[id].get("lean", 0.0))
 	return true           # (the kit is kept for the cranks: _ready frees it)
 
 
-func _dress_hardtail_cranks() -> void:
+func _dress_made_cranks(id: String) -> void:
 	_crank_l.mesh = null
 	_crank_r.mesh = null
 	_bmx_crank = Node3D.new()
 	add_child(_bmx_crank)
 	_bmx_crank.position = _bb
-	_hardtail_part(_kit, "Crank", _bmx_crank).position = Vector3.ZERO
+	_made_part(_kit, "Crank", _bmx_crank).position = Vector3.ZERO
 	for pedal: MeshInstance3D in [_pedal_l, _pedal_r]:
 		pedal.mesh = null
-		_hardtail_part(_kit, "Pedal", pedal)
-	_dress_chain(get_node("Hardtail"))
+		_made_part(_kit, "Pedal", pedal)
+	_dress_chain(id, get_node("Made"))
 
 
-static var _chain_runs: Dictionary = {}    ## [link kind] -> the chain's links, at each step of moving on two links
+static var _chain_runs: Dictionary = {}    ## bike -> [link kind] the chain's links, at each step of moving on two links
 
-## The hardtail's chain and the two little wheels of its rear mech. Every link's place at
+## Its chain and the two little wheels of its rear mech. Every link's place at
 ## every step is worked out once, for all riders; turning the cranks only picks the step.
-func _dress_chain(root: Node3D) -> void:
-	if not ResourceLoader.exists(HARDTAIL_CHAIN):
+func _dress_chain(id: String, root: Node3D) -> void:
+	var file := MADE_DIR + id + "_chain.json"
+	if not ResourceLoader.exists(file):
 		return
-	_chain = (load(HARDTAIL_CHAIN) as JSON).data
+	_chain = (load(file) as JSON).data
+	var fresh := not _chain_runs.has(id)
+	if fresh:
+		_chain_runs[id] = []
+	_steps = _chain_runs[id]
 	for kind in 2:
 		var src := _kit.find_child(["LinkOuter", "LinkInner"][kind], true, false) as MeshInstance3D
-		if not _chain_runs.has(kind):
+		if fresh:
 			var steps: Array[MultiMesh] = []
 			for step in int(_chain.sub) * 2:
 				var mm := MultiMesh.new()
@@ -536,15 +549,15 @@ func _dress_chain(root: Node3D) -> void:
 				for n in at.size():
 					mm.set_instance_transform(n, at[n])
 				steps.append(mm)
-			_chain_runs[kind] = steps
+			_steps.append(steps)
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "Chain%d" % kind
-		mmi.multimesh = _chain_runs[kind][0]
-		mmi.material_override = _hardtail_paint(src.mesh.surface_get_material(0) as BaseMaterial3D)
+		mmi.multimesh = _steps[kind][0]
+		mmi.material_override = _made_paint(src.mesh.surface_get_material(0) as BaseMaterial3D)
 		root.add_child(mmi)
 		_links.append(mmi)
 	for at: Array in _chain.jockeys:
-		var wheel := _hardtail_part(_kit, "Jockey", root)
+		var wheel := _made_part(_kit, "Jockey", root)
 		wheel.position = Vector3(at[0], at[1], at[2])
 		_jockeys.append(wheel)
 
@@ -570,7 +583,7 @@ static func chain_links(chain: Dictionary, kind: int, step: int) -> Array[Transf
 func _move_chain() -> void:
 	var on := crank_angle / TAU * float(_chain.teeth)      # links drawn over the chainring
 	for kind in _links.size():
-		var steps: Array = _chain_runs[kind]
+		var steps: Array = _steps[kind]
 		var step: MultiMesh = steps[posmod(floori(on * float(_chain.sub)), steps.size())]
 		if _links[kind].multimesh != step:
 			_links[kind].multimesh = step
@@ -717,6 +730,10 @@ func _build_mixamo_body() -> void:
 	_mixamo = RiderBody.new()
 	_mixamo.name = "RiderBody"
 	_mixamo.look = look
+	_mixamo.hoods = _hoods
+	if _hoods:
+		_mixamo.finger_curl = RiderBody.HOOD_CURL
+		_mixamo.reach_more = true
 	_body.add_child(_mixamo)
 	# Helmet intentionally omitted until a proper model exists (Bob, 2026-09-03).
 	_helmet = null
@@ -738,8 +755,9 @@ func _pose_mixamo() -> void:
 	if _kick > 0.0:
 		pedal_px = pedal_px.lerp(KICK_POS, sin(PI * _kick))   # out and back
 	# Palms rest on top of and slightly behind the bar so the fingers curl over the front.
-	var grip_off := Vector3(0.0, 0.045, -0.035)
-	var grip_nx := _with_bars(_bar_at + Vector3(-_grip_x, 0.0, 0.0) + grip_off)
+	# On a drop bar's hoods: the wrist behind and just over them, the palm along their outside.
+	var grip_off: Vector3 = Vector3(0.0, 0.045, -0.035) if not _hoods else HOOD_WRIST[look.body]
+	var grip_nx := _with_bars(_bar_at + Vector3(-_grip_x - grip_off.x, grip_off.y, grip_off.z))
 	if _swing > 0.0:
 		# First half winds up high, second half sweeps down and forward, then back to the bar.
 		var wind := sin(PI * clampf((_swing - 0.5) * 2.0, 0.0, 1.0))

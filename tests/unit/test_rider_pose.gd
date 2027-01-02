@@ -82,3 +82,22 @@ func test_wheels_stay_true_over_a_long_ride() -> void:
 	assert_near(b.y.dot(b.z), 0.0, 0.0001, "axes square")
 	assert_near(b.x.length(), 1.0, 0.0001, "no stretch")
 	r.free()
+
+
+## On drop bars both bodies reach the brake hoods: a wrist held short hangs in the air over them.
+func test_hands_reach_the_hoods() -> void:
+	if not RiderBody.available():
+		skip("the rider model is not here")
+		return
+	for body: String in ["male", "female"]:
+		var r: Rider = Rider.new()
+		r.look = CharacterLook.default_look(body)
+		r.look.bike = "gravel"
+		(Engine.get_main_loop() as SceneTree).root.add_child(r)
+		r.force_pose = true
+		r.animate(0.001, 0.001, 0.016)
+		var skel: Skeleton3D = r._mixamo.skeleton
+		var wrist: Vector3 = r.global_transform.affine_inverse() * (skel.global_transform * skel.get_bone_global_pose(r._mixamo._bones["LeftHand"]).origin)
+		var want: Vector3 = r._bar_at + Vector3(r._grip_x, 0.0, 0.0) + Rider.HOOD_WRIST[body]
+		assert_true(wrist.distance_to(want) < 0.01, "%s: the hand is on the hood (%.3f m off)" % [body, wrist.distance_to(want)])
+		r.free()

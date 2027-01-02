@@ -44,6 +44,10 @@ var _leg_b := PackedInt32Array([-1, -1])
 var _foot := PackedInt32Array([-1, -1])
 var _arm_b := PackedInt32Array([-1, -1])
 var _fore := PackedInt32Array([-1, -1])
+const HOOD_HAND := Vector2(-0.3, 0.65)     # there: how far the fingers point down, and the palm turns down (0: flat against its side)
+const HOOD_THUMB: Array[float] = [0.45, -0.1, -0.1]   # along the inside of the hood
+const HOOD_CURL := Vector3(0.85, 1.0, 0.6)            # round it, behind the lever
+var hoods := false          ## the hands hold a drop bar's brake hoods (set before it is in the tree)
 var _hand := PackedInt32Array([-1, -1])
 var _thigh_m := 0.0
 var _shin_m := 0.0
@@ -279,6 +283,10 @@ func _find_palms() -> void:
 		# On the bar (see _grip): the same for every pose, so worked out here.
 		var on_along := Vector3(0.0, -0.55, 0.8).normalized()
 		var on_inward := Vector3(-1.0 if side == "Left" else 1.0, 0.0, 0.0)
+		if hoods:         # palm in and down, the thumb over the inside of the hood
+			on_along = Vector3(0.0, HOOD_HAND.x, 1.0).normalized()
+			on_inward = Vector3(on_inward.x, HOOD_HAND.y, 0.0)
+			on_inward = (on_inward - on_along * on_inward.dot(on_along)).normalized()
 		var on_palm := on_along.cross(on_inward) if side == "Left" else on_inward.cross(on_along)
 		_grip_sides.append(0 if side == "Left" else 1)
 		_grip_want.append(Basis(on_inward, -on_palm, on_along) * (_hand_rest[side] as Basis).inverse())
@@ -316,7 +324,7 @@ func _find_curls() -> void:
 	for i in _fingers.size():
 		_add_curl(_fingers[i], finger_curl[i % 3])   # 0 knuckle, 1 middle, 2 tip
 	for i in _thumbs.size():
-		_add_curl(_thumbs[i], THUMB_CURL[i % 3])
+		_add_curl(_thumbs[i], (HOOD_THUMB if hoods else THUMB_CURL)[i % 3])
 
 
 func _add_curl(b: int, angle: float) -> void:

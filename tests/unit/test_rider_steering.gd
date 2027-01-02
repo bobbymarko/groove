@@ -10,7 +10,7 @@ func _rider(bike: String) -> Rider:
 
 
 func test_bars_turn_the_front_wheel_into_the_bend() -> void:
-	for bike: String in ["hardtail", "city", "fat", "bmx"]:
+	for bike: String in ["hardtail", "packer", "gravel", "city", "fat", "bmx"]:
 		var r := _rider(bike)
 		assert_true(r._steer != null and r._steer.is_ancestor_of(r._front_wheel), "front wheel on the steering (%s)" % bike)
 		assert_false(r._steer.is_ancestor_of(r._rear_wheel), "back wheel is not (%s)" % bike)
