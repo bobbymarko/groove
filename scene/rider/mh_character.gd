@@ -355,6 +355,7 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 	elif slot == "hair" and p.bodies[look.body].has("fuzz"):
 		m = ShaderMaterial.new()
 		m.shader = LOCKS_SHADER
+		m.set_shader_parameter("layer_bias", LAYER_BIAS.top + 0.003)
 		m.set_shader_parameter("hair_tex", _tex(entry.tex))
 		m.set_shader_parameter("tint", color)
 	elif slot == "hair":

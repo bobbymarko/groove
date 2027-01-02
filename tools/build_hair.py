@@ -13,7 +13,7 @@
 # Long hair hangs: it falls from where it is combed to, past the face, and lies on neck and shoulders.
 # Space as in build_kit.py: metres, Y up, he faces +Z, +X is his left. Hers is worked on as if
 # it were his: her body is moved so that the heads match (Scalp.to), and the hair moved back.
-import importlib.util, os, sys, json, fcntl
+import importlib.util, os, sys, json, fcntl, glob, struct
 import numpy as np
 _spec = importlib.util.spec_from_file_location("build_kit", os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_kit.py"))
 kit = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(kit)
@@ -62,18 +62,39 @@ class Scalp:
             k = ((a - ca) * (b - cb)).sum(0) / ((a - ca) ** 2).sum(0); self.to[:3, :3] = np.diag(k); self.to[:3, 3] = cb - ca * k
             body.P = body.P * k + self.to[:3, 3]; body.tree = kit.BVHTree.FromPolygons([tuple(p) for p in body.P], [tuple(f) for f in body.F.tolist()])
             print("[hair] her head to his: scale", k.round(3), "left over (mm)", (np.abs(a * k + self.to[:3, 3] - b).mean(0) * 1000).round(1))
-        self.N = kit.Mesh(body.P, body.F).normals()
+        self.N = kit.Mesh(body.P, body.F).normals(); self.out = np.zeros(len(body.P))
+        if him is not None: self.out = self.clothed(body)
         head = body.limb(["head", "neck"]) > 0.9
         F = body.F[head[body.F].all(1)]; c = body.P[F].mean(1)
         out = unit(np.cross(body.P[F[:, 1]] - body.P[F[:, 0]], body.P[F[:, 2]] - body.P[F[:, 0]]))
         ok = (above_line(c) > -0.02) & ~on_ear(c) & ((out * unit(c - MID)).sum(1) > 0.2)
         self.F = F[ok]
 
+    def clothed(self, body):
+        """How far the outermost of her tops stands off the skin, at each point of it (m): what hair lies on."""
+        P, N = body.P, self.N; low = np.where((P[:, 1] < .76) & (P[:, 1] > .30) & (np.abs(P[:, 0]) < .20))[0]; out = np.zeros(len(P))
+        for f in sorted(glob.glob(os.path.join(MH, body.name, "top_*.glb"))):
+            raw = open(f, "rb").read(); n = struct.unpack("<I", raw[12:16])[0]; top = object.__new__(kit.Body); top.j = json.loads(raw[20:20 + n]); top.bin = raw[28 + n:]
+            for m in top.j["meshes"]:
+                for q in m["primitives"]:
+                    V = top.acc(q["attributes"]["POSITION"]).astype(float) * np.diag(self.to)[:3] + self.to[:3, 3]; F = top.acc(q["indices"]).reshape(-1, 3).astype(int)
+                    tree = kit.BVHTree.FromPolygons([tuple(v) for v in V], [tuple(t) for t in F.tolist()])
+                    for i in low:
+                        hit = tree.ray_cast(kit.Vector(P[i] + N[i] * .05), kit.Vector(-N[i]), .05)
+                        if hit[0] is not None: out[i] = max(out[i], .05 - hit[3])
+        E = np.concatenate([body.F[:, [0, 1]], body.F[:, [1, 2]], body.F[:, [2, 0]]]); E = np.concatenate([E, E[:, ::-1]]); k = np.maximum(np.bincount(E[:, 0], minlength=len(P)), 1); raw = out
+        for _ in range(4): out = np.maximum(raw, .5 * out + .5 * np.bincount(E[:, 0], out[E[:, 1]], len(P)) / k)       # no steps at a hem
+        return out
+
+    def cloth(self):
+        """The same, where under() last looked."""
+        f, w = self.at; return (self.out[f] * w).sum(1) / w.sum(1)
+
     def under(self, pts):
         """The skin nearest each point: where, its smooth normal, how far out the point is."""
         b = self.body; C, _n, T = b.nearest(pts); f = b.F[T]
         w = 1.0 / np.maximum(np.linalg.norm(b.P[f] - C[:, None], axis=2), 1e-5)
-        n = unit((self.N[f] * w[:, :, None]).sum(1)); d = pts - C
+        self.at = f, w; n = unit((self.N[f] * w[:, :, None]).sum(1)); d = pts - C
         return C, n, np.linalg.norm(d, axis=1) * np.sign((d * n).sum(1) + 1e-12)
 
     def roots(self, n, density, rng):
@@ -185,7 +206,7 @@ def ribbons(X, nq, deep, width, strip, rng, roll=0.35, taper=0.45, v=None, root=
 
 
 def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=DENSE, clump=(90, 0.5), stray=0.06,
-         wave=(0.0, 1.0), lift=0.3, face=0.056, ragged=0.02, curl=0.0, start=None, clear=0.012, comb=1.0, apart=0.0, root=0.6, front=.085, spread=(.066, .022), sheet=0.0, hug=0.0, shade=1.0):
+         wave=(0.0, 1.0), lift=0.3, face=0.056, ragged=0.02, curl=0.0, start=None, clear=0.012, comb=1.0, apart=0.0, root=0.6, front=.085, spread=(.066, .022), sheet=0.0, hug=0.0, shade=1.0, lay=False):
     """Long ribbons: combed over the head, then let fall, down to the height cut(p). They go round the
     face, and lie on neck and shoulders (clear: over the clothes). start: (points, ways) to grow from instead
     of the scalp; curl: how far the ends turn in (m); apart: spreading as they fall."""
@@ -196,14 +217,13 @@ def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=D
     if start is None:
         t = flow(pos); t = unit(t - nq * (t * nq).sum(1, keepdims=True)); go = unit(t * np.cos(lift) + nq * np.sin(lift)); side = np.where(t[:, 0] + 2 * (np.abs(R[:, 0]) > .03) * np.sign(R[:, 0]) >= 0, 1.0, -1.0)
     ahead = R[:, 2] + .03 * (high - .5) > front; lane = np.zeros(n); rear = np.where(~ahead)[0]       # sheet: how wide it lies, evenly, over the back (m)
-    more = np.where(ahead, .020, .027) if sheet else np.zeros(n); off = lambda nq, more: clear + more * np.maximum(smooth(-.1, -.6, nq[..., 2]), smooth(.3, .7, nq[..., 2]))       # over a shirt that spans the hollow of the back; on the shoulders, close
     lane[rear[np.argsort(np.arctan2(R[rear, 0], .12 - R[rear, 2]))]] = np.linspace(-sheet, sheet, len(rear))
     hold = 1.0 if sheet or hug else 0.0
     for k in range(64):
         on = smooth(.79, .84, pos[:, 1]) * smooth(.045, .02, d) * comb if start is None else np.zeros(n); t = flow(pos); t = unit(t - nq * (t * nq).sum(1, keepdims=True))
         a = turn; t = t * np.cos(a)[:, None] + np.cross(nq, t) * np.sin(a)[:, None]
         want_go = t * on[:, None] + np.array([0, -1.0, 0]) * (1 - on)[:, None]; go = unit(go * (1.1 if start is None else 2.6) + want_go); pos = pos + go * DS; gone += DS
-        c, nq, d = scalp.under(pos); s = smooth(0, .05, gone); body = smooth(.72, .66, c[:, 1]); gap = off(nq, more)
+        c, nq, d = scalp.under(pos); s = smooth(0, .05, gone); body = smooth(.72, .66, c[:, 1]); gap = scalp.cloth() + .003
         want = 0.0006 + T * (0.12 + 0.88 * high) * s * (1 - .6 * body * hold) + gap * body; push = np.maximum(want - d, 0)
         over = np.maximum(d - want * 1.3 - .004, 0) * on * .6; pos = pos + nq * (push - over)[:, None]
         if hug: pos = pos - nq * (np.maximum(d - want, 0) * hug * smooth(.85, .82, pos[:, 1]))[:, None]      # each at its own depth between the neck and the hair outside it
@@ -226,7 +246,7 @@ def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=D
     if start is None and n > 200:       # no lock on its own across the face
         some = np.ones(n, bool)
         for k in (steps // 3, steps * 2 // 3): m = X[:, k]; some &= (((m[:, None] - m[None]) ** 2).sum(2) < .020 ** 2).sum(1) >= n * .011
-        X, Q, R, T, high, ph = X[some], Q[some], R[some], T[some], high[some], ph[some]; n = len(X); more = more[some]
+        X, Q, R, T, high, ph = X[some], Q[some], R[some], T[some], high[some], ph[some]; n = len(X)
     Q = unit(Q); s = np.linspace(0, 1, steps + 1); L = np.linalg.norm(np.diff(X, axis=1), axis=2).sum(1)
     if clump[1] > 0:
         G = rng.choice(n, min(clump[0], n), replace=False); dist = ((X[:, None, steps // 2] - X[G][None, :, steps // 2]) ** 2).sum(2) + ((R[:, None] - R[G][None]) ** 2).sum(2); g = G[dist.argmin(1)]
@@ -237,17 +257,29 @@ def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=D
         X = X + across * (w * np.cos(th))[..., None] + Q * (w * .8 * (1 + np.sin(th)))[..., None]
     if curl: X = X - Q * (curl * smooth(.75, 1, s) ** 2)[None, :, None]
     if apart: X = X + unit(rng.normal(0, 1, (n, 3)) * [1, .2, 1])[:, None] * (apart * np.sin(s * 2.4) * rng.random(n)[:, None])[..., None]
-    _c, nq, d = scalp.under(X.reshape(-1, 3)); d = d.reshape(n, -1); nq = nq.reshape(X.shape); low = smooth(.72, .66, _c.reshape(X.shape)[..., 1]); least = .0008 + off(nq, more[:, None]) * .8 * low + .15 * T[:, None] * high[:, None]; X = X + nq * np.maximum(least - d, 0)[..., None]
+    if lay:       # each lock down onto the clothes in one easy curve
+        for _ in range(2):
+            D = lie(scalp, X.reshape(-1, 3), np.repeat(high, steps + 1)).reshape(X.shape) - X
+            for _ in range(4): D[:, 1:-1] = D[:, 1:-1] * .5 + (D[:, :-2] + D[:, 2:]) * .25; D[:, -1] = (D[:, -1] + D[:, -2]) * .5
+            X = X + D
+    _c, nq, d = scalp.under(X.reshape(-1, 3)); d = d.reshape(n, -1); nq = nq.reshape(X.shape); low = smooth(.72, .66, _c.reshape(X.shape)[..., 1]); least = .0008 + (scalp.cloth().reshape(n, -1) + .002) * low + .15 * T[:, None] * high[:, None]; X = X + nq * np.maximum(least - d, 0)[..., None]
     deep = np.clip(mix(high[:, None], 1, .25 * s[None]) * shade, 0, 1)
     return ribbons(X, Q, deep, width * rng.uniform(.7, 1.25, n), rng.choice(list(strips), n), rng, roll=.3, taper=.35, root=root)
+
+
+def lie(scalp, P, high):
+    """What hangs below the shoulders rests on her clothes, the outer hair on the inner."""
+    _c, nq, d = scalp.under(P); want = scalp.cloth() + .003 + .009 * high
+    return P + nq * ((want - d) * smooth(.70, .62, P[:, 1]))[:, None]
 
 
 def write_locks(scalp, pid, sets, ride=False):
     V, N, U, H, F, at = [], [], [], [], [], 0
     for v, nn, u, h, f in sets: V.append(v); N.append(nn); U.append(u); H.append(h); F.append(f + at); at += len(v)
     m = kit.Mesh(np.concatenate(V), np.concatenate(F)); m.N = np.concatenate(N); m.UV = np.concatenate(U)[m.F]; m.hard = np.concatenate(H)
+    m.hard[:, 0] = m.hard[:, 0] * .98 + np.round(8 * smooth(.71, .65, m.P[:, 1]))       # how much of it lies on clothes, in eighths (mh_locks.gdshader)
     if ride:       # leaning over the bars the back comes up under what hangs: there it lies along the nape and the back
-        up = m.P.copy(); _c, nq, d = scalp.under(up); back = smooth(.035, -.01, up[:, 2]); near = .013 + .027 * smooth(.66, .76, up[:, 1]) + .016 * smooth(-.1, -.6, nq[:, 2]) * smooth(.70, .64, up[:, 1])
+        up = m.P.copy(); _c, nq, d = scalp.under(up); back = smooth(.035, -.01, up[:, 2]); near = scalp.cloth() + .003 + .009 * m.hard[:, 1] + .024 * smooth(.66, .76, up[:, 1])
         in_ = np.maximum(d - near, 0) * (1 - mix(1, .12, smooth(.815, .70, up[:, 1]) * back)); m.P = up - nq * in_[:, None]; write(scalp, pid + "_ride", m, back); m.P = up
     write(scalp, pid, m)
 
@@ -403,10 +435,11 @@ def parted(at, back=-.35):
 
 
 def let_down(s, pid, rng, at, cut, thick, wave=(0, 1), curl=0.0, n=1500, ragged=.02, face=.056, clump=(150, .45), lift=.3, more=0, under=900, **fall):
+    fall["lay"] = fall.get("sheet", 0) > 0 or wave[0] > .006
     flow = parted(at); fuzz(s, pid, const1(.0016), her_line(), flow)       # right across the parting: where the locks fall apart is line enough
     grow = her_line(.006, .002); off = lambda p: grow(p) * (np.abs(p[:, 0] - at) > .0005)
     write_locks(s, pid, [
-        hang(s, rng, n, off, flow, cut, lambda p: thick(p) * .8, .0105, 17 if wave[0] > .006 else 13, clump=clump, wave=wave, curl=curl, ragged=ragged, face=face, **fall, lift=lift * .7),
+        hang(s, rng, n, off, flow, cut, lambda p: thick(p) * .8, .0105, 17 if fall["lay"] else 13, clump=clump, wave=wave, curl=curl, ragged=ragged, face=face, **fall, lift=lift * .7),
         hang(s, rng, int(n * .55), lambda p: off(p) * top(p, .25, .6), flow, cut, thick, .0085, 22 if wave[0] > .006 else 15 + more, clump=(clump[0] // 2, clump[1]), wave=wave, curl=curl, ragged=ragged, face=face, **fall, lift=lift),
         # From the nape and behind the ears: fills the room between the neck and what falls outside it.
         hang(s, rng, under, lambda p: her_line(.005, 0)(p) * smooth(.87, .845, p[:, 1]) * smooth(.030, .018, p[:, 2]), lambda p: unit(np.stack([p[:, 0] * 2, -np.ones(len(p)), np.full(len(p), -.1)], 1)), cut, const1(.020), .0105, 15, clump=(200, .25), stray=.10, wave=wave, curl=curl, ragged=ragged, face=0, **{**fall, "front": .004, "sheet": 0.0}, lift=.25, hug=.22, shade=.3, clear=.006),
