@@ -64,6 +64,10 @@ var _was_hem: Array[Vector3] = [Vector3.INF, Vector3.INF]      # as the trousers
 
 
 ## Build (or rebuild) for a look. False if the parts are missing.
+## On a bike, leaning forward: long hair lies along the back. Set before build().
+var seated := false
+
+
 func build(new_look: Dictionary) -> bool:
 	look = CharacterLook.sanitize(new_look)
 	for c in get_children():
@@ -326,7 +330,8 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 	var entry: Dictionary = p.bodies[look.body]
 	if entry.has("fuzz"):      # the clipped hair under the locks (tools/build_hair.py)
 		_wear(slot, {"id": p.id, "bodies": {look.body: {"file": entry.fuzz}}}, color, worn)
-	var scene := load(CharacterLook.DIR + str(entry.file)) as PackedScene
+	var file := str(entry.get("ride", entry.file) if seated else entry.file)
+	var scene := load(CharacterLook.DIR + file) as PackedScene
 	if scene == null:
 		return
 	var root := scene.instantiate()
@@ -404,7 +409,7 @@ func _wear(slot: String, p: Dictionary, color: Color, worn: int) -> void:
 		mi.get_parent().remove_child(mi)
 		mi.name = slot
 		if slot == "hair" and str(look.parts.helmet.id) != "":
-			mi.mesh = _under_helmet(mi.mesh, str(entry.file), str(look.parts.helmet.id))
+			mi.mesh = _under_helmet(mi.mesh, file, str(look.parts.helmet.id))
 		skeleton.add_child(mi)
 		mi.skin = skin
 		mi.skeleton = NodePath("..")

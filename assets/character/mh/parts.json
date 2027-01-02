@@ -515,7 +515,8 @@
     "female": {
      "file": "female/hair_long.glb",
      "fuzz": "female/hair_long_fuzz.glb",
-     "tex": "textures/hair_strands.png"
+     "tex": "textures/hair_strands.png",
+     "ride": "female/hair_long_ride.glb"
     }
    }
   },
@@ -530,7 +531,8 @@
     "female": {
      "file": "female/hair_wavy.glb",
      "fuzz": "female/hair_wavy_fuzz.glb",
-     "tex": "textures/hair_strands.png"
+     "tex": "textures/hair_strands.png",
+     "ride": "female/hair_wavy_ride.glb"
     }
    }
   },

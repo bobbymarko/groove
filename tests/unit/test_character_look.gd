@@ -259,7 +259,7 @@ func _out_of_the_eyes(body: String, brow: float, styles: int) -> void:
 	var grown := 0
 	for h: Dictionary in CharacterLook.parts_of("hair", body):
 		var entry: Dictionary = h.bodies[body]
-		for file: String in [entry.file, entry.get("fuzz", "")]:
+		for file: String in [entry.file, entry.get("fuzz", ""), entry.get("ride", "")]:
 			if file == "":
 				continue
 			var root := (load(CharacterLook.DIR + file) as PackedScene).instantiate()

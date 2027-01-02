@@ -101,6 +101,7 @@ func _ready() -> void:
 			who.queue_free()
 	if skeleton == null and CharacterLook.available():
 		character = MhCharacter.new()
+		character.seated = true
 		character.name = "Character"
 		add_child(character)
 		if character.build(look):

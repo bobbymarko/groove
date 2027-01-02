@@ -120,13 +120,15 @@ def fuzz(scalp, pid, length, grow, flow, lean=0.7, step=0.0011, most=14):
     write(scalp, pid + "_fuzz", m)
 
 
-def write(scalp, part, m):
+def write(scalp, part, m, rides=None):
     """Hair on the head moves with it; what hangs follows the neck and back it lies on, never an arm."""
     b = scalp.body; J = {n: i for i, n in enumerate(b.joints)}; m.W = np.zeros((len(m.P), len(b.joints))); low = np.where(m.P[:, 1] < .775)[0]
     if len(low):
         w = b.weights(m.P[low]); own = np.zeros_like(w); arms = [i for n, i in J.items() if n.startswith(("clavicle", "upperarm", "lowerarm", "hand"))]
         for n in ("head", "neck_01", "spine_03", "spine_02", "spine_01", "pelvis"): own[:, J[n]] = w[:, J[n]]
         own[:, J["spine_03"]] += w[:, arms].sum(1); own /= np.maximum(own.sum(1), 1e-6)[:, None]; m.W[low] = own * smooth(.775, .60, m.P[low][:, 1])[:, None]
+    if rides is not None and len(low):       # (on the back: just as the skin under it moves)
+        skin = b.weights(m.P[low]); k = (rides[low] * smooth(.79, .70, m.P[low][:, 1]))[:, None]; m.W[low] = m.W[low] * (1 - k) + skin * k
     m.W[:, J["head"]] += 1 - m.W.sum(1)
     k = np.diag(scalp.to)[:3]; m.P = (m.P - scalp.to[:3, 3]) / k; m.N = unit(m.N * k)
     kit.write_glb(scalp.body, part, m)
@@ -183,7 +185,7 @@ def ribbons(X, nq, deep, width, strip, rng, roll=0.35, taper=0.45, v=None, root=
 
 
 def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=DENSE, clump=(90, 0.5), stray=0.06,
-         wave=(0.0, 1.0), lift=0.3, face=0.056, ragged=0.02, curl=0.0, start=None, clear=0.012, comb=1.0, apart=0.0, root=0.6, front=.085, spread=(.066, .022), sheet=0.0):
+         wave=(0.0, 1.0), lift=0.3, face=0.056, ragged=0.02, curl=0.0, start=None, clear=0.012, comb=1.0, apart=0.0, root=0.6, front=.085, spread=(.066, .022), sheet=0.0, hug=0.0, shade=1.0):
     """Long ribbons: combed over the head, then let fall, down to the height cut(p). They go round the
     face, and lie on neck and shoulders (clear: over the clothes). start: (points, ways) to grow from instead
     of the scalp; curl: how far the ends turn in (m); apart: spreading as they fall."""
@@ -194,19 +196,21 @@ def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=D
     if start is None:
         t = flow(pos); t = unit(t - nq * (t * nq).sum(1, keepdims=True)); go = unit(t * np.cos(lift) + nq * np.sin(lift)); side = np.where(t[:, 0] + 2 * (np.abs(R[:, 0]) > .03) * np.sign(R[:, 0]) >= 0, 1.0, -1.0)
     ahead = R[:, 2] + .03 * (high - .5) > front; lane = np.zeros(n); rear = np.where(~ahead)[0]       # sheet: how wide it lies, evenly, over the back (m)
-    clear = clear + np.where(ahead, 0, .016 if sheet else 0)                       # over a shirt that spans the hollow of the back
+    more = np.where(ahead, .020, .027) if sheet else np.zeros(n); off = lambda nq, more: clear + more * np.maximum(smooth(-.1, -.6, nq[..., 2]), smooth(.3, .7, nq[..., 2]))       # over a shirt that spans the hollow of the back; on the shoulders, close
     lane[rear[np.argsort(np.arctan2(R[rear, 0], .12 - R[rear, 2]))]] = np.linspace(-sheet, sheet, len(rear))
+    hold = 1.0 if sheet or hug else 0.0
     for k in range(64):
         on = smooth(.79, .84, pos[:, 1]) * smooth(.045, .02, d) * comb if start is None else np.zeros(n); t = flow(pos); t = unit(t - nq * (t * nq).sum(1, keepdims=True))
         a = turn; t = t * np.cos(a)[:, None] + np.cross(nq, t) * np.sin(a)[:, None]
         want_go = t * on[:, None] + np.array([0, -1.0, 0]) * (1 - on)[:, None]; go = unit(go * (1.1 if start is None else 2.6) + want_go); pos = pos + go * DS; gone += DS
-        c, nq, d = scalp.under(pos); s = smooth(0, .05, gone); body = smooth(.72, .66, c[:, 1])
-        want = 0.0006 + T * (0.12 + 0.88 * high) * s + clear * body; push = np.maximum(want - d, 0)
+        c, nq, d = scalp.under(pos); s = smooth(0, .05, gone); body = smooth(.72, .66, c[:, 1]); gap = off(nq, more)
+        want = 0.0006 + T * (0.12 + 0.88 * high) * s * (1 - .6 * body * hold) + gap * body; push = np.maximum(want - d, 0)
         over = np.maximum(d - want * 1.3 - .004, 0) * on * .6; pos = pos + nq * (push - over)[:, None]
+        if hug: pos = pos - nq * (np.maximum(d - want, 0) * hug * smooth(.85, .82, pos[:, 1]))[:, None]      # each at its own depth between the neck and the hair outside it
         # In front of the shoulder or behind it, not out along it.
         by = smooth(.76, .71, pos[:, 1]); pos[:, 0] -= np.sign(pos[:, 0]) * np.maximum(np.abs(pos[:, 0]) - spread[0] - spread[1] * high, 0) * .35 * by
         if sheet: pos[:, 0] += np.where(ahead, 0, (lane - pos[:, 0]) * .16 * by)
-        go[:, 2] += np.where(R[:, 2] + .03 * (high - .5) > front, .9, -.9) * smooth(.3, .7, nq[:, 1]) * smooth(.05, .03, d) * by
+        go[:, 2] += np.where(R[:, 2] + .03 * (high - .5) > front, .9, -.9) * smooth(.3, .7, nq[:, 1]) * smooth(gap + .014, gap + .003, d) * by      # only where it lands on it
         # Past the face, not over it.
         if face:
             inside = (pos[:, 2] > .085) & (pos[:, 1] < .872) & (np.abs(pos[:, 0]) < face + .012 * high); reach = (face + .012 * high) * smooth(.875, .835, pos[:, 1]); x = np.abs(pos[:, 0])
@@ -222,7 +226,7 @@ def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=D
     if start is None and n > 200:       # no lock on its own across the face
         some = np.ones(n, bool)
         for k in (steps // 3, steps * 2 // 3): m = X[:, k]; some &= (((m[:, None] - m[None]) ** 2).sum(2) < .020 ** 2).sum(1) >= n * .011
-        X, Q, R, T, high, ph = X[some], Q[some], R[some], T[some], high[some], ph[some]; n = len(X); clear = np.broadcast_to(clear, len(some))[some]
+        X, Q, R, T, high, ph = X[some], Q[some], R[some], T[some], high[some], ph[some]; n = len(X); more = more[some]
     Q = unit(Q); s = np.linspace(0, 1, steps + 1); L = np.linalg.norm(np.diff(X, axis=1), axis=2).sum(1)
     if clump[1] > 0:
         G = rng.choice(n, min(clump[0], n), replace=False); dist = ((X[:, None, steps // 2] - X[G][None, :, steps // 2]) ** 2).sum(2) + ((R[:, None] - R[G][None]) ** 2).sum(2); g = G[dist.argmin(1)]
@@ -233,15 +237,19 @@ def hang(scalp, rng, n, grow, flow, cut, thick, width=0.0085, steps=15, strips=D
         X = X + across * (w * np.cos(th))[..., None] + Q * (w * .8 * (1 + np.sin(th)))[..., None]
     if curl: X = X - Q * (curl * smooth(.75, 1, s) ** 2)[None, :, None]
     if apart: X = X + unit(rng.normal(0, 1, (n, 3)) * [1, .2, 1])[:, None] * (apart * np.sin(s * 2.4) * rng.random(n)[:, None])[..., None]
-    _c, nq, d = scalp.under(X.reshape(-1, 3)); d = d.reshape(n, -1); nq = nq.reshape(X.shape); low = smooth(.72, .66, _c.reshape(X.shape)[..., 1]); least = .0008 + (np.broadcast_to(clear, n)[:, None] * .8) * low + .15 * T[:, None] * high[:, None]; X = X + nq * np.maximum(least - d, 0)[..., None]
-    deep = np.clip(mix(high[:, None], 1, .25 * s[None]) , 0, 1)
+    _c, nq, d = scalp.under(X.reshape(-1, 3)); d = d.reshape(n, -1); nq = nq.reshape(X.shape); low = smooth(.72, .66, _c.reshape(X.shape)[..., 1]); least = .0008 + off(nq, more[:, None]) * .8 * low + .15 * T[:, None] * high[:, None]; X = X + nq * np.maximum(least - d, 0)[..., None]
+    deep = np.clip(mix(high[:, None], 1, .25 * s[None]) * shade, 0, 1)
     return ribbons(X, Q, deep, width * rng.uniform(.7, 1.25, n), rng.choice(list(strips), n), rng, roll=.3, taper=.35, root=root)
 
 
-def write_locks(scalp, pid, sets):
+def write_locks(scalp, pid, sets, ride=False):
     V, N, U, H, F, at = [], [], [], [], [], 0
     for v, nn, u, h, f in sets: V.append(v); N.append(nn); U.append(u); H.append(h); F.append(f + at); at += len(v)
-    m = kit.Mesh(np.concatenate(V), np.concatenate(F)); m.N = np.concatenate(N); m.UV = np.concatenate(U)[m.F]; m.hard = np.concatenate(H); write(scalp, pid, m)
+    m = kit.Mesh(np.concatenate(V), np.concatenate(F)); m.N = np.concatenate(N); m.UV = np.concatenate(U)[m.F]; m.hard = np.concatenate(H)
+    if ride:       # leaning over the bars the back comes up under what hangs: there it lies along the nape and the back
+        up = m.P.copy(); _c, nq, d = scalp.under(up); back = smooth(.035, -.01, up[:, 2]); near = .013 + .027 * smooth(.66, .76, up[:, 1]) + .016 * smooth(-.1, -.6, nq[:, 2]) * smooth(.70, .64, up[:, 1])
+        in_ = np.maximum(d - near, 0) * (1 - mix(1, .12, smooth(.815, .70, up[:, 1]) * back)); m.P = up - nq * in_[:, None]; write(scalp, pid + "_ride", m, back); m.P = up
+    write(scalp, pid, m)
 
 
 # ---- combing ---------------------------------------------------------------------------------
@@ -394,20 +402,23 @@ def parted(at, back=-.35):
     return flow
 
 
-def let_down(s, pid, rng, at, cut, thick, wave=(0, 1), curl=0.0, n=1500, ragged=.02, face=.056, clump=(150, .45), lift=.3, more=0, **fall):
+def let_down(s, pid, rng, at, cut, thick, wave=(0, 1), curl=0.0, n=1500, ragged=.02, face=.056, clump=(150, .45), lift=.3, more=0, under=900, **fall):
     flow = parted(at); fuzz(s, pid, const1(.0016), her_line(), flow)       # right across the parting: where the locks fall apart is line enough
     grow = her_line(.006, .002); off = lambda p: grow(p) * (np.abs(p[:, 0] - at) > .0005)
     write_locks(s, pid, [
         hang(s, rng, n, off, flow, cut, lambda p: thick(p) * .8, .0105, 17 if wave[0] > .006 else 13, clump=clump, wave=wave, curl=curl, ragged=ragged, face=face, **fall, lift=lift * .7),
         hang(s, rng, int(n * .55), lambda p: off(p) * top(p, .25, .6), flow, cut, thick, .0085, 22 if wave[0] > .006 else 15 + more, clump=(clump[0] // 2, clump[1]), wave=wave, curl=curl, ragged=ragged, face=face, **fall, lift=lift),
+        # From the nape and behind the ears: fills the room between the neck and what falls outside it.
+        hang(s, rng, under, lambda p: her_line(.005, 0)(p) * smooth(.87, .845, p[:, 1]) * smooth(.030, .018, p[:, 2]), lambda p: unit(np.stack([p[:, 0] * 2, -np.ones(len(p)), np.full(len(p), -.1)], 1)), cut, const1(.020), .0105, 15, clump=(200, .25), stray=.10, wave=wave, curl=curl, ragged=ragged, face=0, **{**fall, "front": .004, "sheet": 0.0}, lift=.25, hug=.22, shade=.3, clear=.006),
         # Flat over the skin along the parting and the hairline.
         hang(s, rng, 700, lambda p: her_line(.004, .0)(p) * np.maximum(smooth(.022, .008, np.abs(p[:, 0] - at)) * top(p, .3, .6) * (np.abs(p[:, 0] - at) > .0004), smooth(.016, .006, above_line(p)) * (p[:, 2] > .03)), flow, cut, const1(.0045), .0105, 20 if wave[0] > .006 else 13, clump=(200, .2), stray=.03, wave=wave, curl=curl, ragged=ragged, face=face, **fall, lift=.08, root=.15),
-        hang(s, rng, 60, lambda p: off(p) * top(p, .3, .6) * (p[:, 2] < .07), flow, cut, lambda p: thick(p) * 1.25, .007, 16, WISP, clump=(20, .1), stray=.14, wave=(max(wave[0], .004), .16), ragged=ragged * 2, face=face, **fall, lift=lift)])
+        hang(s, rng, 60, lambda p: off(p) * top(p, .3, .6) * (p[:, 2] < .07), flow, cut, lambda p: thick(p) * 1.25, .007, 16, WISP, clump=(20, .1), stray=.14, wave=(max(wave[0], .004), .16), ragged=ragged * 2, face=face, **fall, lift=lift)], ride=fall.get("sheet", 0) > 0 or wave[0] > .006)
+    return "ride" if fall.get("sheet", 0) > 0 or wave[0] > .006 else None
 
 
-def long(s, pid, rng): let_down(s, pid, rng, 0.0, lambda p: np.full(len(p), .50) + .03 * smooth(.02, .1, p[:, 2]), lambda p: mix(.010, .016, top(p)), wave=(.0035, .17), ragged=.022, curl=.004, n=1750, clump=(240, .3), more=4, front=.035, spread=(.056, .064), sheet=.078)
-def bob(s, pid, rng): let_down(s, pid, rng, .024, lambda p: np.full(len(p), .700) - .012 * smooth(0, .1, p[:, 2]), lambda p: mix(.013, .018, top(p)), ragged=.004, curl=.014, n=1400, clump=(170, .3))
-def wavy(s, pid, rng): let_down(s, pid, rng, -.022, lambda p: np.full(len(p), .625), lambda p: mix(.016, .026, top(p)), wave=(.010, .080), ragged=.018, n=1500, clump=(130, .8), lift=.5)
+def long(s, pid, rng): return let_down(s, pid, rng, 0.0, lambda p: np.full(len(p), .50) + .03 * smooth(.02, .1, p[:, 2]), lambda p: mix(.010, .016, top(p)), wave=(.0035, .17), ragged=.022, curl=.004, n=1750, clump=(240, .3), more=4, front=.035, spread=(.056, .064), sheet=.078)
+def bob(s, pid, rng): return let_down(s, pid, rng, .024, lambda p: np.full(len(p), .700) - .012 * smooth(0, .1, p[:, 2]), lambda p: mix(.013, .018, top(p)), ragged=.004, curl=.014, n=1400, clump=(170, .3))
+def wavy(s, pid, rng): return let_down(s, pid, rng, -.022, lambda p: np.full(len(p), .625), lambda p: mix(.016, .026, top(p)), wave=(.010, .080), ragged=.018, n=1500, clump=(130, .8), lift=.5)
 
 
 def pulled(s, pid, rng, tie, loose=90):
@@ -501,7 +512,9 @@ def main():
         scalp = Scalp(him) if body == "male" else Scalp(kit.Body("female"), kit.Body("male"))
         for k, (pid, name, color, grow) in styles:
             entry = {"file": "%s/%s.glb" % (body, pid), "fuzz": "%s/%s_fuzz.glb" % (body, pid), "tex": "textures/hair_strands.png"}
-            if grow(scalp, pid, np.random.default_rng(100 + k)) == "fuzz": entry = {"file": entry["fuzz"]}       # clipped all over
+            kind = grow(scalp, pid, np.random.default_rng(100 + k))
+            if kind == "fuzz": entry = {"file": entry["fuzz"]}       # clipped all over
+            if kind == "ride": entry["ride"] = "%s/%s_ride.glb" % (body, pid)       # how it lies on a rider leaning forward
             done.setdefault(pid, {"id": pid, "kind": "hair", "name": name, "color": color, "license": "Groove", "author": "Groove", "bodies": {}})["bodies"][body] = entry
     path = os.path.join(MH, "parts.json"); lock = open(path); fcntl.flock(lock, fcntl.LOCK_EX); cat = json.load(open(path)); old = {p["id"]: p for p in cat["parts"]}
     for pid, part in done.items(): part["bodies"] = {**old.get(pid, {}).get("bodies", {}), **part["bodies"]}; old[pid] = part
